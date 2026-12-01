@@ -177,7 +177,7 @@ export default function InvoiceBuilder() {
   // "Open balance" on a held deposit invoice: which row, and the balance's due date.
   const [opening, setOpening] = useState<{ id: string; due: string } | null>(null);
   // "Send" on an estimate: the email dialog.
-  const [sending, setSending] = useState<{ est: Estimate; email: string; note: string; loading: boolean; when: string | null; mode?: 'email' | 'text'; phone?: string; message?: string } | null>(null);
+  const [sending, setSending] = useState<{ est: Estimate; email: string; note: string; loading: boolean; when: string | null; mode?: 'email' | 'text'; phone?: string; message?: string; partner?: boolean } | null>(null);
   // Scheduled sends (migration 053): estimates waiting to go, invoices not created yet.
   const [scheduled, setScheduled] = useState<Scheduled[]>([]);
   // The invoice builder's "Send later" time; null = send now.
@@ -680,9 +680,9 @@ export default function InvoiceBuilder() {
   async function startSend(est: Estimate) {
     setSending({ est, email: '', note: '', loading: true, when: null, mode: 'email', phone: '', message: '' });
     try {
-      const r = await apiGet<{ email: string; name: string; phone: string; link: string; total: string; was: string | null; title: string }>(`/api/estimates/${est.id}/send`);
+      const r = await apiGet<{ email: string; name: string; phone: string; link: string; total: string; was: string | null; title: string; partner?: boolean; options?: string | null }>(`/api/estimates/${est.id}/send`);
       setSending((cur) => (cur && cur.est.id === est.id ? {
-        ...cur, email: cur.email || r.email, phone: cur.phone || r.phone, message: cur.message || estimateTextMessage(r), loading: false,
+        ...cur, email: cur.email || r.email, phone: cur.phone || r.phone, message: cur.message || estimateTextMessage(r), partner: !!r.partner, loading: false,
       } : cur));
     } catch {
       setSending((cur) => (cur ? { ...cur, loading: false } : cur));
@@ -1339,6 +1339,7 @@ export default function InvoiceBuilder() {
         {tab === 'invoices' && invoices.length > 0 && <p className={s.listFoot}>The 30 most recent. Open a client to see all of theirs, record payments or send a reminder.</p>}
       {sending && (
         <SendDialog
+          partner={sending.partner}
           number={sending.est.estimate_number}
           email={sending.email}
           note={sending.note}
@@ -1743,6 +1744,7 @@ export default function InvoiceBuilder() {
       )}
       {sending && (
         <SendDialog
+          partner={sending.partner}
           number={sending.est.estimate_number}
           email={sending.email}
           note={sending.note}
@@ -2187,16 +2189,19 @@ function DepositFields({ draft, total, depositCents, problem, onChange }: {
 }
 
 /** The text message for an estimate: their name, what it's for, the total (and what it was), the link. */
-function estimateTextMessage(r: { name: string; link: string; total: string; was: string | null; title: string }): string {
+function estimateTextMessage(r: { name: string; link: string; total: string; was: string | null; title: string; partner?: boolean; options?: string | null }): string {
   const name = (r.name || '').trim();
   // "Mr. Strong" stays whole; otherwise their first name.
   const greet = /^(mr|mrs|ms|miss|dr)\.?\s/i.test(name) ? name : name.split(/\s+/)[0] || 'there';
+  // A subcontract job: pricing for their proposal, accepted once their client chooses.
+  if (r.partner) return `Hi ${greet}, here’s my ${r.was ? 'updated ' : ''}pricing${r.title ? ` for ${r.title}` : ''} to use in your proposal${r.options ? ` (${r.options})` : `: ${r.total}`}. Nothing to accept yet. Once your client decides, accept the option they picked here: ${r.link}\n\nLauren, Thrive Creative Studios`;
+  if (r.options) return `Hi ${greet}, here’s your ${r.was ? 'updated ' : ''}estimate${r.title ? ` for ${r.title}` : ''} with your options (${r.options}). You can compare them and accept one here: ${r.link}\n\nLauren, Thrive Creative Studios`;
   return `Hi ${greet}, here’s your ${r.was ? 'updated ' : ''}estimate${r.title ? ` for ${r.title}` : ''}: ${r.total}${r.was ? ` (it was ${r.was})` : ''}. You can look it over and accept it here: ${r.link}\n\nLauren, Thrive Creative Studios`;
 }
 
 /** "Send estimate": by email (the PDF attached) or by text from Google Voice. */
-function SendDialog({ number, email, note, loading, when, mode, phone, message, onChange, onSend, onText, onClose }: {
-  number: string; email: string; note: string; loading: boolean; when: string | null;
+function SendDialog({ number, email, note, loading, when, mode, phone, message, partner, onChange, onSend, onText, onClose }: {
+  number: string; email: string; note: string; loading: boolean; when: string | null; partner?: boolean;
   mode: 'email' | 'text'; phone: string; message: string;
   onChange: (patch: { email?: string; note?: string; when?: string | null; mode?: 'email' | 'text'; phone?: string; message?: string }) => void;
   onSend: () => void; onText: () => void; onClose: () => void;
@@ -2215,7 +2220,9 @@ function SendDialog({ number, email, note, loading, when, mode, phone, message, 
           ))}
         </div>
         {mode === 'email' ? (<>
-          <p className={s.stepHint}>They get a short email with the estimate attached as a PDF. It’s marked Sent and logged on their timeline.</p>
+          <p className={s.stepHint}>{partner
+            ? 'Partner pricing (a subcontract job): the email gives them your prices to put in their proposal, with the PDF attached, and says there’s nothing to accept until their client picks an option. It’s marked Sent and logged on their timeline.'
+            : 'They get a short email with the estimate attached as a PDF. It’s marked Sent and logged on their timeline.'}</p>
           <label>
             <span className={p.label}>To</span>
             <input className={p.input} type="email" value={email} placeholder={loading ? 'Looking up their email…' : 'name@business.com'}

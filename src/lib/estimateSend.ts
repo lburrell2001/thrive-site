@@ -9,13 +9,14 @@ import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import { crmContact, deliver, portalContact, type Contact } from './clientNotify';
-import { formatLineMoney } from './lineItems';
+import { formatLineMoney, type LineItem } from './lineItems';
+import { isPartnerEstimate, optionPrices } from './partnerEstimate';
 import { SITE_URL } from './seo';
 
 type EstimateRow = {
   id: string; estimate_number: string; title: string; client_name: string; total_cents: number;
   valid_until: string | null; status: string; portal_client_id: string | null; crm_contact_id: string | null;
-  access_token?: string | null; crm_deal_id?: string | null;
+  access_token?: string | null; crm_deal_id?: string | null; line_items?: LineItem[] | null;
 };
 
 export async function estimateRecipient(db: SupabaseClient, est: EstimateRow): Promise<{ contact: Contact | null; contactId: string | null }> {
@@ -56,15 +57,46 @@ export async function sendEstimateEmail(
   const until = est.valid_until
     ? new Date(`${est.valid_until}T12:00:00Z`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' })
     : null;
+  // Options: each one's price, not just the first one's total.
+  const options = optionPrices(est.line_items ?? []);
+  const priceLines = options ? options.map((o) => `${o.tier}: ${o.price}`) : [was ? `Total: ${total} (was ${was})` : `Total: ${total}`];
+  const hasExtras = (est.line_items ?? []).some((l) => l.optional);
+  const link = est.access_token ? `${SITE_URL}/e/${est.id}?t=${est.access_token}` : '';
+
+  // A subcontract job: partner pricing for their own proposal, accepted later.
+  if (await isPartnerEstimate(db, est)) {
+    const report = await deliver(db, contact, {
+      subject: `${was ? 'Updated partner pricing' : 'Partner pricing'} ${est.estimate_number}${est.title ? ` — ${est.title}` : ''}`,
+      eyebrow: was ? 'Updated partner pricing' : 'Partner pricing',
+      headline: `Here’s my ${was ? 'updated ' : ''}pricing${est.title ? ` for ${est.title}` : ''} to use in your proposal. The full breakdown${options ? ', with every option side by side,' : ''} is attached as a PDF. There’s nothing to accept yet: once your client decides, open the link below and accept ${options ? 'the option they picked (and any add-ons)' : 'it'}, and I’ll send our subcontractor agreement and get started.`,
+      detail: [
+        est.title && `Project: ${est.title}`, `Estimate: ${est.estimate_number}`,
+        ...priceLines,
+        hasExtras && 'Optional add-ons are priced in the PDF.',
+        until && `Prices held until: ${until}`,
+      ].filter(Boolean).join('\n'),
+      note: parsed.data.note?.trim() || null,
+      ctaUrl: link,
+      ctaLabel: link ? 'View the pricing' : '',
+      sms: null,
+    }, { email: true, sms: false }, {
+      fromInbox: true,
+      attachments: [{ filename: `Thrive-Pricing-${est.estimate_number}.pdf`, content: parsed.data.pdf, contentType: 'application/pdf' }],
+    });
+    if (report.email.status !== 'sent') return { ok: false, error: report.email.error ?? 'The email did not send' };
+    await markSent(db, est, id, parsed.data.email, contactId, `Sent partner pricing ${est.estimate_number}${est.title ? ` (${est.title})` : ''}: ${options ? options.map((o) => `${o.tier} ${o.price}`).join(' · ') : total}`);
+    return { ok: true, to: input.email };
+  }
+
   const report = await deliver(db, contact, {
     subject: `${was ? 'Your updated estimate' : 'Estimate'} ${est.estimate_number}${est.title ? ` — ${est.title}` : ''}`,
     eyebrow: was ? 'Your updated estimate' : 'Your estimate',
     headline: was
       ? `I’ve updated your estimate${est.title ? ` for ${est.title}` : ''}: ${total} (it was ${was}). Open it to look it over — at the bottom you can save it as a PDF or accept it, and your invoice will be ready in your portal straight away.`
       : est.access_token
-      ? `Here’s your estimate${est.title ? ` for ${est.title}` : ''}: ${total}. Open it to look it over — at the bottom you can save it as a PDF or accept it, and your invoice will be ready in your portal straight away.`
+      ? `Here’s your estimate${est.title ? ` for ${est.title}` : ''}${options ? `, with ${options.length} options to choose from` : `: ${total}`}. Open it to look it over — at the bottom you can save it as a PDF or ${options ? 'choose an option and accept it' : 'accept it'}, and your invoice will be ready in your portal straight away.`
       : `Here’s your estimate${est.title ? ` for ${est.title}` : ''}: ${total}. The full estimate is attached as a PDF.`,
-    detail: [est.title && `Project: ${est.title}`, `Estimate: ${est.estimate_number}`, was ? `Total: ${total} (was ${was})` : `Total: ${total}`, until && `Good until: ${until}`].filter(Boolean).join('\n'),
+    detail: [est.title && `Project: ${est.title}`, `Estimate: ${est.estimate_number}`, ...priceLines, until && `Good until: ${until}`].filter(Boolean).join('\n'),
     note: parsed.data.note?.trim() || null,
     ctaUrl: est.access_token ? `${SITE_URL}/e/${est.id}?t=${est.access_token}` : '',
     ctaLabel: est.access_token ? 'View & accept your estimate' : '',
@@ -74,20 +106,25 @@ export async function sendEstimateEmail(
     attachments: [{ filename: `Estimate-${est.estimate_number}.pdf`, content: parsed.data.pdf, contentType: 'application/pdf' }],
   });
   if (report.email.status !== 'sent') return { ok: false, error: report.email.error ?? 'The email did not send' };
+  await markSent(db, est, id, parsed.data.email, contactId,
+    `Sent ${was ? 'the updated ' : ''}estimate ${est.estimate_number}${est.title ? ` (${est.title})` : ''}: ${options ? options.map((o) => `${o.tier} ${o.price}`).join(' · ') : `${was ? `was ${was}, now ` : ''}${total}`}`);
+  return { ok: true, to: input.email };
+}
 
+/** Marks a draft Sent, remembers who it went to, logs it on their timeline. */
+async function markSent(db: SupabaseClient, est: EstimateRow, id: string, email: string, contactId: string | null, body: string) {
   await db.from('estimates').update({
     ...(est.status === 'draft' ? { status: 'sent' } : {}),
-    sent_to: parsed.data.email.toLowerCase(),
+    sent_to: email.toLowerCase(),
     updated_at: new Date().toISOString(),
   }).eq('id', id);
   if (contactId) {
     await db.from('crm_activities').insert({
-      contact_id: contactId, kind: 'email',
-      body: `Sent ${was ? "the updated " : ""}estimate ${est.estimate_number}${est.title ? ` (${est.title})` : ''}: ${was ? `was ${was}, now ` : ""}${total}`,
-      metadata: { estimate_id: id, to: parsed.data.email },
+      contact_id: contactId, kind: 'email', body,
+      metadata: { estimate_id: id, to: email },
+      ...(est.crm_deal_id ? { deal_id: est.crm_deal_id } : {}),
     });
   }
-  return { ok: true, to: input.email };
 }
 
 export const estimateSendSchema = z.object({

@@ -9,7 +9,8 @@ export const runtime = 'nodejs';
 import { NextResponse } from 'next/server';
 import { badRequest, requireAdmin } from '@/lib/adminAuth';
 import { amendedFrom, estimateRecipient, loadEstimate, sendEstimateEmail, estimateSendSchema } from '@/lib/estimateSend';
-import { formatLineMoney } from '@/lib/lineItems';
+import { formatLineMoney, type LineItem } from '@/lib/lineItems';
+import { isPartnerEstimate, optionPrices } from '@/lib/partnerEstimate';
 import { SITE_URL } from '@/lib/seo';
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -28,6 +29,9 @@ export async function GET(req: Request, { params }: Ctx) {
     email: contact?.email ?? '', name: contact?.name || est.client_name, phone: contact?.phone ?? '',
     link: est.access_token ? `${SITE_URL}/e/${id}?t=${est.access_token}` : '',
     total: formatLineMoney(est.total_cents), was, title: est.title,
+    // A subcontract job: partner pricing; options as "Essential $3,840 · …".
+    partner: await isPartnerEstimate(auth.db, est),
+    options: optionPrices((est.line_items ?? []) as LineItem[])?.map((o) => `${o.tier} ${o.price}`).join(' · ') ?? null,
   } });
 }
 

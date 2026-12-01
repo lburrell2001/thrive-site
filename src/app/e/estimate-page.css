@@ -158,3 +158,5 @@
 .estimatePage .estimateGroupHead strong { letter-spacing: -0.065em; }
 .estimatePage .estimateMatrix tbody th { letter-spacing: -0.04em; }
 .estimatePage .agreementBody h3 { letter-spacing: -0.065em; }
+/* Partner pricing (subcontract jobs): their prices to use, accepted later. */
+.estimatePage .proposalNoticePartner { background: #3943b7; color: #fff; }

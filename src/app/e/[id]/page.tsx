@@ -16,6 +16,7 @@ import { EstimatePhases } from './EstimatePhases';
 import { choiceTotal } from '@/lib/estimateChoice';
 import { contractForEstimatePage } from '@/lib/contractRepo';
 import { ContractSign } from './ContractSign';
+import { isPartnerEstimate } from '@/lib/partnerEstimate';
 
 type PageProps = { params: Promise<{ id: string }>; searchParams: Promise<{ t?: string | string[] }> };
 
@@ -52,6 +53,12 @@ export default async function ClientEstimatePage({ params, searchParams }: PageP
   const approvedPhases = est.selection?.phases ?? [];
   // The agreement (078): once accepted, the one waiting on them (or their signed copy) is signed here.
   const contract = accepted ? await contractForEstimatePage(proposalServiceClient(), est.id).catch(() => null) : null;
+  // A subcontract job: partner pricing for their own proposal, accepted once their client decides.
+  let partner = false;
+  if (!accepted && est.status !== 'declined') {
+    const { data: deal } = await proposalServiceClient().from('estimates').select('crm_deal_id').eq('id', est.id).maybeSingle();
+    partner = await isPartnerEstimate(proposalServiceClient(), { crm_deal_id: deal?.crm_deal_id ?? null }).catch(() => false);
+  }
 
   return (
     <main>
@@ -77,6 +84,11 @@ export default async function ClientEstimatePage({ params, searchParams }: PageP
       {est.status === 'declined' && !accepted && (
         <p className="proposalNotice">
           You let us know you’re not going ahead{est.declined_at ? ` on ${day(est.declined_at)}` : ''}{est.decline_reason ? `: “${est.decline_reason}”` : '.'} Changed your mind? Reply to the email this came in and we’ll reopen it.
+        </p>
+      )}
+      {partner && !expired && (
+        <p className="proposalNotice proposalNoticePartner">
+          <strong>Partner pricing for your proposal.</strong> Use these prices in your proposal to your client{est.valid_until ? `; they’re held until ${day(est.valid_until)}` : ''}. There’s nothing to accept yet: once your client decides, come back to this page and accept {isPhased(est.line_items) ? 'the phases they want' : hasChoices(est.line_items) ? 'the option they picked (and any add-ons)' : 'it'}. Export PDF at the bottom saves a copy.
         </p>
       )}
       {expired && (
