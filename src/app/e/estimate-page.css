@@ -120,3 +120,27 @@
   .estimatePage .proposalFooterAction { width: auto; flex: 1 1 0; padding: 10px 12px; font-size: 13px; }
   .estimatePage .proposalFooterActionPrimary { flex: 1 1 100%; font-size: 15px; padding: 13px 16px; }
 }
+
+/* The agreement under an accepted estimate (migration 078) */
+.estimatePage .agreement { max-width: 860px; margin: 32px auto 120px; padding: 0 16px; }
+.estimatePage .agreementPaper { border: 1px solid #e6e6e6; border-radius: 22px; padding: clamp(20px, 5vw, 48px); background: #fff; }
+.estimatePage .agreementTitle { font-weight: 700; font-size: clamp(26px, 4vw, 38px); letter-spacing: -0.08em; word-spacing: 0.12em; margin: 0 0 20px; color: #141414; }
+.estimatePage .agreementBody { font-size: 15px; line-height: 1.6; color: #2a2a2a; }
+.estimatePage .agreementBody h3 { font-size: 18px; font-weight: 700; letter-spacing: -0.065em; margin: 26px 0 6px; color: #e50586; }
+.estimatePage .agreementBody p { margin: 0 0 12px; }
+.estimatePage .agreementForm { border-top: 2px solid #e50586; margin-top: 28px; padding-top: 22px; display: grid; gap: 14px; }
+.estimatePage .agreementField { display: grid; gap: 6px; font-size: 13px; font-weight: 600; }
+.estimatePage .agreementField input { font: inherit; font-size: 16px; padding: 12px 14px; border: 1px solid #141414; border-radius: 12px; }
+.estimatePage .agreementField input:focus-visible { outline: 3px solid #e50586; outline-offset: 1px; }
+.estimatePage .agreementSignature { font-family: 'Brush Script MT', 'Segoe Script', cursive; font-size: 30px; letter-spacing: 0; font-weight: 400; color: #3943b7; }
+.estimatePage .agreementPreview { margin: 0; border-bottom: 1px solid #141414; padding-bottom: 4px; }
+.estimatePage .agreementAgree { display: flex; gap: 10px; align-items: flex-start; font-size: 14px; color: #404040; }
+.estimatePage .agreementAgree input { accent-color: #e50586; margin-top: 3px; }
+.estimatePage .agreementError { color: #e50586; font-weight: 600; margin: 0; }
+.estimatePage .agreementSigned { border-top: 2px solid #0cf574; margin-top: 28px; padding-top: 22px; display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); align-items: end; }
+.estimatePage .agreementSigned span { display: block; font-size: 12px; font-weight: 600; color: #6b6b6b; }
+.estimatePage .agreementSigned strong { display: block; }
+.estimatePage .agreementPrint { justify-self: start; }
+@media print {
+  .estimatePage .proposalFooter, .estimatePage .agreementPrint, .estimatePage .agreement > .proposalNotice { display: none !important; }
+}

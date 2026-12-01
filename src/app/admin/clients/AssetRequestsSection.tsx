@@ -244,7 +244,8 @@ export default function AssetRequestsSection({ clientId, projects, reminders, re
           const prog = progressOf(r.items);
           const pct = prog.total ? Math.round((prog.done / prog.total) * 100) : 0;
           const c = PILL[r.status];
-          const reminded = r.status === 'open' ? lastRemindedLabel(reminders, 'asset_request', r.id) : null;
+          const canRemind = r.status === 'open' || (r.status === 'submitted' && prog.done < prog.total);
+          const reminded = canRemind ? lastRemindedLabel(reminders, 'asset_request', r.id) : null;
           const expanded = open === r.id;
           const overdue = r.status === 'open' && r.due_date && r.due_date < new Date().toISOString().slice(0, 10);
           return (
@@ -318,7 +319,7 @@ export default function AssetRequestsSection({ clientId, projects, reminders, re
                       </select>
                     )}
                     {r.status !== 'received' && <button type="button" className={`${p.btn} ${p.btnSmall} ${r.status === 'submitted' ? p.btnPrimary : ''}`} disabled={busy === r.id} onClick={() => act(r, { action: 'received' }, `Marked “${r.title}” received.`)}>Mark received</button>}
-                    {r.status === 'open' && <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => remind({ kind: 'asset_request', id: r.id }, `Remind about ${r.title}`)}>Remind</button>}
+                    {canRemind && <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => remind({ kind: 'asset_request', id: r.id }, `Remind about ${r.title}`)}>Remind</button>}
                     {r.status !== 'open' && <button type="button" className={`${p.btn} ${p.btnSmall}`} disabled={busy === r.id}
                       onClick={() => { if (window.confirm(`Reopen “${r.title}” so they can send more? They’ll get the list again.`)) act(r, { action: 'reopen', notify: true }, `Reopened “${r.title}”.`); }}>Reopen</button>}
                     {adding?.id !== r.id && <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => setAdding({ id: r.id, items: [] })}>+ Ask for more</button>}

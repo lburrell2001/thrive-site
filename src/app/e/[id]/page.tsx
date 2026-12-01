@@ -14,6 +14,8 @@ import { EstimateChoices } from './EstimateChoices';
 import { hasChoices, hasRange, isPhased } from '@/lib/lineItems';
 import { EstimatePhases } from './EstimatePhases';
 import { choiceTotal } from '@/lib/estimateChoice';
+import { contractForEstimatePage } from '@/lib/contractRepo';
+import { ContractSign } from './ContractSign';
 
 type PageProps = { params: Promise<{ id: string }>; searchParams: Promise<{ t?: string | string[] }> };
 
@@ -48,6 +50,8 @@ export default async function ClientEstimatePage({ params, searchParams }: PageP
   // Phases (migration 062): approved phases, not a total; Lauren sends an estimate for them.
   const phased = isPhased(est.line_items);
   const approvedPhases = est.selection?.phases ?? [];
+  // The agreement (078): once accepted, the one waiting on them (or their signed copy) is signed here.
+  const contract = accepted ? await contractForEstimatePage(proposalServiceClient(), est.id).catch(() => null) : null;
 
   return (
     <main>
@@ -120,6 +124,15 @@ export default async function ClientEstimatePage({ params, searchParams }: PageP
         ranged={hasRange(est.line_items)}
       />
       </>)}
+
+      {contract && contract.status !== 'void' && (
+        <ContractSign
+          estimateId={est.id}
+          token={token!}
+          clientName={est.client_name || null}
+          contract={{ id: contract.id, title: contract.title, body: contract.body, status: contract.status, signed_name: contract.signed_name, signed_at: contract.signed_at, signature_hash: contract.signature_hash }}
+        />
+      )}
     </main>
   );
 }

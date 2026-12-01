@@ -19,6 +19,7 @@ import { hasChoices, isPhased, lineSelectionSchema, tiersOf, type LineSelection 
 import { tellLauren } from '@/lib/agencyNotify';
 import { cleanPhases, recordPhaseApproval, tellPhasesApproved } from '@/lib/phaseApproval';
 import { choiceTotal } from '@/lib/estimateChoice';
+import { contractForEstimatePage } from '@/lib/contractRepo';
 
 const schema = z.object({
   token: z.string().min(10).max(128),
@@ -127,5 +128,7 @@ export async function POST(req: Request, { params }: Ctx) {
     });
   }
 
-  return NextResponse.json({ ok: true, invoiceReady: next.invoiceReady, needsSetup: next.needsSetup, portalPath: '/portal/invoices' });
+  // The agreement (078) waiting to be signed on this page, if any.
+  const contract = await contractForEstimatePage(db, id).catch(() => null);
+  return NextResponse.json({ ok: true, invoiceReady: next.invoiceReady, needsSetup: next.needsSetup, portalPath: '/portal/invoices', contract: contract?.status === 'sent' });
 }

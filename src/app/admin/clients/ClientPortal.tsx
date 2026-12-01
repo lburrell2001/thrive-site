@@ -63,7 +63,7 @@ interface Client { id: string; full_name: string; company_name: string; initials
 interface ReminderLog { id: string; target_type: string; target_id: string | null; email_status: string; sms_status: string; created_at: string; }
 interface Stage   { key: string; label: string; }
 interface Project { id: string; name: string; status: string; progress: number; color: string; stages?: Stage[]; archived?: boolean; crm_deal_id?: string | null; }
-interface Invoice { id: string; invoice_number: string; project_name: string; amount_cents: number; invoice_date: string; due_date: string; status: string; subscription_id?: string | null; deposit_cents?: number | null; deposit_due_date?: string | null; deposit_paid_at?: string | null; balance_open?: boolean | null; installments?: unknown; accepted_at?: string | null; accepted_by?: string | null; declined_at?: string | null; decline_reason?: string | null; }
+interface Invoice { id: string; invoice_number: string; project_name: string; amount_cents: number; invoice_date: string; due_date: string; status: string; subscription_id?: string | null; deposit_cents?: number | null; deposit_due_date?: string | null; deposit_paid_at?: string | null; balance_open?: boolean | null; installments?: unknown; accepted_at?: string | null; accepted_by?: string | null; declined_at?: string | null; decline_reason?: string | null; contract_hold_id?: string | null; }
 interface Request { id: string; title: string; type: string; status: string; priority: string; project_name?: string | null; description?: string; created_at?: string; }
 interface PortalFile { id: string; name: string; project_name: string; file_url: string; stage?: 'draft' | 'final' | null; unlock_invoice_id?: string | null; preview_url?: string | null; reaction?: 'like' | 'dislike' | null; comments?: { id: string; author: 'client' | 'admin'; body: string; created_at: string }[]; }
 // Pages an onboarding step's button can open — only real portal pages (a typed URL once 404'd).
@@ -1250,6 +1250,7 @@ function ProjectCard({ project, expanded, onToggle, clientId, data, api, onRefre
   const [saving, setSaving] = useState(false);
   const [saveErr, setSaveErr] = useState('');
   const [stages, setStages] = useState<Stage[]>(project.stages?.length ? project.stages : DEFAULT_STAGES);
+  const { remind, dialog: reminderDialog } = usePortalReminder(api, onRefresh);
 
   const projectProposals  = data.proposals.filter(p => p.project_id === project.id);
   const projectFiles      = data.files.filter(f => f.project_name === project.name);
@@ -1406,7 +1407,8 @@ function ProjectCard({ project, expanded, onToggle, clientId, data, api, onRefre
             </div>
           </div>
 
-          <ProjectIntake clientId={clientId} projectId={project.id} projectName={project.name} />
+          <ProjectIntake clientId={clientId} projectId={project.id} projectName={project.name} remind={remind} />
+          {reminderDialog}
           <ProjectSubInvoices   project={project} invoices={projectInvoices} estimates={projectEstimates} clientId={clientId} data={data} api={api} onRefresh={onRefresh} />
           <ProjectSubRequests   project={project} requests={projectRequests}     projects={data.projects} clientId={clientId} api={api} onRefresh={onRefresh} />
           <ProjectSubProposals  project={project} proposals={projectProposals}   clientId={clientId} reminders={data.reminders} api={api} onRefresh={onRefresh} />
@@ -1895,6 +1897,9 @@ function ProjectSubInvoices({ project, invoices, estimates = [], clientId, data,
               {/* The client's answer in the portal (migration 058). */}
               {inv.accepted_at && !inv.declined_at && inv.status !== 'paid' && (
                 <span style={{ fontFamily: F.inter, fontSize: 11, fontWeight: 700, color: DARK, background: '#0cf574', padding: '2px 8px', borderRadius: 999 }}>Accepted {fmtDate(inv.accepted_at)}</span>
+              )}
+              {inv.contract_hold_id && inv.status !== 'paid' && (
+                <a href="/admin/contracts" style={{ fontFamily: F.inter, fontSize: 11, fontWeight: 700, color: '#fff', background: '#3943b7', padding: '2px 8px', borderRadius: 999, textDecoration: 'none' }} title="Pay is locked until they sign their agreement">Waiting on contract</a>
               )}
               {inv.declined_at && (
                 <span style={{ flexBasis: '100%', fontFamily: F.inter, fontSize: 12.5, color: '#fff', background: PINK, padding: '6px 10px', borderRadius: 10 }}>

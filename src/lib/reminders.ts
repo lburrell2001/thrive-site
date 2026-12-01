@@ -20,6 +20,8 @@ import {
   type DeliveryReport,
 } from '@/lib/clientNotify';
 
+import { contractContact, contractMessage, signUrl, type ContractRow } from '@/lib/contractRepo';
+
 export const reminderTargetSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('invoice'), id: z.string().uuid() }),
   z.object({ kind: z.literal('portal_proposal'), id: z.string().uuid() }),
@@ -29,6 +31,8 @@ export const reminderTargetSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('questionnaire'), id: z.string().uuid() }),
   // An asset request (075) still waiting on the client.
   z.object({ kind: z.literal('asset_request'), id: z.string().uuid() }),
+  // A contract (078) waiting to be signed.
+  z.object({ kind: z.literal('contract'), id: z.string().uuid() }),
   z.object({
     kind: z.literal('custom'),
     clientId: z.string().uuid(),
@@ -115,6 +119,9 @@ async function prepare(db: SupabaseClient, target: ReminderTarget, site: string)
       const inv = found.data as unknown as (DepositFields & { id: string; client_id: string; invoice_number: string; project_name: string }) | null;
       if (!inv) throw new ReminderError('Invoice not found');
       if (inv.status === 'paid') throw new ReminderError('That invoice is already paid');
+      // Waiting on the agreement (078): remind them to sign it instead.
+      const { data: hold } = await db.from('portal_invoices').select('contract_hold_id').eq('id', target.id).maybeSingle();
+      if (hold?.contract_hold_id) throw new ReminderError('Pay is locked until they sign the agreement. Remind them about the contract (Sales → Contracts) instead');
       // A deposit invoice is chased for the part due now; a balance on hold isn't due.
       const due = dueNow(inv);
       if (due.kind === 'held') throw new ReminderError('The deposit is paid and the balance isn’t open yet, so nothing is due');
@@ -275,11 +282,13 @@ async function prepare(db: SupabaseClient, target: ReminderTarget, site: string)
         .eq('id', target.id)
         .maybeSingle();
       if (!r) throw new ReminderError('Request not found');
-      if (r.status !== 'open') throw new ReminderError(r.status === 'received' ? 'You’ve already marked this received' : 'They’ve already sent it');
-      const contact = await portalContact(db, r.client_id);
-      if (!contact) throw new ReminderError('Client not found');
+      if (r.status === 'received') throw new ReminderError('You’ve already marked this received');
       const { data: items } = await db.from('asset_request_items').select('label, files, link, client_note, unavailable').eq('request_id', r.id).order('position');
       const left = (items ?? []).filter((i) => !(Array.isArray(i.files) && i.files.length) && !i.link && !i.client_note && !i.unavailable).map((i) => i.label);
+      // Sent back with some items still missing: they can add more and "Send the update".
+      if (r.status === 'submitted' && !left.length) throw new ReminderError('They’ve already sent everything');
+      const contact = await portalContact(db, r.client_id);
+      if (!contact) throw new ReminderError('Client not found');
       const due = r.due_date ? ` by ${day(r.due_date)}` : '';
       return {
         contact,
@@ -290,11 +299,28 @@ async function prepare(db: SupabaseClient, target: ReminderTarget, site: string)
           subject: `Reminder: files for ${r.title}`,
           eyebrow: 'Friendly reminder',
           headline: `I’m still waiting on a few files for ${r.title}${due}. Send them when you can so we can keep moving.`,
-          detail: left.length ? ['Still to send:', ...left.map((l) => `• ${l}`)].join('\n') : 'Open the request and press Send when it’s all there.',
+          detail: left.length ? [...(r.status === 'submitted' ? ['Thanks for what you’ve sent so far.'] : []), 'Still to send:', ...left.map((l) => `• ${l}`)].join('\n') : 'Open the request and press Send when it’s all there.',
           ctaUrl: `${site}/portal/assets?r=${r.id}`,
           ctaLabel: 'Send the files',
           sms: `Friendly reminder, I still need a few files for ${r.title}${due}. Upload them in your client portal:`,
         },
+      };
+    }
+
+    case 'contract': {
+      const { data: c } = await db.from('contracts').select('*').eq('id', target.id).maybeSingle();
+      if (!c) throw new ReminderError('Contract not found');
+      if (c.status !== 'sent') throw new ReminderError(c.status === 'signed' ? 'They’ve already signed it' : 'That contract was replaced or cancelled');
+      const contact = await contractContact(db, c as ContractRow);
+      if (!contact) throw new ReminderError('No email address for them');
+      const url = await signUrl(db, c as ContractRow);
+      if (!url) throw new ReminderError('The estimate it was sent with is gone. Send a fresh contract instead');
+      return {
+        contact,
+        targetType: 'contract',
+        targetId: c.id,
+        summary: `${c.title} · sent ${day(c.sent_at)}, not signed yet`,
+        message: contractMessage(c as ContractRow, url, true),
       };
     }
 

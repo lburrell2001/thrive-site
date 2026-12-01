@@ -15,6 +15,8 @@ interface DbInvoice {
   accepted_at?: string | null; declined_at?: string | null; decline_reason?: string | null;
   /** Pay over time (069): [{ cents, due_date, paid_at }]. */
   installments?: unknown;
+  /** Waiting on the agreement (078): no Pay until it's signed. */
+  contract_hold_id?: string | null;
 }
 
 /** Nothing paid on it and not answered yet: they can accept or decline it. */
@@ -36,6 +38,7 @@ function fmtDate(s: string) {
 function effectiveStatus(inv: DbInvoice): string {
   const due = dueNow(inv);
   if (due.kind === 'paid') return 'paid';
+  if (inv.contract_hold_id) return 'unsigned';
   if (due.kind === 'held') return 'held';
   if (due.kind === 'declined') return 'declined';
   if (due.dueDate && due.dueDate < new Date().toISOString().slice(0, 10)) return 'overdue';
@@ -51,6 +54,7 @@ function statusLabel(inv: DbInvoice): string {
   const es = effectiveStatus(inv);
   const part = payNow(inv)?.label;
   if (es === 'held') return 'Deposit paid';
+  if (es === 'unsigned') return 'Sign agreement first';
   if (part && es !== 'paid') return `${part[0].toUpperCase()}${part.slice(1)} ${es === 'overdue' ? 'overdue' : 'due'}`;
   return STATUS_LABEL[es] ?? es;
 }
@@ -69,9 +73,9 @@ function depositNote(inv: DbInvoice): string | null {
   return null;
 }
 // Solid brand colours with contrasting text (no pastels).
-const STATUS_COLOR: Record<string,string> = { due:'#141414', paid:'#141414', overdue:'#fff', held:'#fff', declined:'#fff' };
-const STATUS_BG:    Record<string,string> = { due:'#fd6100', paid:'#0cf574', overdue:'#e50586', held:'#141414', declined:'#141414' };
-const STATUS_LABEL: Record<string,string> = { due:'Due', paid:'Paid', overdue:'Overdue', held:'Deposit paid', declined:'Declined' };
+const STATUS_COLOR: Record<string,string> = { due:'#141414', paid:'#141414', overdue:'#fff', held:'#fff', declined:'#fff', unsigned:'#fff' };
+const STATUS_BG:    Record<string,string> = { due:'#fd6100', paid:'#0cf574', overdue:'#e50586', held:'#141414', declined:'#141414', unsigned:'#3943b7' };
+const STATUS_LABEL: Record<string,string> = { due:'Due', paid:'Paid', overdue:'Overdue', held:'Deposit paid', declined:'Declined', unsigned:'Sign agreement first' };
 
 export default function InvoicesPage() {
   const searchParams = useSearchParams();
@@ -96,6 +100,8 @@ export default function InvoicesPage() {
   const [decideBusy,  setDecideBusy]  = useState(false);
   const [decideError, setDecideError] = useState('');
   const [decidedNote, setDecidedNote] = useState('');
+  // An invoice waiting on the agreement (078): where to sign it.
+  const [signUrl,     setSignUrl]     = useState<string | null>(null);
 
   const loadInvoices = useCallback(async () => {
     const { data: { user } } = await supabasePortal.auth.getUser();
@@ -115,6 +121,9 @@ export default function InvoicesPage() {
       { label:'Next Due',    value:nextDue ? fmtDate(payNow(nextDue)?.date ?? nextDue.due_date) : '—', color:'#3943b7' },
     ]);
     setDueInvoice(nextDue ?? null);
+    if (rows.some((r) => r.contract_hold_id && r.status !== 'paid')) {
+      portalApi<{ url: string | null }>('/api/portal/contract').then((r) => setSignUrl(r.url)).catch(() => setSignUrl(null));
+    } else setSignUrl(null);
     setLoading(false);
   }, []);
 
@@ -474,6 +483,19 @@ export default function InvoicesPage() {
       {payError && (
         <div style={{ background:'#f5f5f5', border:'1px solid #e50586', borderRadius:12, padding:'14px 20px', fontFamily:F.inter, fontSize:14, color:'#e50586' }}>
           {payError}
+        </div>
+      )}
+
+      {/* Waiting on the agreement (078) */}
+      {!loading && invoices.some((i) => effectiveStatus(i) === 'unsigned') && (
+        <div style={{ background:'#3943b7', borderRadius:16, padding:'24px 28px', display:'flex', flexWrap:'wrap', alignItems:'center', justifyContent:'space-between', gap:16 }}>
+          <div>
+            <div style={{ fontFamily:F.inter, fontSize:18, fontWeight:700, color:'#fff' }}>Sign Your Agreement To Unlock Payment</div>
+            <div style={{ fontFamily:F.inter, fontSize:14, color:'#fff', marginTop:4 }}>Before we start, please read and sign our agreement. You only sign it once, and Pay appears here as soon as it’s signed.</div>
+          </div>
+          {signUrl
+            ? <a href={signUrl} style={{ background:'#fff', color:'#141414', borderRadius:999, padding:'12px 22px', fontFamily:F.inter, fontSize:14, fontWeight:700, textDecoration:'none' }}>Read &amp; Sign</a>
+            : <span style={{ fontFamily:F.inter, fontSize:13, color:'#fff' }}>Use the link in the email we sent you.</span>}
         </div>
       )}
 

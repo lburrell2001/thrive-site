@@ -19,7 +19,7 @@ export interface StepDef {
 export const STEPS: StepDef[] = [
   { key: 'fit_check', phase: 'Before work', auto: false, label: 'Fit-check call done, no red flags', help: 'Ask the eight fit-check questions (Protocol tab) before quoting.' },
   { key: 'estimate_accepted', phase: 'Before work', auto: true, label: 'Estimate sent to the prime and accepted', help: 'Ticks itself when an estimate on this deal is accepted.' },
-  { key: 'agreement', phase: 'Before work', auto: false, label: 'Subcontractor agreement signed', help: 'Master agreement with this prime + this job’s estimate as the scope.' },
+  { key: 'agreement', phase: 'Before work', auto: true, label: 'Subcontractor agreement signed', help: 'Ticks itself when the prime signs the Subcontractor Agreement (Sales → Contracts), sent when they accept the estimate.' },
   { key: 'w9', phase: 'Before work', auto: false, label: 'W-9 sent (and COI, if asked)', help: 'They need it to send you a 1099.' },
   { key: 'deposit_paid', phase: 'Before work', auto: true, label: 'Deposit paid', help: 'Ticks itself when the deposit (or the whole invoice) on this deal is paid. No work before this.' },
   { key: 'setup', phase: 'Set up', auto: true, label: 'Portal project, questionnaires and file request set up', help: 'Ticks itself when the deal has a portal project with a questionnaire or file request filed under it.' },
@@ -106,7 +106,7 @@ export const TEMPLATES: { key: string; name: string; subject: (v: TemplateVars) 
     key: 'after_fit',
     name: 'After the fit-check call',
     subject: (v) => `Estimate for ${v.work}`,
-    body: (v) => `Hi ${v.first},\n\nThanks for thinking of Thrive for ${v.endClient}. Your estimate for ${v.work} is attached: [X] rounds of revisions, ready by [date].\n\nOnce it's accepted and the 50% deposit is in, I'll send our subcontractor agreement and get started. Who on your team will approve the work?\n\nLauren`,
+    body: (v) => `Hi ${v.first},\n\nThanks for thinking of Thrive for ${v.endClient}. Your estimate for ${v.work} is attached: [X] rounds of revisions, ready by [date].\n\nOnce you accept it, our subcontractor agreement comes to you to sign on the same page; then the 50% deposit and I'll get started. Who on your team will approve the work?\n\nLauren`,
   },
   {
     key: 'weekly',

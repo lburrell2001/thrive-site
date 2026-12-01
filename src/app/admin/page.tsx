@@ -57,6 +57,8 @@ export default function AdminHome() {
   const [waitingQs, setWaitingQs] = useState<WaitingQuestionnaire[]>([]);
   const [waitingAssets, setWaitingAssets] = useState<WaitingAssets[]>([]);
   const [work, setWork] = useState<WorkRow[]>([]);
+  // Contracts waiting to be signed (078).
+  const [unsigned, setUnsigned] = useState<{ id: string; title: string; client_name: string | null; email: string | null; crm_contact_id: string | null; sent_at: string; status: string; held_invoices: number }[]>([]);
   // New projects whose portal isn't set up yet (migration 057).
   const [setups, setSetups] = useState<{ project_id: string; project_name: string; client_id: string; client_name: string; contact_id: string | null; deal_id: string | null; created_at: string; steps: Record<string, boolean> }[]>([]);
   // Accepted estimates / signed proposals from clients with no portal yet (src/lib/acceptedPortal.ts).
@@ -109,6 +111,12 @@ export default function AdminHome() {
   }, [version]);
 
   useEffect(() => {
+    apiGet<{ contracts: typeof unsigned }>('/api/contracts')
+      .then((r) => setUnsigned(r.contracts.filter((c) => c.status === 'sent')))
+      .catch(() => setUnsigned([]));
+  }, [version]);
+
+  useEffect(() => {
     let cancelled = false;
     Promise.all([apiGet<AdminSummary>('/api/dashboard'), apiGet<CrmToday>('/api/crm/today')])
       .then(([s, t]) => { if (!cancelled) { setSummary(s); setToday(t); setFailed(''); } })
@@ -158,6 +166,7 @@ export default function AdminHome() {
     dueNow.length && plural(dueNow.length, 'follow-up', 'follow-ups') + ' due',
     d.newInquiries.length && plural(d.newInquiries.length, 'new inquiry', 'new inquiries'),
     d.proposalsAwaiting.length && plural(d.proposalsAwaiting.length, 'proposal', 'proposals') + ' to be signed',
+    unsigned.length && plural(unsigned.length, 'contract', 'contracts') + ' to be signed',
     d.unpaidInvoices.length && plural(d.unpaidInvoices.length, 'unpaid invoice', 'unpaid invoices') + (d.unpaidTotals.overdue_cents > 0 ? ` (${formatMoneyCents(d.unpaidTotals.overdue_cents)} overdue)` : ''),
     waitingQs.length && plural(waitingQs.length, 'questionnaire', 'questionnaires') + ' out',
     waitingAssets.some((a) => a.status === 'submitted') && plural(waitingAssets.filter((a) => a.status === 'submitted').length, 'file request', 'file requests') + ' sent back',
@@ -193,6 +202,7 @@ export default function AdminHome() {
           { id: 'follow-ups', title: 'Follow-ups', count: d.followUps.length, hot: overdue > 0 },
           { id: 'inquiries', title: 'New inquiries', count: d.newInquiries.length, hot: true },
           { id: 'signatures', title: 'Waiting on a signature', count: d.proposalsAwaiting.length, link: { href: '/admin/crm/proposals', label: 'Proposals' } },
+          { id: 'contracts', title: 'Contracts to sign', count: unsigned.length, link: { href: '/admin/contracts', label: 'Contracts' }, note: 'Pay stays locked until they sign' },
           { id: 'invoices', title: 'Unpaid invoices', count: d.unpaidInvoices.length, hot: d.unpaidTotals.overdue_cents > 0, link: { href: '/admin/invoices', label: 'Invoices' } },
           { id: 'questionnaires', title: 'Questionnaires waiting', count: waitingQs.length, link: { href: '/admin/questionnaires', label: 'Questionnaires' } },
           { id: 'assets', title: 'Files requested', count: waitingAssets.length, hot: waitingAssets.some((a) => a.status === 'submitted'), note: 'Sent back ones first: check them and mark received' },
@@ -230,6 +240,8 @@ export default function AdminHome() {
                   <span className={w.itemWhen} style={t.overdue ? { color: 'var(--a-danger)', fontWeight: 700 } : t.due_date === d.today ? { color: 'var(--a-accent)', fontWeight: 700 } : undefined}>
                     {t.overdue ? `Overdue · ${formatDate(t.due_date)}` : t.due_date === d.today ? 'Today' : formatDate(t.due_date)}
                   </span>
+                  <button type="button" className={`${p.btn} ${p.btnSmall}`} aria-label={`Delete "${t.title}"`} title="Delete this reminder"
+                    onClick={() => { if (confirm(`Delete “${t.title}”?`)) act(() => apiSend(`/api/crm/tasks/${t.id}`, 'DELETE'), 'Deleted.'); }}>Delete</button>
                 </div>
               ))}
                       </>),
@@ -266,6 +278,18 @@ export default function AdminHome() {
                     title: 'Remind about proposal',
                     target: pr.kind === 'builder' ? { kind: 'proposal', id: pr.id } : { kind: 'portal_proposal', id: pr.id },
                   })}>Remind</button>
+                </div>
+              ))}
+                      </>),
+          contracts: (<>
+              {unsigned.map((c) => (
+                <div key={c.id} className={w.item} style={{ cursor: 'default', alignItems: 'center' }}>
+                  <button type="button" className={w.itemMain} style={{ all: 'unset', flex: 1, minWidth: 0, cursor: c.crm_contact_id ? 'pointer' : 'default' }} onClick={() => c.crm_contact_id && openContact(c.crm_contact_id)}>
+                    <span className={w.itemTitle}>{c.client_name ?? c.email ?? 'Client'}</span>
+                    <span className={w.itemSub}>{c.title}{c.held_invoices ? ` · ${c.held_invoices === 1 ? 'invoice' : `${c.held_invoices} invoices`} locked` : ''}</span>
+                  </button>
+                  <span className={w.itemWhen}>sent {timeAgo(c.sent_at)}</span>
+                  <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => setReminding({ title: `Remind about the ${c.title}`, target: { kind: 'contract', id: c.id } })}>Remind</button>
                 </div>
               ))}
                       </>),
@@ -333,9 +357,8 @@ export default function AdminHome() {
                     <span className={w.itemSub}>{a.status === 'submitted' ? 'Sent back — ready to check' : 'Waiting on them'} · {a.done} of {a.total} sent{a.due_date ? ` · needed by ${new Date(`${a.due_date}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : ''}</span>
                   </button>
                   <span className={w.itemWhen}>{timeAgo(a.submitted_at ?? a.created_at)}</span>
-                  {a.status === 'open'
-                    ? <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => setReminding({ title: `Remind about ${a.title}`, target: { kind: 'asset_request', id: a.id } })}>Remind</button>
-                    : <button type="button" className={`${p.btn} ${p.btnSmall} ${p.btnPrimary}`} onClick={() => openClient(a.client_id)}>Check</button>}
+                  {(a.status === 'open' || a.done < a.total) && <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => setReminding({ title: `Remind about ${a.title}`, target: { kind: 'asset_request', id: a.id } })}>Remind</button>}
+                  {a.status !== 'open' && <button type="button" className={`${p.btn} ${p.btnSmall} ${p.btnPrimary}`} onClick={() => openClient(a.client_id)}>Check</button>}
                 </div>
               ))}
                       </>),

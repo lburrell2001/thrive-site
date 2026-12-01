@@ -10,7 +10,7 @@ import { portalTrack } from '@/lib/portalTrack';
 
 interface DbStage    { key: string; label: string; }
 interface DbProject  { id: string; name: string; status: string; progress: number; color: string; stages?: DbStage[]; archived?: boolean; }
-interface DbInvoice  { id: string; invoice_number: string; amount_cents: number; invoice_date: string; due_date: string; status: string; project_name?: string; declined_at?: string | null; accepted_at?: string | null; }
+interface DbInvoice  { id: string; invoice_number: string; amount_cents: number; invoice_date: string; due_date: string; status: string; project_name?: string; declined_at?: string | null; accepted_at?: string | null; contract_hold_id?: string | null; }
 type DbFile = ViewFile;
 interface DbProposal { id: string; name: string; file_url: string; signed_file_url: string | null; status: string; project_id?: string; }
 interface DbMilestone { id: string; title: string; due_date: string; color: string; completed: boolean; project_name?: string; }
@@ -343,7 +343,7 @@ function ProjectCard({ proj, archived = false, userId, onRefresh, invoices, file
               : <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                   {invoices.map(inv => {
                     // Declined in the portal (058): no Pay until Thrive reopens it.
-                    const canPay = (inv.status === 'due' || inv.status === 'overdue') && !inv.declined_at;
+                    const canPay = (inv.status === 'due' || inv.status === 'overdue') && !inv.declined_at && !inv.contract_hold_id;
                     const isPaying = payingId === inv.id;
                     return (
                       <div key={inv.id} style={{ border: '1px solid #f2f2f2', borderRadius: 10, padding: '12px 16px', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', background: '#fafafa' }}>

@@ -11,6 +11,7 @@ import Link from 'next/link';
 import p from '../proposals/proposals.module.css';
 import { apiGet, apiSend } from '../proposals/adminApi';
 import { STATUS_LABELS, type AssignmentStatus } from '@/lib/questionnaires';
+import type { ReminderTarget } from '@/lib/reminders';
 import { STATUS_LABEL, fileSize, progressOf, type AssetRequest, type AssetStatus } from '@/lib/assetRequests';
 
 type Assigned = { id: string; title: string; status: AssignmentStatus; project_id: string | null; answered: number; total: number; submitted_at: string | null };
@@ -32,7 +33,11 @@ const pill = (c: { bg: string; fg: string }, text: string) => (
 );
 const day = (d: string) => new Date(d).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 
-export default function ProjectIntake({ clientId, projectId, projectName }: { clientId: string; projectId: string; projectName: string }) {
+export default function ProjectIntake({ clientId, projectId, projectName, remind }: {
+  clientId: string; projectId: string; projectName: string;
+  /** Opens the reminder dialog (usePortalReminder on the Client tab). */
+  remind?: (target: ReminderTarget, title: string) => void;
+}) {
   const [qs, setQs] = useState<Assigned[] | null>(null);
   const [reqs, setReqs] = useState<AssetRequest[]>([]);
   const [busy, setBusy] = useState('');
@@ -79,7 +84,10 @@ export default function ProjectIntake({ clientId, projectId, projectName }: { cl
           <strong style={{ fontSize: 13.5 }}>{a.title}</strong>
           {pill(Q_PILL[a.status], STATUS_LABELS[a.status])}
           <span style={small}>{a.answered} of {a.total} answered{a.submitted_at && a.status === 'submitted' ? ` · ${day(a.submitted_at)}` : ''}</span>
-          <Link href={`/admin/questionnaires/responses/${a.id}`} className={`${p.btn} ${p.btnSmall} ${a.status === 'submitted' ? p.btnPrimary : ''}`} style={{ marginLeft: 'auto' }}>
+          {remind && a.status !== 'submitted' && (
+            <button type="button" className={`${p.btn} ${p.btnSmall}`} style={{ marginLeft: 'auto' }} onClick={() => remind({ kind: 'questionnaire', id: a.id }, `Remind about ${a.title}`)}>Remind</button>
+          )}
+          <Link href={`/admin/questionnaires/responses/${a.id}`} className={`${p.btn} ${p.btnSmall} ${a.status === 'submitted' ? p.btnPrimary : ''}`} style={remind && a.status !== 'submitted' ? undefined : { marginLeft: 'auto' }}>
             {a.status === 'submitted' ? 'Read answers' : 'View answers'}
           </Link>
         </div>
@@ -113,9 +121,12 @@ export default function ProjectIntake({ clientId, projectId, projectName }: { cl
                 </div>
               )}
             </div>
+            {remind && (r.status === 'open' || (r.status === 'submitted' && pr.done < pr.total)) && (
+              <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => remind({ kind: 'asset_request', id: r.id }, `Remind about ${r.title}`)}>Remind</button>
+            )}
             <button type="button" className={`${p.btn} ${p.btnSmall}`}
               onClick={() => document.getElementById('client-asset-requests')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-              title="Notes, “doesn’t have it”, Remind and Mark received are on the Files Requested card">All details</button>
+              title="Notes, “doesn’t have it” and Mark received are on the Files Requested card">All details</button>
           </div>
         );
       })}

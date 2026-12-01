@@ -12,6 +12,7 @@
 // A signed proposal's deposit is read back from the proposal at setup time.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { contractForAcceptedEstimate } from './contractRepo';
 import { invoiceForEstimate } from './estimateInvoice';
 import { sendPortalInvite } from './portalSetup';
 import { formatLineMoney, hasRange, isPhased, type LineItem } from './lineItems';
@@ -37,6 +38,8 @@ export async function existingPortalFor(db: SupabaseClient, est: Est): Promise<s
 export async function afterAccept(db: SupabaseClient, estimateId: string, opts: { depositPercent?: number } = {}) {
   const { data: est } = await db.from('estimates').select('id, portal_client_id, crm_contact_id, sent_to, invoice_id').eq('id', estimateId).maybeSingle();
   if (!est) return { invoiceReady: false, needsSetup: false, error: 'Estimate not found' };
+  // The contract (078): its own email, signed on the estimate page. Never blocks the accept.
+  await contractForAcceptedEstimate(db, estimateId).catch((e) => console.error('[accept] contract not sent', e));
   if (!est.invoice_id && !(await existingPortalFor(db, est))) return { invoiceReady: false, needsSetup: true };
   const inv = await invoiceForEstimate(db, estimateId, opts);
   return inv.ok ? { invoiceReady: true, needsSetup: false } : { invoiceReady: false, needsSetup: false, error: inv.error };

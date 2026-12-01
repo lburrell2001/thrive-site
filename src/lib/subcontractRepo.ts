@@ -49,15 +49,18 @@ async function autoState(db: SupabaseClient, deal: DealRow, portalClientId: stri
   const inv = (invoices ?? []) as { status: string; deposit_paid_at: string | null }[];
   const prj = (projects ?? []) as { id: string; name: string; client_id: string }[];
   const ids = prj.map((p) => p.id);
-  const [qs, asks, vault, miles, reports] = await Promise.all([
+  const [qs, asks, vault, miles, reports, agreements] = await Promise.all([
     ids.length ? count(db.from('client_questionnaires').select('id', { count: 'exact', head: true }).in('project_id', ids)) : 0,
     ids.length ? count(db.from('asset_requests').select('id', { count: 'exact', head: true }).in('project_id', ids)) : 0,
     portalClientId ? count(db.from('portal_credentials').select('id', { count: 'exact', head: true }).eq('client_id', portalClientId)) : 0,
     prj.length ? count(db.from('portal_milestones').select('id', { count: 'exact', head: true }).eq('client_id', prj[0].client_id).in('project_name', prj.map((p) => p.name))) : 0,
     ids.length ? count(db.from('project_reports').select('id', { count: 'exact', head: true }).in('project_id', ids)) : 0,
+    // A signed Subcontractor Agreement with the prime (078; one master agreement covers every job).
+    count(db.from('contracts').select('id', { count: 'exact', head: true }).eq('crm_contact_id', deal.contact_id).eq('kind', 'subcontract').eq('status', 'signed')),
   ]);
   return {
     estimate_accepted: estimates > 0,
+    agreement: agreements > 0,
     deposit_paid: inv.some((i) => i.status === 'paid' || Boolean(i.deposit_paid_at)),
     setup: prj.length > 0 && qs + asks > 0,
     vault: vault > 0,

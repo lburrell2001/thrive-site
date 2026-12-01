@@ -53,7 +53,7 @@ export function EstimateActions({ id, token, pdf, clientName, totalLabel, accept
   const [busy, setBusy] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
   const [error, setError] = useState('');
-  const [done, setDone] = useState<{ invoiceReady: boolean; needsSetup: boolean; ranged?: boolean } | null>(null);
+  const [done, setDone] = useState<{ invoiceReady: boolean; needsSetup: boolean; ranged?: boolean; contract?: boolean } | null>(null);
   const [declinedNow, setDeclinedNow] = useState(false);
 
   const sel = chooser?.selection;
@@ -87,9 +87,9 @@ export function EstimateActions({ id, token, pdf, clientName, totalLabel, accept
         body: JSON.stringify({ token, name: name.trim(), agreed,
           ...(phaser ? { selection: { tier: null, optional: [], phases: phaser.selected } } : sel ? { selection: sel } : {}) }),
       });
-      const body = (await res.json().catch(() => ({}))) as { error?: string; invoiceReady?: boolean; needsSetup?: boolean; ranged?: boolean };
+      const body = (await res.json().catch(() => ({}))) as { error?: string; invoiceReady?: boolean; needsSetup?: boolean; ranged?: boolean; contract?: boolean };
       if (!res.ok) setError(body.error ?? 'Something went wrong. Please try again.');
-      else setDone({ invoiceReady: !!body.invoiceReady, needsSetup: !!body.needsSetup, ranged: !!body.ranged });
+      else setDone({ invoiceReady: !!body.invoiceReady, needsSetup: !!body.needsSetup, ranged: !!body.ranged, contract: !!body.contract });
     } catch {
       setError('We couldn’t reach the server. Check your connection and try again.');
     }
@@ -204,8 +204,13 @@ export function EstimateActions({ id, token, pdf, clientName, totalLabel, accept
                   ? 'Next, we’ll set up your client portal and email you there — your invoice will be waiting.'
                   : 'We’ve got it and will send your invoice shortly.'}
             </p>
+            {done.contract && (
+              <p className="pdLead"><strong>One more step:</strong> please sign our agreement. It’s right below on this page (we’ve emailed it too), and your invoice unlocks for payment once it’s signed.</p>
+            )}
             <div className="pdActions">
-              {done.invoiceReady
+              {done.contract
+                ? <button type="button" className="pdBtn" onClick={() => { window.location.hash = 'agreement'; window.location.reload(); }}>Sign the agreement</button>
+                : done.invoiceReady
                 ? <a className="pdBtn" href="/portal/invoices">Go to your invoice</a>
                 : <button type="button" className="pdBtn" onClick={() => window.location.reload()}>Done</button>}
             </div>

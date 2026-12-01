@@ -21,6 +21,7 @@ import { notifyPortalClient } from './clientNotify';
 import { formatLineMoney, hasChoices, hasRange, isPhased, selectLines, totalCents, type LineItem, type LineSelection } from './lineItems';
 import { SITE_URL } from './seo';
 import { projectChecklistFromEstimate } from './projectWork';
+import { holdIdForEstimate } from './contractRepo';
 
 type Result = { ok: true; invoiceId: string; portalId: string; created: boolean } | { ok: false; error: string };
 
@@ -107,6 +108,8 @@ export async function invoiceForEstimate(
   const plan = planned && !planProblem(planned, total) ? installmentsFrom(planned, today) : null;
   const deposit = plan ? plan[0].cents : pct > 0 && pct < 100 ? Math.round((total * pct) / 100) : 0;
   const invoiceNumber = await nextInvoiceNumberFor(db, portalId, 'INV');
+  // Unsigned contract (078): the invoice waits on it — no Pay until it's signed.
+  const holdId = await holdIdForEstimate(db, estimateId).catch(() => null);
   const { data: inv, error: invErr } = await db.from('portal_invoices').insert({
     client_id: portalId,
     invoice_number: invoiceNumber,
@@ -119,6 +122,7 @@ export async function invoiceForEstimate(
     notes: est.notes,
     totals_only: est.totals_only ?? false,
     ...(est.crm_deal_id ? { crm_deal_id: est.crm_deal_id } : {}),
+    ...(holdId ? { contract_hold_id: holdId } : {}),
     ...(plan
       ? { deposit_cents: deposit, deposit_due_date: today, balance_open: true, installments: plan }
       : deposit > 0 ? { deposit_cents: deposit, deposit_due_date: today, balance_open: false } : {}),
@@ -141,11 +145,12 @@ export async function invoiceForEstimate(
 
   // 4. Tell them.
   if (opts.notify !== false) {
+    const signFirst = holdId ? ' First, sign the agreement we emailed you; Pay unlocks as soon as it’s signed.' : '';
     const schedule = plan?.map((p, i) => `Payment ${i + 1}: ${formatLineMoney(p.cents)} due ${new Date(`${p.due_date}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`) ?? [];
     await notifyPortalClient(db, portalId, plan
       ? {
           subject: `Invoice ${invoiceNumber} — payment 1 of ${plan.length}: ${formatLineMoney(deposit)}`,
-          headline: `Thank you! Your invoice is ready in your portal. You’re paying over time: ${formatLineMoney(deposit)} now gets us started, and each of the other payments shows up in your portal when it’s due.`,
+          headline: `Thank you! Your invoice is ready in your portal. You’re paying over time: ${formatLineMoney(deposit)} now gets us started, and each of the other payments shows up in your portal when it’s due.${signFirst}`,
           detail: [`Project: ${projectName}`, ...schedule, `Total: ${totalText}`].join('\n'),
           ctaUrl: `${SITE_URL}/portal/invoices`, ctaLabel: 'Pay payment 1',
           sms: `thank you! Invoice ${invoiceNumber} is ready: payment 1 of ${plan.length} (${formatLineMoney(deposit)}) to get started. Pay here:`,
@@ -153,14 +158,14 @@ export async function invoiceForEstimate(
       : deposit
       ? {
           subject: `Invoice ${invoiceNumber} — ${formatLineMoney(deposit)} deposit to get started`,
-          headline: `Thank you! Your invoice is ready in your portal. The ${formatLineMoney(deposit)} deposit gets us started; the rest is due later.`,
+          headline: `Thank you! Your invoice is ready in your portal. The ${formatLineMoney(deposit)} deposit gets us started; the rest is due later.${signFirst}`,
           detail: [`Project: ${projectName}`, `Deposit: ${formatLineMoney(deposit)}`, `Total: ${totalText}`].join('\n'),
           ctaUrl: `${SITE_URL}/portal/invoices`, ctaLabel: 'Pay the deposit',
           sms: `thank you! Invoice ${invoiceNumber} is ready: ${formatLineMoney(deposit)} deposit to get started. Pay here:`,
         }
       : {
           subject: `Invoice ${invoiceNumber} — ${totalText}`,
-          headline: `Thank you! Your invoice is ready in your portal.`,
+          headline: `Thank you! Your invoice is ready in your portal.${signFirst}`,
           detail: [`Project: ${projectName}`, `Amount: ${totalText}`].join('\n'),
           ctaUrl: `${SITE_URL}/portal/invoices`, ctaLabel: 'View invoice',
           sms: `thank you! Invoice ${invoiceNumber} (${totalText}) is ready. View and pay:`,

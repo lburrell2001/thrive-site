@@ -43,6 +43,8 @@ interface InvoiceRow {
   deposit_cents?: number | null; deposit_due_date?: string | null; deposit_paid_at?: string | null; balance_open?: boolean | null;
   /** Accepted or declined by the client in the portal (migration 058). */
   accepted_at?: string | null; declined_at?: string | null; decline_reason?: string | null;
+  /** Waiting on the client's contract (078): Pay is locked until they sign. */
+  contract_hold_id?: string | null;
 }
 interface ProjectRow { id: string; client_id: string; name: string; status: string; archived?: boolean | null }
 interface DealRow { id: string; contact_id: string; title: string; stage: string }
@@ -129,6 +131,7 @@ function invoiceState(inv: InvoiceRow): { cls: string; label: string } {
   if (due.kind === 'paid') return { cls: s.stAccepted, label: 'Paid' };
   if (due.kind === 'held') return { cls: s.stDraft, label: 'Balance on hold' };
   if (due.kind === 'declined') return { cls: s.stDeclined, label: 'Declined by client' };
+  if (inv.contract_hold_id) return { cls: s.stDraft, label: 'Waiting on contract' };
   const late = inv.status === 'overdue' || (!!due.dueDate && due.dueDate < today());
   const word = partWord(due);
   const what = word ? `${word[0].toUpperCase()}${word.slice(1)}` : '';

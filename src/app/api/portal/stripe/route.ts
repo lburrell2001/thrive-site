@@ -47,6 +47,9 @@ export async function POST(req: NextRequest) {
   // Only the part that's due now can be paid: the deposit, the balance once it's open, or the whole invoice.
   const due = dueNow(invoice);
   if (due.kind === 'paid') return NextResponse.json({ error: 'This invoice is already paid.' }, { status: 409 });
+  // Waiting on the agreement (078): sign it first.
+  const { data: hold } = await db.from('portal_invoices').select('contract_hold_id').eq('id', invoiceId).maybeSingle();
+  if (hold?.contract_hold_id) return NextResponse.json({ error: 'Please sign the agreement we emailed you first. Pay unlocks as soon as it’s signed.' }, { status: 409 });
   if (due.kind === 'held') return NextResponse.json({ error: 'The rest of this invoice isn’t ready to pay yet.' }, { status: 409 });
   if (due.kind === 'declined') return NextResponse.json({ error: 'You declined this invoice. Thrive will be in touch about it.' }, { status: 409 });
   if (!(due.cents > 0)) return NextResponse.json({ error: 'This invoice has no amount due.' }, { status: 400 });
