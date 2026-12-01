@@ -817,3 +817,44 @@ export function tierSections<R extends Pick<LineItem, 'tier' | 'optional'>>(rows
     })),
   };
 }
+
+/**
+ * The options side by side (Dec 2026): one row per item, one column per
+ * option. An item in several options is one row — matched on its name without
+ * a trailing "(…)", which moves into the cell ("7 × $65"). A line every option
+ * includes fills every column. Add-ons (optional lines) come apart, below.
+ */
+export type MatrixCell = { cents: number; note: string; monthly: boolean } | null;
+export type MatrixRow = { label: string; cells: MatrixCell[]; everyOption: boolean };
+
+export function tierMatrix<R extends Pick<LineItem, 'name' | 'tier' | 'optional' | 'description'> & { amount_cents: number }>(rows: R[]) {
+  const tiers = tiersOf(rows);
+  const key = (name: string) => name.replace(/\s*\(([^()]*)\)\s*$/, '').trim();
+  const noteOf = (name: string) => name.match(/\(([^()]*)\)\s*$/)?.[1]?.trim() ?? '';
+  const build = (list: R[]): MatrixRow[] => {
+    const out: MatrixRow[] = [];
+    for (const r of list) {
+      const label = key(r.name);
+      let row = out.find((x) => x.label.toLowerCase() === label.toLowerCase() && (!r.tier ? x.everyOption : !x.everyOption && !x.cells[tiers.indexOf(r.tier)]));
+      if (!row) { row = { label, cells: tiers.map(() => null), everyOption: !r.tier }; out.push(row); }
+      const cell = { cents: r.amount_cents, note: noteOf(r.name), monthly: isMonthly(r as unknown as LineItem) };
+      if (r.tier) row.cells[tiers.indexOf(r.tier)] = cell;
+      else row.cells = tiers.map(() => cell);
+    }
+    // Every-option lines first, then the rest in the order they first appear.
+    return [...out.filter((x) => x.everyOption), ...out.filter((x) => !x.everyOption)];
+  };
+  return {
+    tiers: tiers.map((tier, n) => ({ tier, n, color: tierColor(n) })),
+    rows: build(rows.filter((r) => !r.optional)),
+    addOns: build(rows.filter((r) => r.optional)),
+  };
+}
+
+/** A matrix cell as text: "$455", "$100/mo", "Included", "—". */
+export function matrixCellText(c: MatrixCell, plus = false): string {
+  if (!c) return '—';
+  if (c.cents === 0) return 'Included';
+  const money = formatLineMoney(c.cents);
+  return `${plus ? '+' : ''}${money}${c.monthly ? '/mo' : ''}`;
+}

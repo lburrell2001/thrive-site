@@ -1,5 +1,5 @@
 import { installmentsOf, planOf, planText } from './paymentPlan';
-import { amountText, clientRows, defaultSelection, formatLineMoney, hasChoices, hasRange, isPhased, rangeText, rangeTotals, splitTotals, tierSections, tierTotal, tiersOf, type EndTotals, type LineItem, type LineSelection } from './lineItems';
+import { amountText, clientRows, defaultSelection, formatLineMoney, hasChoices, hasRange, isPhased, rangeText, rangeTotals, matrixCellText, splitTotals, tierMatrix, tierSections, tierTotal, tiersOf, type EndTotals, type LineItem, type LineSelection } from './lineItems';
 import { dueNow } from './invoiceDeposit';
 
 export interface InvoiceForPDF {
@@ -249,8 +249,10 @@ export async function generateInvoicePDF(invoice: InvoiceForPDF, clientName?: st
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(14);
     doc.setTextColor('#0a0a0a');
-    doc.text(clientName, M, ly);
-    ly += 8;
+    // A long name wraps before it reaches the dates on the right.
+    const nameLines = (doc.splitTextToSize(clientName, 108) as string[]).slice(0, 3);
+    doc.text(nameLines, M, ly);
+    ly += 8 + (nameLines.length - 1) * 5.5;
     // Their billing address (migration 071), under the name.
     const addr = (opts.address ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
     if (addr.length) {
@@ -296,8 +298,111 @@ export async function generateInvoicePDF(invoice: InvoiceForPDF, clientName?: st
     return top + 9;
   };
 
-  let y = header(Math.max(ry + 4, ly + 10));
   const pageBottom = 262;
+  const stripe = () => { doc.setFillColor('#e40586'); doc.rect(W - 7, 0, 7, 297, 'F'); };
+  let startY = Math.max(ry + 4, ly + 10);
+
+  // Options (Dec 2026): first the options side by side — every item down the
+  // side, each option's price across, totals, then add-ons — and the breakdown
+  // on the next page.
+  const allLines = (invoice.line_items ?? []) as LineItem[];
+  if (isEstimate && tiersOf(allLines).length && !isPhased(allLines)) {
+    const m = tierMatrix(allLines);
+    const totalsBy = optionTotals(invoice);
+    const labelW = tableW * 0.46;
+    const colW = (tableW - labelW) / m.tiers.length;
+    const colX = (n: number) => M + labelW + n * colW;
+    let my = startY;
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12);
+    doc.setTextColor('#0a0a0a');
+    doc.text(invoice.selection?.tier ? 'Your options' : 'Your options, side by side', M, my + 3);
+    my += 6;
+    const head = (top: number) => {
+      m.tiers.forEach((t) => {
+        const x = colX(t.n) + 1;
+        doc.setFillColor(t.color.bg);
+        doc.roundedRect(x, top, colW - 2, 16, 2.5, 2.5, 'F');
+        doc.setTextColor(t.color.fg);
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5);
+        doc.text(`OPTION ${t.n + 1}${invoice.selection?.tier === t.tier ? ' — CHOSEN' : ''}`, x + (colW - 2) / 2, top + 4.2, { align: 'center' });
+        doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5);
+        doc.text(doc.splitTextToSize(t.tier, colW - 6)[0] as string, x + (colW - 2) / 2, top + 8.6, { align: 'center' });
+        const tot = totalsBy.find((o) => o.tier === t.tier);
+        doc.setFontSize(11.5);
+        doc.text(tot ? tot.label ?? fmtMoney(tot.total_cents) : '', x + (colW - 2) / 2, top + 13.8, { align: 'center' });
+      });
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(7); doc.setTextColor('#808080');
+      doc.text('WHAT’S INCLUDED', M, top + 14);
+      return top + 17;
+    };
+    my = head(my);
+    const row = (label: string, cells: (typeof m.rows)[number]['cells'], plus: boolean) => {
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(8);
+      const labelLines = doc.splitTextToSize(label, labelW - 4) as string[];
+      const h = labelLines.length * 3.3 + 2.9;
+      if (my + h > pageBottom) { doc.addPage(); stripe(); my = head(20); }
+      doc.setTextColor('#141414');
+      doc.text(labelLines, M + 1, my + 3.9);
+      cells.forEach((c, n) => {
+        const cx = colX(n) + colW / 2;
+        doc.setFillColor(m.tiers[n].color.bg);
+        doc.rect(colX(n) + 1, my, 0.8, h, 'F');
+        // The price, with its note ("7 × $65") small beside it, centred together.
+        const price = matrixCellText(c, plus);
+        doc.setFont('helvetica', c ? 'bold' : 'normal'); doc.setFontSize(8.8);
+        const pw = doc.getTextWidth(price);
+        doc.setFont('helvetica', 'normal'); doc.setFontSize(6.3);
+        const note = c?.note ? (doc.splitTextToSize(c.note, colW - pw - 6)[0] as string) : '';
+        const nw = note ? doc.getTextWidth(note) + 1.2 : 0;
+        const x0 = cx - (pw + nw) / 2;
+        doc.setFont('helvetica', c ? 'bold' : 'normal'); doc.setFontSize(8.8);
+        doc.setTextColor(c ? '#0a0a0a' : '#b3b3b3');
+        doc.text(price, x0, my + 3.9);
+        if (note) {
+          doc.setFont('helvetica', 'normal'); doc.setFontSize(6.3); doc.setTextColor('#6b6b6b');
+          doc.text(note, x0 + pw + 1.2, my + 3.9);
+        }
+      });
+      doc.setDrawColor('#ececec');
+      doc.line(M, my + h, M + tableW, my + h);
+      my += h;
+    };
+    for (const r of m.rows) row(r.label, r.cells, false);
+    // Totals in each option's colour.
+    if (my + 10 > pageBottom) { doc.addPage(); stripe(); my = head(20); }
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor('#0a0a0a');
+    doc.text('Total', M + 1, my + 5.8);
+    m.tiers.forEach((t) => {
+      const tot = totalsBy.find((o) => o.tier === t.tier);
+      doc.setFillColor(t.color.bg);
+      doc.roundedRect(colX(t.n) + 1, my + 1, colW - 2, 7.5, 2, 2, 'F');
+      doc.setTextColor(t.color.fg); doc.setFontSize(10.5);
+      doc.text(tot ? tot.label ?? fmtMoney(tot.total_cents) : '', colX(t.n) + colW / 2, my + 6.1, { align: 'center' });
+    });
+    my += 11;
+    if (m.addOns.length) {
+      if (my + 14 > pageBottom) { doc.addPage(); stripe(); my = head(20); }
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor('#0a0a0a');
+      doc.text('Optional add-ons', M + 1, my + 5);
+      const aw = doc.getTextWidth('Optional add-ons');
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor('#6b6b6b');
+      doc.text('— not in the totals above', M + 3 + aw, my + 5);
+      doc.setDrawColor('#0a0a0a'); doc.line(M, my + 6.8, M + tableW, my + 6.8);
+      my += 6.8;
+      for (const r of m.addOns) row(r.label, r.cells, true);
+    }
+    doc.setFont('helvetica', 'italic'); doc.setFontSize(8.5); doc.setTextColor('#808080');
+    doc.text('The full breakdown of each option, with what every item includes, follows.', M, Math.min(my + 5, pageBottom + 6));
+    // The breakdown on its own page.
+    doc.addPage();
+    stripe();
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor('#0a0a0a');
+    doc.text('The breakdown', M, 22);
+    startY = 27;
+  }
+
+  let y = header(startY);
 
   for (const line of lines) {
     doc.setFont('helvetica', 'bold');

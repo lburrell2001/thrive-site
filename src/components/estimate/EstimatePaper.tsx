@@ -12,7 +12,7 @@
 // subtotal, and no grand total. With `approve`, each phase has a checkbox (the
 // estimate page, before approving).
 
-import { amountText, clientRows, formatLineMoney, hasChoices, hasRange, isMonthly, isPhased, rangeText, rangeTotals, splitTotals, tierSections, type LineItem, type LineSelection } from '@/lib/lineItems';
+import { amountText, clientRows, formatLineMoney, hasChoices, hasRange, isMonthly, isPhased, rangeText, rangeTotals, matrixCellText, splitTotals, tierMatrix, tierSections, type LineItem, type LineSelection } from '@/lib/lineItems';
 import { estimateTermsLine, optionTotals, phaseGroups, PHASES_NOTE, TIERS_NOTE, type InvoiceForPDF } from '@/lib/invoicePDF';
 
 export type EstimateApprove = { phases: string[]; onToggle: (phase: string, on: boolean) => void };
@@ -145,18 +145,63 @@ export function EstimatePaper({ pdf, clientName, choose, totalLabel, approve }: 
           );
         };
         return (<>
-          {sec.options.length > 1 && (
-            <div className="estimateCompare" role={choose ? 'radiogroup' : undefined} aria-label="Options">
-              {sec.options.map((o) => {
-                const on = picked?.tier === o.tier;
-                const style = { '--tier': o.color.bg, '--tier-fg': o.color.fg } as React.CSSProperties;
-                const inner = (<><small>Option {o.n + 1}</small><strong>{o.tier}</strong><span>{totalOf(o.tier)}</span></>);
-                return choose
-                  ? <button key={o.tier} type="button" role="radio" aria-checked={on} className={`estimateCompareCard${on ? ' estimateCompareOn' : ''}`} style={style} onClick={() => choose.onTier(o.tier)}>{inner}</button>
-                  : <div key={o.tier} className={`estimateCompareCard${on && pdf.selection ? ' estimateCompareOn' : ''}`} style={style}>{inner}</div>;
-              })}
-            </div>
-          )}
+          {sec.options.length > 0 && (() => {
+            // The options side by side first: every item down the side, each option's price across, totals at the foot.
+            const m = tierMatrix(rows);
+            const col = (n: number) => ({ '--tier': m.tiers[n].color.bg, '--tier-fg': m.tiers[n].color.fg } as React.CSSProperties);
+            const cell = (c: (typeof m.rows)[number]['cells'][number], plus = false) => (
+              <>{matrixCellText(c, plus)}{c?.note ? <small>{c.note}</small> : null}</>
+            );
+            return (
+              <section className="estimateMatrixWrap" aria-label="Your options side by side">
+                <h2 className="estimateBlockTitle">{choose ? 'Compare and choose an option' : 'Your options'}</h2>
+                <div className="estimateMatrixScroll">
+                  <table className="estimateMatrix">
+                    <thead>
+                      <tr>
+                        <th scope="col"><span className="estimateMatrixCorner">What’s included</span></th>
+                        {m.tiers.map((t) => {
+                          const on = picked?.tier === t.tier;
+                          const inner = (<><small>Option {t.n + 1}</small><strong>{t.tier}</strong><span>{totalOf(t.tier)}</span></>);
+                          return (
+                            <th key={t.tier} scope="col" style={col(t.n)} className={on ? 'estimateMatrixOn' : undefined}>
+                              {choose
+                                ? <button type="button" role="radio" aria-checked={on} onClick={() => choose.onTier(t.tier)}>{inner}<em>{on ? 'Chosen ✓' : 'Choose'}</em></button>
+                                : <div>{inner}{on && pdf.selection ? <em>Chosen ✓</em> : null}</div>}
+                            </th>
+                          );
+                        })}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {m.rows.map((r, i) => (
+                        <tr key={i} className={r.everyOption ? 'estimateMatrixEvery' : undefined}>
+                          <th scope="row">{r.label}</th>
+                          {r.cells.map((c, n) => <td key={n} style={col(n)} className={c ? undefined : 'estimateMatrixNone'}>{cell(c)}</td>)}
+                        </tr>
+                      ))}
+                      <tr className="estimateMatrixTotal">
+                        <th scope="row">Total</th>
+                        {m.tiers.map((t) => <td key={t.tier} style={col(t.n)}>{totalOf(t.tier)}</td>)}
+                      </tr>
+                      {m.addOns.length > 0 && (
+                        <tr className="estimateMatrixSection"><th scope="row" colSpan={m.tiers.length + 1}>Optional add-ons <small>— not in the totals above</small></th></tr>
+                      )}
+                      {m.addOns.map((r, i) => (
+                        <tr key={`a${i}`}>
+                          <th scope="row">{r.label}</th>
+                          {r.cells.map((c, n) => <td key={n} style={col(n)} className={c ? undefined : 'estimateMatrixNone'}>{cell(c, true)}</td>)}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <p className="estimateMatrixHint">The full breakdown of each option, with what every item includes, follows below.</p>
+              </section>
+            );
+          })()}
+
+          {sec.options.length > 0 && <h2 className="estimateBlockTitle estimateBreakdownTitle">The breakdown</h2>}
 
           {sec.shared.length > 0 && (
             <section className="estimateGroup estimateGroupShared">
