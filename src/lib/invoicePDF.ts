@@ -175,16 +175,42 @@ export async function fetchImageAsBase64(src: string): Promise<{ data: string; w
 }
 
 /** Downloads the PDF; with { output: 'base64' } returns it instead (for emailing). */
+// The site's type (Poppins Medium / Bold) in the PDF, from /public/fonts; Helvetica if it can't load.
+let poppinsCache: { medium: string; bold: string } | null = null;
+async function fontBase64(path: string): Promise<string> {
+  const buf = new Uint8Array(await (await fetch(path)).arrayBuffer());
+  let bin = '';
+  for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+type PdfDoc = { addFileToVFS: (name: string, data: string) => void; addFont: (file: string, family: string, style: string) => void };
+async function brandFont(doc: PdfDoc): Promise<string> {
+  try {
+    if (!poppinsCache) {
+      const [medium, bold] = await Promise.all([fontBase64('/fonts/Poppins-Medium.ttf'), fontBase64('/fonts/Poppins-Bold.ttf')]);
+      poppinsCache = { medium, bold };
+    }
+    doc.addFileToVFS('Poppins-Medium.ttf', poppinsCache.medium);
+    doc.addFileToVFS('Poppins-Bold.ttf', poppinsCache.bold);
+    doc.addFont('Poppins-Medium.ttf', 'Poppins', 'normal');
+    doc.addFont('Poppins-Bold.ttf', 'Poppins', 'bold');
+    return 'Poppins';
+  } catch {
+    return 'helvetica';
+  }
+}
+
 export async function generateInvoicePDF(invoice: InvoiceForPDF, clientName?: string | null, opts: { output?: 'save' | 'base64'; address?: string | null } = {}): Promise<string | void> {
   const { default: jsPDF } = await import('jspdf');
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const F = await brandFont(doc as unknown as PdfDoc);
 
   const isEstimate = invoice.kind === 'estimate';
   const W = 210;
   const M = 22;
 
   // ── Pink side stripe ────────────────────────────────────────────────────────
-  doc.setFillColor('#e40586');
+  doc.setFillColor('#e50586');
   doc.rect(W - 7, 0, 7, 297, 'F');
 
   // ── Header area ─────────────────────────────────────────────────────────────
@@ -195,43 +221,43 @@ export async function generateInvoicePDF(invoice: InvoiceForPDF, clientName?: st
     const logoH = (logo.h / logo.w) * logoW;
     doc.addImage(logo.data, 'PNG', M, 14, logoW, logoH);
   } catch {
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(F, 'bold');
     doc.setFontSize(14);
     doc.setTextColor('#0a0a0a');
     doc.text('Thrive Creative Studios', M, 22);
   }
 
   // "INVOICE" heading (top-right)
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(F, 'bold');
   doc.setFontSize(34);
   doc.setTextColor('#0a0a0a');
-  doc.text(isEstimate ? 'ESTIMATE' : 'INVOICE', W - M - 7, 23, { align: 'right' });
+  doc.text(isEstimate ? 'Estimate' : 'Invoice', W - M - 7, 23, { align: 'right' });
 
   // Pink underline
-  doc.setFillColor('#e40586');
+  doc.setFillColor('#e50586');
   doc.rect(M, 36, W - M * 2 - 7, 1.2, 'F');
 
   // Studio URL
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(F, 'normal');
   doc.setFontSize(8);
   doc.setTextColor('#808080');
   doc.text('thrivecreativestudios.org', M, 42);
 
   // ── Invoice meta (right column) ─────────────────────────────────────────────
   const metaRows = [
-    { label: isEstimate ? 'ESTIMATE #' : 'INVOICE #', value: invoice.invoice_number },
-    { label: isEstimate ? 'DATE' : 'INVOICE DATE', value: fmtDate(invoice.invoice_date) },
-    ...(isEstimate && !invoice.due_date ? [] : [{ label: isEstimate ? 'VALID UNTIL' : 'DUE DATE', value: fmtDate(invoice.due_date) }]),
+    { label: isEstimate ? 'Estimate' : 'Invoice', value: invoice.invoice_number },
+    { label: isEstimate ? 'Date' : 'Invoice date', value: fmtDate(invoice.invoice_date) },
+    ...(isEstimate && !invoice.due_date ? [] : [{ label: isEstimate ? 'Good until' : 'Due date', value: fmtDate(invoice.due_date) }]),
   ];
   let ry = 42;
   const rx = W - M - 7;
   for (const row of metaRows) {
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(F, 'bold');
     doc.setFontSize(7);
     doc.setTextColor('#808080');
     doc.text(row.label, rx, ry, { align: 'right' });
     ry += 4.5;
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(F, 'normal');
     doc.setFontSize(10.5);
     doc.setTextColor('#0a0a0a');
     doc.text(row.value, rx, ry, { align: 'right' });
@@ -241,12 +267,12 @@ export async function generateInvoicePDF(invoice: InvoiceForPDF, clientName?: st
   // ── Billed To (left column) ──────────────────────────────────────────────────
   let ly = 50;
   if (clientName) {
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(F, 'bold');
     doc.setFontSize(7);
     doc.setTextColor('#808080');
-    doc.text(isEstimate ? 'PREPARED FOR' : 'BILLED TO', M, ly);
+    doc.text(isEstimate ? 'Prepared for' : 'Billed to', M, ly);
     ly += 5;
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(F, 'bold');
     doc.setFontSize(14);
     doc.setTextColor('#0a0a0a');
     // A long name wraps before it reaches the dates on the right.
@@ -256,7 +282,7 @@ export async function generateInvoicePDF(invoice: InvoiceForPDF, clientName?: st
     // Their billing address (migration 071), under the name.
     const addr = (opts.address ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
     if (addr.length) {
-      doc.setFont('helvetica', 'normal');
+      doc.setFont(F, 'normal');
       doc.setFontSize(10);
       doc.setTextColor('#0a0a0a');
       ly -= 2;
@@ -266,12 +292,12 @@ export async function generateInvoicePDF(invoice: InvoiceForPDF, clientName?: st
   }
   // With itemised lines, the project name no longer prints as the only line.
   if (invoice.line_items?.length && invoice.project_name) {
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(F, 'bold');
     doc.setFontSize(7);
     doc.setTextColor('#808080');
-    doc.text('PROJECT', M, ly);
+    doc.text('Project', M, ly);
     ly += 5;
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(F, 'normal');
     doc.setFontSize(11);
     doc.setTextColor('#0a0a0a');
     doc.text(doc.splitTextToSize(invoice.project_name, 100) as string[], M, ly);
@@ -289,17 +315,17 @@ export async function generateInvoicePDF(invoice: InvoiceForPDF, clientName?: st
   const header = (top: number) => {
     doc.setFillColor('#f6f5f4');
     doc.rect(M, top, tableW, 9, 'F');
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(F, 'bold');
     doc.setFontSize(7.5);
     doc.setTextColor('#808080');
-    doc.text('DESCRIPTION', M + 5, top + 6);
-    if (showHours) doc.text('HOURS', hoursX, top + 6, { align: 'right' });
-    doc.text('AMOUNT', amountX, top + 6, { align: 'right' });
+    doc.text('Description', M + 5, top + 6);
+    if (showHours) doc.text('Hours', hoursX, top + 6, { align: 'right' });
+    doc.text('Amount', amountX, top + 6, { align: 'right' });
     return top + 9;
   };
 
   const pageBottom = 262;
-  const stripe = () => { doc.setFillColor('#e40586'); doc.rect(W - 7, 0, 7, 297, 'F'); };
+  const stripe = () => { doc.setFillColor('#e50586'); doc.rect(W - 7, 0, 7, 297, 'F'); };
   let startY = Math.max(ry + 4, ly + 10);
 
   // Options (Dec 2026): first the options side by side — every item down the
@@ -313,7 +339,7 @@ export async function generateInvoicePDF(invoice: InvoiceForPDF, clientName?: st
     const colW = (tableW - labelW) / m.tiers.length;
     const colX = (n: number) => M + labelW + n * colW;
     let my = startY;
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(F, 'bold');
     doc.setFontSize(12);
     doc.setTextColor('#0a0a0a');
     doc.text(invoice.selection?.tier ? 'Your options' : 'Your options, side by side', M, my + 3);
@@ -324,21 +350,25 @@ export async function generateInvoicePDF(invoice: InvoiceForPDF, clientName?: st
         doc.setFillColor(t.color.bg);
         doc.roundedRect(x, top, colW - 2, 16, 2.5, 2.5, 'F');
         doc.setTextColor(t.color.fg);
-        doc.setFont('helvetica', 'normal'); doc.setFontSize(6.5);
-        doc.text(`OPTION ${t.n + 1}${invoice.selection?.tier === t.tier ? ' — CHOSEN' : ''}`, x + (colW - 2) / 2, top + 4.2, { align: 'center' });
-        doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5);
-        doc.text(doc.splitTextToSize(t.tier, colW - 6)[0] as string, x + (colW - 2) / 2, top + 8.6, { align: 'center' });
+        doc.setFont(F, 'normal'); doc.setFontSize(6.5);
+        doc.text(`Option ${t.n + 1}${invoice.selection?.tier === t.tier ? ' — chosen' : ''}`, x + (colW - 2) / 2, top + 4.2, { align: 'center' });
+        // The option's name shrinks to fit its column rather than being cut off.
+        doc.setFont(F, 'bold');
+        let fs = 9.5;
+        doc.setFontSize(fs);
+        while (fs > 6.5 && doc.getTextWidth(t.tier) > colW - 5) { fs -= 0.25; doc.setFontSize(fs); }
+        doc.text(doc.splitTextToSize(t.tier, colW - 5)[0] as string, x + (colW - 2) / 2, top + 8.6, { align: 'center' });
         const tot = totalsBy.find((o) => o.tier === t.tier);
         doc.setFontSize(11.5);
         doc.text(tot ? tot.label ?? fmtMoney(tot.total_cents) : '', x + (colW - 2) / 2, top + 13.8, { align: 'center' });
       });
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(7); doc.setTextColor('#808080');
-      doc.text('WHAT’S INCLUDED', M, top + 14);
+      doc.setFont(F, 'bold'); doc.setFontSize(7); doc.setTextColor('#808080');
+      doc.text('What’s included', M, top + 14);
       return top + 17;
     };
     my = head(my);
     const row = (label: string, cells: (typeof m.rows)[number]['cells'], plus: boolean) => {
-      doc.setFont('helvetica', 'normal'); doc.setFontSize(8);
+      doc.setFont(F, 'normal'); doc.setFontSize(8);
       const labelLines = doc.splitTextToSize(label, labelW - 4) as string[];
       const h = labelLines.length * 3.3 + 2.9;
       if (my + h > pageBottom) { doc.addPage(); stripe(); my = head(20); }
@@ -350,17 +380,17 @@ export async function generateInvoicePDF(invoice: InvoiceForPDF, clientName?: st
         doc.rect(colX(n) + 1, my, 0.8, h, 'F');
         // The price, with its note ("7 × $65") small beside it, centred together.
         const price = matrixCellText(c, plus);
-        doc.setFont('helvetica', c ? 'bold' : 'normal'); doc.setFontSize(8.8);
+        doc.setFont(F, c ? 'bold' : 'normal'); doc.setFontSize(8.8);
         const pw = doc.getTextWidth(price);
-        doc.setFont('helvetica', 'normal'); doc.setFontSize(6.3);
+        doc.setFont(F, 'normal'); doc.setFontSize(6.3);
         const note = c?.note ? (doc.splitTextToSize(c.note, colW - pw - 6)[0] as string) : '';
         const nw = note ? doc.getTextWidth(note) + 1.2 : 0;
         const x0 = cx - (pw + nw) / 2;
-        doc.setFont('helvetica', c ? 'bold' : 'normal'); doc.setFontSize(8.8);
+        doc.setFont(F, c ? 'bold' : 'normal'); doc.setFontSize(8.8);
         doc.setTextColor(c ? '#0a0a0a' : '#b3b3b3');
         doc.text(price, x0, my + 3.9);
         if (note) {
-          doc.setFont('helvetica', 'normal'); doc.setFontSize(6.3); doc.setTextColor('#6b6b6b');
+          doc.setFont(F, 'normal'); doc.setFontSize(6.3); doc.setTextColor('#6b6b6b');
           doc.text(note, x0 + pw + 1.2, my + 3.9);
         }
       });
@@ -371,7 +401,7 @@ export async function generateInvoicePDF(invoice: InvoiceForPDF, clientName?: st
     for (const r of m.rows) row(r.label, r.cells, false);
     // Totals in each option's colour.
     if (my + 10 > pageBottom) { doc.addPage(); stripe(); my = head(20); }
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(9.5); doc.setTextColor('#0a0a0a');
+    doc.setFont(F, 'bold'); doc.setFontSize(9.5); doc.setTextColor('#0a0a0a');
     doc.text('Total', M + 1, my + 5.8);
     m.tiers.forEach((t) => {
       const tot = totalsBy.find((o) => o.tier === t.tier);
@@ -383,21 +413,21 @@ export async function generateInvoicePDF(invoice: InvoiceForPDF, clientName?: st
     my += 11;
     if (m.addOns.length) {
       if (my + 14 > pageBottom) { doc.addPage(); stripe(); my = head(20); }
-      doc.setFont('helvetica', 'bold'); doc.setFontSize(9); doc.setTextColor('#0a0a0a');
+      doc.setFont(F, 'bold'); doc.setFontSize(9); doc.setTextColor('#0a0a0a');
       doc.text('Optional add-ons', M + 1, my + 5);
       const aw = doc.getTextWidth('Optional add-ons');
-      doc.setFont('helvetica', 'normal'); doc.setFontSize(7.5); doc.setTextColor('#6b6b6b');
+      doc.setFont(F, 'normal'); doc.setFontSize(7.5); doc.setTextColor('#6b6b6b');
       doc.text('— not in the totals above', M + 3 + aw, my + 5);
       doc.setDrawColor('#0a0a0a'); doc.line(M, my + 6.8, M + tableW, my + 6.8);
       my += 6.8;
       for (const r of m.addOns) row(r.label, r.cells, true);
     }
-    doc.setFont('helvetica', 'italic'); doc.setFontSize(8.5); doc.setTextColor('#808080');
+    doc.setFont(F, 'normal'); doc.setFontSize(8.5); doc.setTextColor('#808080');
     doc.text('The full breakdown of each option, with what every item includes, follows.', M, Math.min(my + 5, pageBottom + 6));
     // The breakdown on its own page.
     doc.addPage();
     stripe();
-    doc.setFont('helvetica', 'bold'); doc.setFontSize(13); doc.setTextColor('#0a0a0a');
+    doc.setFont(F, 'bold'); doc.setFontSize(13); doc.setTextColor('#0a0a0a');
     doc.text('The breakdown', M, 22);
     startY = 27;
   }
@@ -405,28 +435,28 @@ export async function generateInvoicePDF(invoice: InvoiceForPDF, clientName?: st
   let y = header(startY);
 
   for (const line of lines) {
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(F, 'bold');
     doc.setFontSize(11);
     const nameLines = doc.splitTextToSize(line.name, nameW) as string[];
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(F, 'normal');
     doc.setFontSize(9);
     const descLines = line.description
       ? line.description.split('\n').flatMap((d) => doc.splitTextToSize(d, nameW) as string[])
       : [];
-    const rowH = 6 + nameLines.length * 5 + descLines.length * 4.2 + 3;
+    const rowH = 6 + nameLines.length * 5.4 + descLines.length * 4.4 + 3;
 
     // Options (Dec 2026): a band starts each option a little apart from the one before.
     if (line.band && y > 40) y += 3;
     // A band or sub-heading never sits alone at the foot of a page.
     if (y + rowH + (line.band || line.sub ? 18 : 0) > pageBottom) {
       doc.addPage();
-      doc.setFillColor('#e40586');
+      doc.setFillColor('#e50586');
       doc.rect(W - 7, 0, 7, 297, 'F');
       y = header(20);
     }
 
     if (line.heading) {
-      doc.setFillColor('#fbe6f1');
+      doc.setFillColor('#e50586');
       doc.rect(M, y, tableW, rowH, 'F');
     }
     if (line.band) {
@@ -445,21 +475,21 @@ export async function generateInvoicePDF(invoice: InvoiceForPDF, clientName?: st
     doc.line(M, y + rowH, M + tableW, y + rowH);
 
     let ty = y + 7.5;
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(F, 'bold');
     doc.setFontSize(11);
-    doc.setTextColor(line.band ? line.band.fg : line.sub ? line.sub : line.heading ? '#c4046f' : '#0a0a0a');
+    doc.setTextColor(line.band ? line.band.fg : line.sub ? line.sub : line.heading ? '#ffffff' : '#0a0a0a');
     doc.text(nameLines, M + 5, ty);
     doc.text(line.amount, amountX, ty, { align: 'right' });
     if (showHours && line.hours !== null) {
-      doc.setFont('helvetica', 'normal');
+      doc.setFont(F, 'normal');
       doc.text(String(line.hours), hoursX, ty, { align: 'right' });
     }
-    ty += nameLines.length * 5;
+    ty += nameLines.length * 5.4;
     if (descLines.length) {
-      doc.setFont('helvetica', 'normal');
+      doc.setFont(F, 'normal');
       doc.setFontSize(9);
-      doc.setTextColor(line.band ? line.band.fg : '#666666');
-      doc.text(descLines, M + 5, ty - 0.5);
+      doc.setTextColor(line.band ? line.band.fg : line.heading ? '#ffffff' : '#666666');
+      doc.text(descLines, M + 5, ty - 0.5, { lineHeightFactor: 1.4 });
     }
     y += rowH;
   }
@@ -469,7 +499,7 @@ export async function generateInvoicePDF(invoice: InvoiceForPDF, clientName?: st
   const sel = invoice.line_items?.length && hasChoices(invoice.line_items as LineItem[])
     ? defaultSelection(invoice.line_items as LineItem[], invoice.selection) : null;
   const split = invoice.line_items?.length ? splitTotals(invoice.line_items as LineItem[], sel) : { oneTime: invoice.amount_cents, monthly: 0 };
-  const choiceLabel = sel?.tier ? ` — ${sel.tier.toUpperCase()}${invoice.selection ? '' : ', NO EXTRAS'}` : sel && !invoice.selection ? ' — NO EXTRAS' : '';
+  const choiceLabel = sel?.tier ? ` — ${sel.tier}${invoice.selection ? '' : ', no extras'}` : sel && !invoice.selection ? ' — no extras' : '';
   // A phased estimate has no grand total: each phase's subtotal is in the table.
   const ranged = !!invoice.line_items?.length && hasRange(invoice.line_items as LineItem[]);
   const ends = ranged ? rangeTotals(invoice.line_items as LineItem[], sel) : null;
@@ -478,22 +508,22 @@ export async function generateInvoicePDF(invoice: InvoiceForPDF, clientName?: st
     // Tiers before the client picks: no total — each option's price is in the table.
     : tiersUnchosen ? []
     // A price range (migration 063): low – high, the final price comes in a later estimate.
-    : ends ? [{ label: `PRICE RANGE${sel?.tier ? ` — ${sel.tier.toUpperCase()}` : ''}`, value: rangeText(ends.low, ends.high) }]
+    : ends ? [{ label: `Price range${sel?.tier ? ` — ${sel.tier}` : ''}`, value: rangeText(ends.low, ends.high) }]
     : sel && !split.monthly
-    ? [{ label: `${isEstimate ? 'ESTIMATE TOTAL' : 'TOTAL DUE'}${choiceLabel}`, value: fmtMoney(split.oneTime) }]
+    ? [{ label: `${isEstimate ? 'Estimate total' : 'Total due'}${choiceLabel}`, value: fmtMoney(split.oneTime) }]
     : isEstimate && split.monthly
     ? [
-        ...(split.oneTime ? [{ label: 'ONE-TIME TOTAL', value: fmtMoney(split.oneTime) }] : []),
-        { label: 'MONTHLY', value: `${fmtMoney(split.monthly)}/mo` },
+        ...(split.oneTime ? [{ label: 'One-time total', value: fmtMoney(split.oneTime) }] : []),
+        { label: 'Monthly', value: `${fmtMoney(split.monthly)}/mo` },
       ]
-    : [{ label: isEstimate ? 'ESTIMATE TOTAL' : 'TOTAL DUE', value: fmtMoney(invoice.amount_cents) }];
+    : [{ label: isEstimate ? 'Estimate total' : 'Total due', value: fmtMoney(invoice.amount_cents) }];
   if (y + 15 * totals.length > pageBottom) { doc.addPage(); y = 20; }
   const totalY = y;
   totals.forEach((t, i) => {
     const ty = totalY + i * 15;
     doc.setFillColor('#0a0a0a');
     doc.rect(M, ty, tableW, 15, 'F');
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(F, 'bold');
     doc.setFontSize(9);
     doc.setTextColor('#808080');
     doc.text(t.label, M + 5, ty + 9.5);
@@ -517,9 +547,9 @@ export async function generateInvoicePDF(invoice: InvoiceForPDF, clientName?: st
     doc.rect(M, after - 4, tableW, 18);
     rows.forEach(([label, value, now], i) => {
       const ry2 = after + 2 + i * 7.5;
-      doc.setFont('helvetica', now ? 'bold' : 'normal');
+      doc.setFont(F, now ? 'bold' : 'normal');
       doc.setFontSize(10);
-      doc.setTextColor(now ? '#e40586' : '#333333');
+      doc.setTextColor(now ? '#e50586' : '#333333');
       doc.text(label, M + 5, ry2);
       doc.text(value, M + tableW - 5, ry2, { align: 'right' });
     });
@@ -527,7 +557,7 @@ export async function generateInvoicePDF(invoice: InvoiceForPDF, clientName?: st
   }
 
   if (!isEstimate && split.monthly) {
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(F, 'normal');
     doc.setFontSize(9);
     doc.setTextColor('#666666');
     doc.text(`Includes the first month of monthly services (${fmtMoney(split.monthly)}/mo).`, M, after);
@@ -537,7 +567,7 @@ export async function generateInvoicePDF(invoice: InvoiceForPDF, clientName?: st
   // An estimate's payment terms (migration 064).
   const terms = isEstimate ? estimateTermsLine(invoice) : null;
   if (terms) {
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(F, 'bold');
     doc.setFontSize(9.5);
     doc.setTextColor('#0a0a0a');
     const termLines = doc.splitTextToSize(terms, tableW) as string[];
@@ -548,15 +578,15 @@ export async function generateInvoicePDF(invoice: InvoiceForPDF, clientName?: st
 
   // ── Notes ────────────────────────────────────────────────────────────────────
   if (invoice.notes?.trim()) {
-    doc.setFont('helvetica', 'normal');
+    doc.setFont(F, 'normal');
     doc.setFontSize(9.5);
     const noteLines = invoice.notes.trim().split('\n').flatMap((n) => doc.splitTextToSize(n, tableW) as string[]);
     if (after + 6 + noteLines.length * 4.6 > pageBottom) { doc.addPage(); after = 20; }
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(F, 'bold');
     doc.setFontSize(7);
     doc.setTextColor('#808080');
-    doc.text('NOTES', M, after);
-    doc.setFont('helvetica', 'normal');
+    doc.text('Notes', M, after);
+    doc.setFont(F, 'normal');
     doc.setFontSize(9.5);
     doc.setTextColor('#333333');
     doc.text(noteLines, M, after + 5.5);
@@ -566,7 +596,7 @@ export async function generateInvoicePDF(invoice: InvoiceForPDF, clientName?: st
   if (after + 28 > pageBottom) { doc.addPage(); after = 20; }
 
   if (isEstimate) {
-    doc.setFont('helvetica', 'italic');
+    doc.setFont(F, 'normal');
     doc.setFontSize(9);
     doc.setTextColor('#808080');
     doc.text(
@@ -577,21 +607,21 @@ export async function generateInvoicePDF(invoice: InvoiceForPDF, clientName?: st
     // ── Status badge ──────────────────────────────────────────────────────────────
     const badgeY = after;
     const statusMap: Record<string, { bg: string; text: string; label: string }> = {
-      paid:    { bg: '#0cf574', text: '#0a0a0a', label: 'PAID' },
-      due:     { bg: '#fd6100', text: '#ffffff', label: 'PAYMENT DUE' },
-      overdue: { bg: '#e40586', text: '#ffffff', label: 'OVERDUE' },
+      paid:    { bg: '#0cf574', text: '#0a0a0a', label: 'Paid' },
+      due:     { bg: '#fd6100', text: '#ffffff', label: 'Payment due' },
+      overdue: { bg: '#e50586', text: '#ffffff', label: 'Overdue' },
     };
     // A deposit invoice says which part is due.
     const due = dueNow(invoice);
-    const depositBadge = due.kind === 'pay' && due.of ? { bg: '#fd6100', text: '#ffffff', label: `PAYMENT ${due.index! + 1} OF ${due.of} DUE` }
-      : due.kind === 'pay' && due.part === 'deposit' ? { bg: '#fd6100', text: '#ffffff', label: 'DEPOSIT DUE' }
-      : due.kind === 'held' ? { bg: '#0cf574', text: '#0a0a0a', label: 'DEPOSIT PAID' }
-      : due.kind === 'pay' && due.part === 'balance' ? { bg: '#fd6100', text: '#ffffff', label: 'BALANCE DUE' }
+    const depositBadge = due.kind === 'pay' && due.of ? { bg: '#fd6100', text: '#ffffff', label: `Payment ${due.index! + 1} of ${due.of} due` }
+      : due.kind === 'pay' && due.part === 'deposit' ? { bg: '#fd6100', text: '#ffffff', label: 'Deposit due' }
+      : due.kind === 'held' ? { bg: '#0cf574', text: '#0a0a0a', label: 'Deposit paid' }
+      : due.kind === 'pay' && due.part === 'balance' ? { bg: '#fd6100', text: '#ffffff', label: 'Balance due' }
       : null;
-    const badge = depositBadge ?? statusMap[invoice.status] ?? { bg: '#808080', text: '#ffffff', label: invoice.status.toUpperCase() };
+    const badge = depositBadge ?? statusMap[invoice.status] ?? { bg: '#808080', text: '#ffffff', label: invoice.status[0].toUpperCase() + invoice.status.slice(1) };
 
     const badgePadding = 12;
-    doc.setFont('helvetica', 'bold');
+    doc.setFont(F, 'bold');
     doc.setFontSize(8);
     const badgeLabelW = doc.getTextWidth(badge.label);
     const badgeW = badgeLabelW + badgePadding * 2;
@@ -602,7 +632,7 @@ export async function generateInvoicePDF(invoice: InvoiceForPDF, clientName?: st
 
     // Note for unpaid
     if (invoice.status !== 'paid') {
-      doc.setFont('helvetica', 'italic');
+      doc.setFont(F, 'normal');
       doc.setFontSize(9);
       doc.setTextColor('#808080');
       doc.text(
@@ -615,7 +645,7 @@ export async function generateInvoicePDF(invoice: InvoiceForPDF, clientName?: st
     // Pay over time (069): the schedule, each payment with its date and whether it's in.
     const plan = installmentsOf(invoice.installments);
     if (plan) {
-      doc.setFont('helvetica', 'normal');
+      doc.setFont(F, 'normal');
       doc.setFontSize(9);
       doc.setTextColor('#0a0a0a');
       plan.forEach((p, i) => {
@@ -631,11 +661,11 @@ export async function generateInvoicePDF(invoice: InvoiceForPDF, clientName?: st
   doc.setDrawColor('#e5e5e5');
   doc.line(M, footerY, W - M - 7, footerY);
 
-  doc.setFont('helvetica', 'bold');
+  doc.setFont(F, 'bold');
   doc.setFontSize(9);
   doc.setTextColor('#0a0a0a');
   doc.text('Thrive Creative Studios', M, footerY + 7);
-  doc.setFont('helvetica', 'normal');
+  doc.setFont(F, 'normal');
   doc.setTextColor('#808080');
   doc.text('thrivecreativestudios.org', W - M - 7, footerY + 7, { align: 'right' });
 

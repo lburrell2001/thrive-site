@@ -636,7 +636,7 @@ export default function InvoiceBuilder() {
     const { generateInvoicePDF } = await import('@/lib/invoicePDF');
     const address = billingAddressFor(doc.clientId, doc.contactId);
     await generateInvoicePDF({
-      kind: doc.kind, invoice_number: doc.number || 'DRAFT', project_name: doc.title, amount_cents: doc.total,
+      kind: doc.kind, invoice_number: doc.number || 'Draft', project_name: doc.title, amount_cents: doc.total,
       invoice_date: doc.issue, due_date: doc.due, status: doc.status, line_items: doc.lines, notes: doc.notes,
       totals_only: doc.totalsOnly,
       ...(doc.deposit ? { deposit_cents: doc.deposit.cents, deposit_due_date: doc.deposit.due, deposit_paid_at: doc.deposit.paidAt, balance_open: doc.deposit.balanceOpen } : {}),
@@ -2367,13 +2367,13 @@ function Preview({ draft, items, total, depositCents }: { draft: Draft; items: L
 
       <div className={s.paperMeta}>
         <div>
-          {draft.clientName && <><span className={s.paperLabel}>{isInvoice ? 'BILLED TO' : 'PREPARED FOR'}</span><strong style={{ fontSize: 15 }}>{draft.clientName}</strong></>}
-          {draft.title && <div style={{ marginTop: 8 }}><span className={s.paperLabel}>PROJECT</span>{draft.title}</div>}
+          {draft.clientName && <><span className={s.paperLabel}>{isInvoice ? 'Billed to' : 'Prepared for'}</span><strong style={{ fontSize: 15 }}>{draft.clientName}</strong></>}
+          {draft.title && <div style={{ marginTop: 8 }}><span className={s.paperLabel}>Project</span>{draft.title}</div>}
         </div>
         <div className={s.paperMetaRight}>
-          <span className={s.paperLabel}>{isInvoice ? 'INVOICE #' : 'ESTIMATE #'}</span>{draft.number || (isInvoice ? '—' : 'On save')}
-          <div style={{ marginTop: 6 }}><span className={s.paperLabel}>DATE</span>{formatDate(draft.issueDate)}</div>
-          {draft.dueDate && <div style={{ marginTop: 6 }}><span className={s.paperLabel}>{isInvoice ? 'DUE' : 'GOOD UNTIL'}</span>{formatDate(draft.dueDate)}</div>}
+          <span className={s.paperLabel}>{isInvoice ? 'Invoice' : 'Estimate'}</span>{draft.number || (isInvoice ? '—' : 'On save')}
+          <div style={{ marginTop: 6 }}><span className={s.paperLabel}>Date</span>{formatDate(draft.issueDate)}</div>
+          {draft.dueDate && <div style={{ marginTop: 6 }}><span className={s.paperLabel}>{isInvoice ? 'Due' : 'Good until'}</span>{formatDate(draft.dueDate)}</div>}
         </div>
       </div>
 
@@ -2431,9 +2431,9 @@ function Preview({ draft, items, total, depositCents }: { draft: Draft; items: L
       <table className={s.table}>
         <thead>
           <tr>
-            <th>DESCRIPTION</th>
-            {showHours && <th className={s.num}>HOURS</th>}
-            <th className={s.num}>AMOUNT</th>
+            <th>Description</th>
+            {showHours && <th className={s.num}>Hours</th>}
+            <th className={s.num}>Amount</th>
           </tr>
         </thead>
         <tbody>
@@ -2543,18 +2543,18 @@ function Preview({ draft, items, total, depositCents }: { draft: Draft; items: L
         <>
           {split.oneTime !== 0 && (
             <div className={s.total}>
-              <span className={s.totalLabel}>ONE-TIME TOTAL</span>
+              <span className={s.totalLabel}>One-time total</span>
               <span className={s.totalValue}>{formatLineMoney(split.oneTime)}</span>
             </div>
           )}
           <div className={s.total}>
-            <span className={s.totalLabel}>MONTHLY</span>
+            <span className={s.totalLabel}>Monthly</span>
             <span className={s.totalValue}>{formatLineMoney(split.monthly)}/mo</span>
           </div>
         </>
       ) : (
         <div className={s.total}>
-          <span className={s.totalLabel}>{isInvoice ? 'TOTAL DUE' : hasChoices(items) ? `ESTIMATE TOTAL${tiersOf(items)[0] ? ` — ${tiersOf(items)[0].toUpperCase()}` : ''}, NO EXTRAS` : 'ESTIMATE TOTAL'}</span>
+          <span className={s.totalLabel}>{isInvoice ? 'Total due' : hasChoices(items) ? `Estimate total${tiersOf(items)[0] ? ` — ${tiersOf(items)[0]}` : ''}, no extras` : 'Estimate total'}</span>
           <span className={s.totalValue}>{formatLineMoney(total)}</span>
         </div>
       )}

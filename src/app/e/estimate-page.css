@@ -144,3 +144,17 @@
 @media print {
   .estimatePage .proposalFooter, .estimatePage .agreementPrint, .estimatePage .agreement > .proposalNotice { display: none !important; }
 }
+
+/* Options, phases and extras in the site's look (Dec 2026): Poppins tracking, no all-caps, no pastels. */
+.estimatePage .estimateTag,
+.estimatePage .estimateSectionHead { text-transform: none; letter-spacing: -0.04em; }
+.estimatePage .estimateSectionHead { background: #e50586; color: #fff; }
+.estimatePage .estimateTag { color: #e50586; }
+.estimatePage .estimateBlockTitle,
+.estimatePage .estimateGroupHead { letter-spacing: -0.065em; word-spacing: 0.1em; }
+.estimatePage .estimateBlockTitle { font-size: 26px; letter-spacing: -0.08em; }
+.estimatePage .estimateMatrix thead strong,
+.estimatePage .estimateMatrix thead span,
+.estimatePage .estimateGroupHead strong { letter-spacing: -0.065em; }
+.estimatePage .estimateMatrix tbody th { letter-spacing: -0.04em; }
+.estimatePage .agreementBody h3 { letter-spacing: -0.065em; }

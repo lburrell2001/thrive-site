@@ -771,10 +771,9 @@
 
 .paperLabel {
   display: block;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: #888;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #6b6b6b;
 }
 
 .paperMetaRight { text-align: right; }
@@ -788,10 +787,9 @@
 .table th {
   padding: 8px 10px;
   background: #f5f5f5;
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  color: #888;
+  font-size: 12px;
+  font-weight: 600;
+  color: #6b6b6b;
   text-align: left;
 }
 
@@ -1179,3 +1177,9 @@
 .matrix tr.matrixTotal th { border-bottom: 0; }
 .matrix tr.matrixSection th { padding-top: 14px; font-weight: 700; border-bottom: 2px solid #0a0a0a; }
 .matrix tr.matrixSection small { font-weight: 500; color: #888; }
+
+/* The paper preview in the site's type and tracking (Dec 2026): Poppins, no all-caps labels. */
+.paper { font-family: var(--a-display); letter-spacing: -0.055em; word-spacing: 0.1em; }
+.paper strong, .paper .lineName { letter-spacing: -0.065em; }
+.matrix th.matrixCorner { font-size: 11.5px; font-weight: 600; color: #6b6b6b; }
+.matrixTitle { letter-spacing: -0.065em; }
