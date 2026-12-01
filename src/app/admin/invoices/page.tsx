@@ -19,7 +19,7 @@ import w from '../crm/workspace.module.css';
 import s from './billing.module.css';
 import { apiGet, apiSend, formatDate } from '../proposals/adminApi';
 import { Toast, useToast } from '../proposals/Toast';
-import { depositPercentFromTerms, hasRange, rangeLines, rangeText, rangeTotals, setPhaseTimelineInText, addToGroupInText, amountText, categoryTotals, formatLineMoney, groupedText, hasChoices, isMonthly, isPhased, lineBlocks, lineItemsToText, lineText, parseLineItems, phaseLines, phaseTermsNote, phasesOf, selectLines, setPhaseInText, setPhaseTermsInText, setTierInText, splitTotals, tierColor, tierSections, tierTotal, tiersOf, totalCents, type LineBlock, type LineItem, type LineSelection } from '@/lib/lineItems';
+import { depositPercentFromTerms, hasRange, rangeLines, rangeText, rangeTotals, setPhaseTimelineInText, addToGroupInText, amountText, categoryTotals, formatLineMoney, groupedText, hasChoices, isMonthly, isPhased, lineBlocks, lineItemsToText, lineText, parseLineItems, phaseLines, phaseTermsNote, phasesOf, selectLines, setPhaseInText, setPhaseTermsInText, setTierInText, matrixCellText, splitTotals, tierColor, tierMatrix, tierSections, tierTotal, tiersOf, totalCents, type LineBlock, type LineItem, type LineSelection } from '@/lib/lineItems';
 import type { Estimate, EstimateStatus } from '@/lib/estimates';
 import { isScopeWork, needsWorkDescription, scopeWorkProblem } from '@/lib/scopeWork';
 import { estimateTermsLine, PHASES_NOTE, TIERS_NOTE } from '@/lib/invoicePDF';
@@ -2380,6 +2380,54 @@ function Preview({ draft, items, total, depositCents }: { draft: Draft; items: L
       {draft.totalsOnly && items.length > 0 && (
         <p className={s.paperFlag}>Totals only: categories with two or more items show as one subtotal. The client doesn’t see what’s in grey.</p>
       )}
+      {/* Options, as the client sees them (Dec 2026): the side-by-side comparison first, then the breakdown. */}
+      {!isInvoice && !isPhased(items) && tiersOf(items).length > 0 && (() => {
+        const m = tierMatrix(items);
+        const cell = (c: (typeof m.rows)[number]['cells'][number], plus = false) => (
+          <>{matrixCellText(c, plus)}{c?.note ? <small>{c.note}</small> : null}</>
+        );
+        return (
+          <div className={s.matrixWrap}>
+            <p className={s.matrixTitle}>Compare and choose an option</p>
+            <div className={s.matrixScroll}>
+              <table className={s.matrix}>
+                <thead>
+                  <tr>
+                    <th className={s.matrixCorner}>What’s included</th>
+                    {m.tiers.map((t) => (
+                      <th key={t.tier} style={{ background: t.color.bg, color: t.color.fg }}>
+                        <small>Option {t.n + 1}</small><strong>{t.tier}</strong><span>{formatLineMoney(tierTotal(items, t.tier))}</span>
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {m.rows.map((r, i) => (
+                    <tr key={i}>
+                      <th>{r.label}</th>
+                      {r.cells.map((c, n) => <td key={n} style={{ borderLeft: `3px solid ${m.tiers[n].color.bg}` }} className={c ? undefined : s.matrixNone}>{cell(c)}</td>)}
+                    </tr>
+                  ))}
+                  <tr className={s.matrixTotal}>
+                    <th>Total</th>
+                    {m.tiers.map((t) => <td key={t.tier} style={{ background: t.color.bg, color: t.color.fg }}>{formatLineMoney(tierTotal(items, t.tier))}</td>)}
+                  </tr>
+                  {m.addOns.length > 0 && (
+                    <tr className={s.matrixSection}><th colSpan={m.tiers.length + 1}>Optional add-ons <small>— not in the totals above</small></th></tr>
+                  )}
+                  {m.addOns.map((r, i) => (
+                    <tr key={`a${i}`}>
+                      <th>{r.label}</th>
+                      {r.cells.map((c, n) => <td key={n} style={{ borderLeft: `3px solid ${m.tiers[n].color.bg}` }} className={c ? undefined : s.matrixNone}>{cell(c, true)}</td>)}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+            <p className={s.matrixTitle} style={{ marginTop: 18 }}>The breakdown</p>
+          </div>
+        );
+      })()}
       <table className={s.table}>
         <thead>
           <tr>

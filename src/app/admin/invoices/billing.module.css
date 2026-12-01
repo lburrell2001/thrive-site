@@ -1158,3 +1158,24 @@
 .workDesc > span { font-size: 12.5px; font-weight: 700; }
 .workDesc em { font-style: normal; font-weight: 600; color: #e50586; margin-left: 4px; }
 .workDescMissing { border-color: #e50586 !important; }
+
+/* Paper preview: options side by side before the breakdown (Dec 2026), as the client sees them. */
+.matrixWrap { margin: 0 0 6px; min-width: 0; }
+.matrixTitle { margin: 0 0 8px; font-size: 15px; font-weight: 700; color: #0a0a0a; }
+.matrixScroll { overflow-x: auto; max-width: 100%; }
+.matrix { width: 100%; min-width: 420px; border-collapse: separate; border-spacing: 4px 0; table-layout: fixed; font-size: 12px; }
+.matrix th, .matrix td { padding: 6px 6px; border-bottom: 1px solid #eee; text-align: center; vertical-align: middle; }
+.matrix thead th { border-bottom: 0; border-radius: 10px 10px 0 0; padding: 8px 6px; display: table-cell; }
+.matrix thead th small, .matrix thead th strong, .matrix thead th span { display: block; }
+.matrix thead th small { font-size: 10px; font-weight: 600; opacity: 0.85; }
+.matrix thead th strong { font-size: 12.5px; }
+.matrix thead th span { font-size: 15px; font-weight: 800; }
+.matrix th.matrixCorner { width: 38%; text-align: left; vertical-align: bottom; background: none; color: #888; font-size: 10.5px; font-weight: 700; }
+.matrix tbody th { text-align: left; font-weight: 600; color: #141414; line-height: 1.3; }
+.matrix tbody td { font-weight: 700; white-space: nowrap; }
+.matrix tbody td small { display: block; font-size: 10.5px; font-weight: 500; color: #777; }
+.matrix td.matrixNone { color: #bbb; font-weight: 500; }
+.matrix tr.matrixTotal td { border-radius: 0 0 10px 10px; font-size: 13.5px; font-weight: 800; border-bottom: 0; }
+.matrix tr.matrixTotal th { border-bottom: 0; }
+.matrix tr.matrixSection th { padding-top: 14px; font-weight: 700; border-bottom: 2px solid #0a0a0a; }
+.matrix tr.matrixSection small { font-weight: 500; color: #888; }
