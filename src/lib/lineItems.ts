@@ -787,3 +787,33 @@ export const lineItemsSchema = z.array(lineItemSchema).min(1, 'Add at least one 
     }
   })
   .transform((items) => applyPercents(items));
+
+// ── Options laid out to read (Dec 2026) ──────────────────────────────────────
+// An estimate with tiers reads as: the lines every option includes, then one
+// colour-coded box per option (its lines and its own add-ons), then extras
+// that go with any option. The page, the PDF and the builder's preview share
+// this grouping and these colours (brand colours only).
+
+export const TIER_COLORS: { bg: string; fg: string }[] = [
+  { bg: '#e50586', fg: '#ffffff' },
+  { bg: '#fd6100', fg: '#ffffff' },
+  { bg: '#3943b7', fg: '#ffffff' },
+  { bg: '#9409ce', fg: '#ffffff' },
+  { bg: '#0cf574', fg: '#0a0a0a' },
+];
+export const tierColor = (n: number) => TIER_COLORS[n % TIER_COLORS.length];
+
+export function tierSections<R extends Pick<LineItem, 'tier' | 'optional'>>(rows: R[]) {
+  return {
+    /** In every option. */
+    shared: rows.filter((r) => !r.tier && !r.optional),
+    /** Extras that go with any option. */
+    sharedExtras: rows.filter((r) => !r.tier && r.optional),
+    options: tiersOf(rows).map((tier, n) => ({
+      tier, n, color: tierColor(n),
+      rows: rows.filter((r) => r.tier === tier && !r.optional),
+      /** Add-ons only for this option. */
+      extras: rows.filter((r) => r.tier === tier && r.optional),
+    })),
+  };
+}

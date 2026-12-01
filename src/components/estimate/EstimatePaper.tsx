@@ -2,15 +2,17 @@
 // proposal (/p/…). Takes the rows already collapsed for the client
 // (estimateForClientPdf), so nothing hidden reaches the page.
 //
-// Tiers and extras (migration 061): the items (a line in one option tagged
-// with its name), then each option's total, then the extras. With `choose`, the options are radio
-// buttons and the extras checkboxes (the estimate page, before accepting).
+// Tiers and extras (migration 061), laid out to read (Dec 2026): a colour
+// card per option to compare totals, the lines every option includes, then one
+// colour-coded box per option (its lines and its own add-ons), then extras that
+// go with any option. With `choose`, the options are radio buttons (and the
+// cards pick too) and the extras checkboxes (the estimate page, before accepting).
 //
 // Phases (migration 062): each phase with its payment terms, its lines and its
 // subtotal, and no grand total. With `approve`, each phase has a checkbox (the
 // estimate page, before approving).
 
-import { amountText, clientRows, formatLineMoney, hasChoices, hasRange, isMonthly, isPhased, rangeText, rangeTotals, splitTotals, type LineItem, type LineSelection } from '@/lib/lineItems';
+import { amountText, clientRows, formatLineMoney, hasChoices, hasRange, isMonthly, isPhased, rangeText, rangeTotals, splitTotals, tierSections, type LineItem, type LineSelection } from '@/lib/lineItems';
 import { estimateTermsLine, optionTotals, phaseGroups, PHASES_NOTE, TIERS_NOTE, type InvoiceForPDF } from '@/lib/invoicePDF';
 
 export type EstimateApprove = { phases: string[]; onToggle: (phase: string, on: boolean) => void };
@@ -80,7 +82,7 @@ function Row({ r, control }: { r: LineItem; control?: React.ReactNode }) {
     <li className={control ? 'estimateRowChoice' : undefined}>
       {control}
       <div>
-        <strong>{r.name}{r.tier ? <span className="estimateTierTag">{r.tier}</span> : null}{r.range ? <span className="estimateTierTag">{r.range === 'low' ? 'Low end' : 'High end'}</span> : null}{r.optional && !control ? <span className="estimateTag"> Optional</span> : null}</strong>
+        <strong>{r.name}{r.range ? <span className="estimateTierTag">{r.range === 'low' ? 'Low end' : 'High end'}</span> : null}{r.optional && !control ? <span className="estimateTag"> Optional</span> : null}</strong>
         {stripMo(r.description) && <p>{stripMo(r.description)}</p>}
       </div>
       <span>{isMonthly(r) ? amountText(0, r.amount_cents) : amountText(r.amount_cents, 0)}</span>
@@ -127,51 +129,75 @@ export function EstimatePaper({ pdf, clientName, choose, totalLabel, approve }: 
         <ul className="estimateRows">
           {rows.map((r, i) => <Row key={i} r={r} />)}
         </ul>
-      ) : (<>
-        {/* The items first — a line in one option carries its name — then each option's total, then the extras. */}
-        <ul className="estimateRows">
-          {rows.filter((r) => !r.optional).map((r, i) => <Row key={i} r={r} />)}
-        </ul>
-
-        {options.length > 0 && (
-          <section className="estimateSection">
-            <h2 className="estimateSectionHead">{choose ? 'Choose your option' : 'Options'}</h2>
-            <ul className="estimateRows estimateOptionRows">
-              {options.map((o, n) => {
+      ) : (() => {
+        const sec = tierSections(rows);
+        const totalOf = (tier: string) => { const o = options.find((x) => x.tier === tier); return o ? o.label ?? formatLineMoney(o.total_cents) : ''; };
+        // An extra: a tick box while choosing (an option's own add-ons only once that option is picked).
+        const extra = (r: LineItem, i: number, forTier?: string) => {
+          const src = r.source ?? -1;
+          const ticked = !!picked?.optional.includes(src);
+          const open = !forTier || picked?.tier === forTier;
+          return (
+            <Row key={i} r={r} control={choose ? (
+              <input type="checkbox" className="estimateTick" aria-label={`Add ${r.name}`} checked={ticked && open} disabled={!open}
+                title={open ? undefined : `Choose ${forTier} to add this`} onChange={(e) => choose.onExtra(src, e.target.checked)} />
+            ) : pdf.selection ? <span className="estimateTickMark" aria-label={ticked ? 'Added' : 'Not added'}>{ticked ? '✓' : '–'}</span> : undefined} />
+          );
+        };
+        return (<>
+          {sec.options.length > 1 && (
+            <div className="estimateCompare" role={choose ? 'radiogroup' : undefined} aria-label="Options">
+              {sec.options.map((o) => {
                 const on = picked?.tier === o.tier;
-                return (
-                  <li key={o.tier} className={`estimateOptionRow${on ? ' estimateOptionOn' : ''}`}>
-                    {choose ? (
-                      <label className="estimatePick">
-                        <input type="radio" name="estimate-option" checked={on} onChange={() => choose.onTier(o.tier)} />
-                        <span><strong>Option {n + 1}: {o.tier}</strong></span>
-                      </label>
-                    ) : <strong>Option {n + 1}: {o.tier}{on && pdf.selection ? ' — chosen' : ''}</strong>}
-                    <span>{o.label ?? formatLineMoney(o.total_cents)}</span>
-                  </li>
-                );
+                const style = { '--tier': o.color.bg, '--tier-fg': o.color.fg } as React.CSSProperties;
+                const inner = (<><small>Option {o.n + 1}</small><strong>{o.tier}</strong><span>{totalOf(o.tier)}</span></>);
+                return choose
+                  ? <button key={o.tier} type="button" role="radio" aria-checked={on} className={`estimateCompareCard${on ? ' estimateCompareOn' : ''}`} style={style} onClick={() => choose.onTier(o.tier)}>{inner}</button>
+                  : <div key={o.tier} className={`estimateCompareCard${on && pdf.selection ? ' estimateCompareOn' : ''}`} style={style}>{inner}</div>;
               })}
-            </ul>
-          </section>
-        )}
+            </div>
+          )}
 
-        {rows.some((r) => r.optional) && (
-          <section className="estimateSection">
-            <h2 className="estimateSectionHead">Optional extras</h2>
-            <ul className="estimateRows">
-              {rows.filter((r) => r.optional).map((r, i) => {
-                const src = r.source ?? -1;
-                const ticked = !!picked?.optional.includes(src);
-                return (
-                  <Row key={i} r={r} control={choose ? (
-                    <input type="checkbox" className="estimateTick" aria-label={`Add ${r.name}`} checked={ticked} onChange={(e) => choose.onExtra(src, e.target.checked)} />
-                  ) : pdf.selection ? <span className="estimateTickMark" aria-label={ticked ? 'Added' : 'Not added'}>{ticked ? '✓' : '–'}</span> : undefined} />
-                );
-              })}
-            </ul>
-          </section>
-        )}
-      </>)}
+          {sec.shared.length > 0 && (
+            <section className="estimateGroup estimateGroupShared">
+              <h2 className="estimateGroupHead"><span>{sec.options.length ? 'Included in every option' : 'Included'}</span></h2>
+              <ul className="estimateRows">{sec.shared.map((r, i) => <Row key={i} r={r} />)}</ul>
+            </section>
+          )}
+
+          {sec.options.map((o) => {
+            const on = picked?.tier === o.tier;
+            const dim = !!picked?.tier && !on;
+            return (
+              <section key={o.tier} className={`estimateGroup${on ? ' estimateGroupOn' : ''}${dim ? ' estimateGroupDim' : ''}`}
+                style={{ '--tier': o.color.bg, '--tier-fg': o.color.fg } as React.CSSProperties}>
+                <h2 className="estimateGroupHead">
+                  {choose ? (
+                    <label className="estimatePick">
+                      <input type="radio" name="estimate-option" checked={on} onChange={() => choose.onTier(o.tier)} />
+                      <span>Option {o.n + 1}: {o.tier}</span>
+                    </label>
+                  ) : <span>Option {o.n + 1}: {o.tier}{on && pdf.selection ? ' — chosen' : ''}</span>}
+                  <strong>{totalOf(o.tier)}</strong>
+                </h2>
+                {sec.shared.length > 0 && <p className="estimateGroupNote">Everything included in every option, plus:</p>}
+                <ul className="estimateRows">{o.rows.map((r, i) => <Row key={i} r={r} />)}</ul>
+                {o.extras.length > 0 && (<>
+                  <h3 className="estimateGroupSub">Add-ons for {o.tier}</h3>
+                  <ul className="estimateRows">{o.extras.map((r, i) => extra(r, i, o.tier))}</ul>
+                </>)}
+              </section>
+            );
+          })}
+
+          {sec.sharedExtras.length > 0 && (
+            <section className="estimateGroup estimateGroupExtras">
+              <h2 className="estimateGroupHead"><span>Optional extras</span><small>{sec.options.length ? 'Add to any option' : 'Add any of these'}</small></h2>
+              <ul className="estimateRows">{sec.sharedExtras.map((r, i) => extra(r, i))}</ul>
+            </section>
+          )}
+        </>);
+      })()}
 
       {/* Tiers: no total until the client picks an option (then theirs) — just a line saying so. Phases: how they're paid. */}
       {options.length > 0 && !picked?.tier && <p className="estimateNotes">{TIERS_NOTE}</p>}

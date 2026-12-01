@@ -19,7 +19,7 @@ import w from '../crm/workspace.module.css';
 import s from './billing.module.css';
 import { apiGet, apiSend, formatDate } from '../proposals/adminApi';
 import { Toast, useToast } from '../proposals/Toast';
-import { depositPercentFromTerms, hasRange, rangeLines, rangeText, rangeTotals, setPhaseTimelineInText, addToGroupInText, amountText, categoryTotals, formatLineMoney, groupedText, hasChoices, isMonthly, isPhased, lineBlocks, lineItemsToText, lineText, parseLineItems, phaseLines, phaseTermsNote, phasesOf, selectLines, setPhaseInText, setPhaseTermsInText, setTierInText, splitTotals, tierTotal, tiersOf, totalCents, type LineBlock, type LineItem, type LineSelection } from '@/lib/lineItems';
+import { depositPercentFromTerms, hasRange, rangeLines, rangeText, rangeTotals, setPhaseTimelineInText, addToGroupInText, amountText, categoryTotals, formatLineMoney, groupedText, hasChoices, isMonthly, isPhased, lineBlocks, lineItemsToText, lineText, parseLineItems, phaseLines, phaseTermsNote, phasesOf, selectLines, setPhaseInText, setPhaseTermsInText, setTierInText, splitTotals, tierColor, tierSections, tierTotal, tiersOf, totalCents, type LineBlock, type LineItem, type LineSelection } from '@/lib/lineItems';
 import type { Estimate, EstimateStatus } from '@/lib/estimates';
 import { isScopeWork, needsWorkDescription, scopeWorkProblem } from '@/lib/scopeWork';
 import { estimateTermsLine, PHASES_NOTE, TIERS_NOTE } from '@/lib/invoicePDF';
@@ -1523,9 +1523,11 @@ export default function InvoiceBuilder() {
                         : lines.length ? amountText(lines.filter((it) => !it.optional && !isMonthly(it)).reduce((a, it) => a + it.amount_cents, 0), lines.filter((it) => !it.optional && isMonthly(it)).reduce((a, it) => a + it.amount_cents, 0)) : '—';
                       const isTarget = customOpen && target?.kind === g.kind && target.name === g.name;
                       return (
-                        <div key={`${g.kind}:${g.name}`} className={s.group}>
+                        <div key={`${g.kind}:${g.name}`} className={s.group}
+                          // Options are colour-coded as on the client's paper (Option 1 magenta, 2 orange, 3 blue…).
+                          style={g.kind === 'tier' ? { borderLeft: `6px solid ${tierColor(n - 1).bg}` } : g.kind === 'shared' && priceMode === 'tiers' ? { borderLeft: '6px solid #0a0a0a' } : undefined}>
                           <div className={s.groupHead}>
-                            <span className={s.groupKicker}>{g.kind === 'shared' ? 'In every option' : g.kind === 'tier' ? `Option ${n}` : g.kind === 'phase' ? `Phase ${n + 1}` : 'Not in a phase'}</span>
+                            <span className={s.groupKicker} style={g.kind === 'tier' ? { color: tierColor(n - 1).bg === '#0cf574' ? '#0a0a0a' : tierColor(n - 1).bg } : g.kind === 'shared' ? { color: '#0a0a0a' } : undefined}>{g.kind === 'shared' ? 'In every option' : g.kind === 'tier' ? `Option ${n}` : g.kind === 'phase' ? `Phase ${n + 1}` : 'Not in a phase'}</span>
                             {g.kind === 'shared' ? <strong className={s.groupName}>Included in every option</strong>
                               : g.kind === 'loose' ? <strong className={s.groupName}>Move these into a phase</strong>
                               : <NameField value={g.name} onCommit={(v) => renameGroup(g, v)} />}
@@ -2411,12 +2413,14 @@ function Preview({ draft, items, total, depositCents }: { draft: Draft; items: L
               </Fragment>
             ))
           ) : !isInvoice && hasChoices(items) ? (() => {
-            // Tiers and extras (migration 061), as the client sees them: the items, then each option's total, then the extras.
-            const tiers = tiersOf(items);
-            const line = (it: LineItem, i: number) => (
+            // Tiers and extras, as the client sees them (Dec 2026): what every option includes,
+            // a colour band per option with its total, its lines and add-ons, then extras for any option.
+            const sec = tierSections(items);
+            const cols = showHours ? 3 : 2;
+            const line = (it: LineItem, i: number, tint: string) => (
               <tr key={`${it.name}-${i}`}>
-                <td>
-                  <div className={s.lineName}>{it.name}{it.tier ? <span className={s.badgeTier}>{it.tier}</span> : null}{it.optional ? ' (optional)' : ''}</div>
+                <td style={{ boxShadow: `inset 4px 0 0 ${tint}`, paddingLeft: 14 }}>
+                  <div className={s.lineName}>{it.name}{it.optional ? ' (optional)' : ''}</div>
                   {it.description && (
                     <div className={`${s.lineDesc} ${it.hide_description ? s.dimmed : ''}`}>{it.description.replace(/\s*\/\s*mo(nth)?\.?\s*$/i, '')}</div>
                   )}
@@ -2427,22 +2431,27 @@ function Preview({ draft, items, total, depositCents }: { draft: Draft; items: L
                 </td>
               </tr>
             );
+            const band = (key: string, label: string, amount: string, c: { bg: string; fg: string }, sub = false) => (
+              <tr key={key}>
+                <td colSpan={cols - 1} style={{ background: sub ? '#fff' : c.bg, color: sub ? c.bg : c.fg, fontWeight: 700, fontSize: sub ? 12.5 : 14, borderTop: sub ? `2px dashed ${c.bg}` : undefined, paddingTop: sub ? 8 : 10, paddingBottom: sub ? 8 : 10 }}>{label}</td>
+                <td className={s.num} style={{ background: sub ? '#fff' : c.bg, color: sub ? c.bg : c.fg, fontWeight: 800, borderTop: sub ? `2px dashed ${c.bg}` : undefined }}>{amount}</td>
+              </tr>
+            );
+            const BLACK = { bg: '#0a0a0a', fg: '#fff' };
             return (
               <>
-                {items.filter((it) => !it.optional).map(line)}
-                {tiers.length > 0 && (
-                  <tr className={s.catRow}><td colSpan={showHours ? 3 : 2}>Choose one option</td></tr>
-                )}
-                {tiers.map((t, n) => (
-                  <tr key={t}>
-                    <td colSpan={showHours ? 2 : 1}><div className={s.lineName}>Option {n + 1}: {t}</div></td>
-                    <td className={s.num} style={{ fontWeight: 700 }}>{formatLineMoney(tierTotal(items, t))}</td>
-                  </tr>
+                {sec.shared.length > 0 && band('shared', sec.options.length ? 'Included in every option' : 'Included', '', BLACK)}
+                {sec.shared.map((it, i) => line(it, i, BLACK.bg))}
+                {sec.options.map((o) => (
+                  <Fragment key={o.tier}>
+                    {band(`t-${o.tier}`, `Option ${o.n + 1}: ${o.tier}`, formatLineMoney(tierTotal(items, o.tier)), o.color)}
+                    {o.rows.map((it, i) => line(it, i, o.color.bg))}
+                    {o.extras.length > 0 && band(`x-${o.tier}`, `Add-ons for ${o.tier}`, '', o.color, true)}
+                    {o.extras.map((it, i) => line(it, i, o.color.bg))}
+                  </Fragment>
                 ))}
-                {items.some((it) => it.optional) && (
-                  <tr className={s.catRow}><td colSpan={showHours ? 3 : 2}>Optional extras — the client can tick these</td></tr>
-                )}
-                {items.filter((it) => it.optional).map(line)}
+                {sec.sharedExtras.length > 0 && band('extras', 'Optional extras — the client can tick these', '', BLACK, true)}
+                {sec.sharedExtras.map((it, i) => line(it, i, '#d9d9d9'))}
               </>
             );
           })() : groups.map((g) => {

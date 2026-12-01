@@ -1,5 +1,5 @@
 import { installmentsOf, planOf, planText } from './paymentPlan';
-import { amountText, clientRows, defaultSelection, formatLineMoney, hasChoices, hasRange, isPhased, rangeText, rangeTotals, splitTotals, tierTotal, tiersOf, type EndTotals, type LineItem, type LineSelection } from './lineItems';
+import { amountText, clientRows, defaultSelection, formatLineMoney, hasChoices, hasRange, isPhased, rangeText, rangeTotals, splitTotals, tierSections, tierTotal, tiersOf, type EndTotals, type LineItem, type LineSelection } from './lineItems';
 import { dueNow } from './invoiceDeposit';
 
 export interface InvoiceForPDF {
@@ -51,7 +51,15 @@ export function estimateTermsLine(e: Pick<InvoiceForPDF, 'deposit_percent' | 'am
   return `Payment terms: ${pct}% deposit to start — ${formatLineMoney(deposit)}, invoiced when you accept. The remaining ${formatLineMoney(e.amount_cents - deposit)} is invoiced upon final approval.`;
 }
 
-type Row = { name: string; description: string; hours: number | null; amount: string; heading?: boolean };
+type Row = {
+  name: string; description: string; hours: number | null; amount: string; heading?: boolean;
+  /** Options (Dec 2026): a solid band in the option's colour… */
+  band?: { bg: string; fg: string };
+  /** …a smaller heading inside it ("Add-ons for…"), in that colour… */
+  sub?: string;
+  /** …and its lines, with a bar of that colour down the left. */
+  tint?: string;
+};
 
 /** Each option's total, from the PDF data or worked out from full lines. */
 export function optionTotals(invoice: Pick<InvoiceForPDF, 'line_items' | 'options'>): { tier: string; total_cents: number; label?: string }[] {
@@ -83,21 +91,38 @@ export function tableRows(invoice: InvoiceForPDF): Row[] {
     ]);
   }
   if (!hasChoices(rows)) return rows.map(plain);
-  // Tiers and extras: the items (a line in one option names it), then each option's total, then the extras.
+  // Tiers and extras, laid out to read (Dec 2026): what every option includes,
+  // then a colour band per option with its total, its lines and its own
+  // add-ons, then extras for any option.
   const totals = optionTotals(invoice);
   const chosen = invoice.selection;
-  const out: Row[] = rows.filter((r) => !r.optional).map((r) => ({ ...plain(r), name: r.tier ? `${r.name} — ${r.tier}` : r.name }));
-  if (totals.length) {
-    out.push({ name: chosen ? 'Options' : 'Choose one option', description: '', hours: null, amount: '', heading: true });
-    totals.forEach((t, n) => out.push({ name: `Option ${n + 1}: ${t.tier}${chosen?.tier === t.tier ? ' — chosen' : ''}`, description: '', hours: null, amount: t.label ?? formatLineMoney(t.total_cents) }));
+  const sec = tierSections(rows);
+  const BLACK = { bg: '#0a0a0a', fg: '#ffffff' };
+  const extraRow = (r: (typeof rows)[number], tint?: string): Row => {
+    const ticked = chosen && r.source !== undefined && chosen.optional.includes(r.source);
+    return { ...plain(r), name: `${r.name}${ticked ? ' — added' : chosen ? '' : ' (optional)'}`, ...(tint ? { tint } : {}) };
+  };
+  const out: Row[] = [];
+  if (sec.shared.length) {
+    out.push({ name: sec.options.length ? 'Included in every option' : 'Included', description: '', hours: null, amount: '', band: BLACK });
+    out.push(...sec.shared.map((r) => ({ ...plain(r), tint: BLACK.bg })));
   }
-  const extras = rows.filter((r) => r.optional);
-  if (extras.length) {
-    out.push({ name: 'Optional extras', description: chosen ? 'Ticked extras are in the total' : 'Add any of these', hours: null, amount: '', heading: true });
-    for (const r of extras) {
-      const ticked = chosen && r.source !== undefined && chosen.optional.includes(r.source);
-      out.push({ ...plain(r), name: `${r.name}${ticked ? ' — added' : chosen ? '' : ' (optional)'}` });
+  for (const o of sec.options) {
+    const t = totals.find((x) => x.tier === o.tier);
+    out.push({
+      name: `Option ${o.n + 1}: ${o.tier}${chosen?.tier === o.tier ? ' — chosen' : ''}`,
+      description: sec.shared.length ? 'Everything included in every option, plus:' : '',
+      hours: null, amount: t ? t.label ?? formatLineMoney(t.total_cents) : '', band: o.color,
+    });
+    out.push(...o.rows.map((r) => ({ ...plain(r), tint: o.color.bg })));
+    if (o.extras.length) {
+      out.push({ name: `Add-ons for ${o.tier}`, description: '', hours: null, amount: '', sub: o.color.bg });
+      out.push(...o.extras.map((r) => extraRow(r, o.color.bg)));
     }
+  }
+  if (sec.sharedExtras.length) {
+    out.push({ name: 'Optional extras', description: chosen ? 'Ticked extras are in the total' : sec.options.length ? 'Add to any option' : 'Add any of these', hours: null, amount: '', sub: '#0a0a0a' });
+    out.push(...sec.sharedExtras.map((r) => extraRow(r)));
   }
   return out;
 }
@@ -285,7 +310,10 @@ export async function generateInvoicePDF(invoice: InvoiceForPDF, clientName?: st
       : [];
     const rowH = 6 + nameLines.length * 5 + descLines.length * 4.2 + 3;
 
-    if (y + rowH > pageBottom) {
+    // Options (Dec 2026): a band starts each option a little apart from the one before.
+    if (line.band && y > 40) y += 3;
+    // A band or sub-heading never sits alone at the foot of a page.
+    if (y + rowH + (line.band || line.sub ? 18 : 0) > pageBottom) {
       doc.addPage();
       doc.setFillColor('#e40586');
       doc.rect(W - 7, 0, 7, 297, 'F');
@@ -296,13 +324,25 @@ export async function generateInvoicePDF(invoice: InvoiceForPDF, clientName?: st
       doc.setFillColor('#fbe6f1');
       doc.rect(M, y, tableW, rowH, 'F');
     }
+    if (line.band) {
+      doc.setFillColor(line.band.bg);
+      doc.rect(M, y, tableW, rowH, 'F');
+    }
+    if (line.sub) {
+      doc.setFillColor('#f6f5f4');
+      doc.rect(M, y, tableW, rowH, 'F');
+    }
+    if (line.tint || line.sub) {
+      doc.setFillColor(line.tint ?? line.sub!);
+      doc.rect(M, y, 1.6, rowH, 'F');
+    }
     doc.setDrawColor('#e5e5e5');
     doc.line(M, y + rowH, M + tableW, y + rowH);
 
     let ty = y + 7.5;
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(11);
-    doc.setTextColor(line.heading ? '#c4046f' : '#0a0a0a');
+    doc.setTextColor(line.band ? line.band.fg : line.sub ? line.sub : line.heading ? '#c4046f' : '#0a0a0a');
     doc.text(nameLines, M + 5, ty);
     doc.text(line.amount, amountX, ty, { align: 'right' });
     if (showHours && line.hours !== null) {
@@ -313,7 +353,7 @@ export async function generateInvoicePDF(invoice: InvoiceForPDF, clientName?: st
     if (descLines.length) {
       doc.setFont('helvetica', 'normal');
       doc.setFontSize(9);
-      doc.setTextColor('#666666');
+      doc.setTextColor(line.band ? line.band.fg : '#666666');
       doc.text(descLines, M + 5, ty - 0.5);
     }
     y += rowH;
