@@ -22,6 +22,7 @@ import { afterAccept } from '@/lib/acceptedPortal';
 import { choiceTotalFor, endTotals, hasProposalRange, proposalChoices, proposalPhases, rangeLabel } from '@/lib/proposalChoices';
 import { recordPhaseApproval } from '@/lib/phaseApproval';
 import { totalCents, type LineItem } from '@/lib/lineItems';
+import { offersPayOverTime, paymentChoiceSchema, recordPayOverTimeRequest } from '@/lib/payOverTime';
 
 /**
  * Fetch the proposal PDF over HTTP rather than rendering it in this function.
@@ -68,6 +69,8 @@ const signRequestSchema = z.object({
   }).optional(),
   /** Phases (migration 062): the phases they approve, by name. */
   phases: z.array(z.string().trim().min(1).max(80)).max(50).optional(),
+  /** Pay over time on request (migration 082): pay now (the deposit), or ask for a plan. */
+  payment: paymentChoiceSchema.optional(),
 });
 
 function fail(message: string, status = 400) {
@@ -139,6 +142,14 @@ export async function POST(
     : null;
 
   const db = proposalServiceClient();
+  // Offered pay over time (082): they choose before approving.
+  let offeredPlan = false;
+  if (!approvedPhases && !rangeEnds && (row as { offer_pay_over_time?: boolean }).offer_pay_over_time && row.estimate_id) {
+    const { data: est } = await db.from('estimates').select('line_items, payment_plan').eq('id', row.estimate_id).maybeSingle();
+    offeredPlan = !!est && offersPayOverTime({ offer_pay_over_time: true, payment_plan: est.payment_plan, line_items: est.line_items as LineItem[] });
+  }
+  if (offeredPlan && !input.payment) return fail('Choose how you’d like to pay.');
+  const payOverTime = offeredPlan && input.payment === 'over_time';
   const signedAt = new Date();
   const ipAddress = parseIpAddress(req.headers.get('x-forwarded-for'));
   const userAgent = req.headers.get('user-agent')?.slice(0, 500) ?? null;
@@ -187,6 +198,7 @@ export async function POST(
   // without one, Lauren is asked to set the portal up (src/lib/acceptedPortal.ts).
   let invoiceReady = false;
   let needsSetup = false;
+  let planPending = false;
   if (estimateId && approvedPhases) {
     // Phases: no invoice — the estimate records the phases, and Lauren makes the estimate for them.
     const { error: phaseErr } = await recordPhaseApproval(db, estimateId, approvedPhases.map((p) => p.name), { name: input.signerName, ip: ipAddress, at: signedAt.toISOString() });
@@ -202,10 +214,15 @@ export async function POST(
       if (selErr) console.error('[sign] selection not saved (run migration 061?)', row.id, selErr.message);
     }
     await db.from('estimates').update({ accepted_at: signedAt.toISOString(), accepted_by: input.signerName, accepted_ip: ipAddress }).eq('id', estimateId).is('accepted_at', null);
+    if (payOverTime) {
+      const { error: potErr } = await recordPayOverTimeRequest(db, estimateId, signedAt.toISOString());
+      if (potErr) console.error('[sign] pay over time not recorded', row.id, potErr.message);
+    }
     if (!rangeEnds) {
       const next = await afterAccept(db, estimateId, { depositPercent: renderable.depositPercent });
       invoiceReady = next.invoiceReady;
       needsSetup = next.needsSetup;
+      planPending = !!next.planPending;
       if (next.error) console.error('[sign] invoice not made', row.id, next.error);
     }
   }
@@ -235,6 +252,8 @@ export async function POST(
     const makeUrl = `${site}/admin/invoices?estimate=${estimateId ?? ''}`;
     await textAgency(rangeText
       ? `Approved with a price range: ${renderable.title} by ${input.signerName} — ${rangeText}${choice?.selection.tier ? ` (${choice.selection.tier})` : ''}. Make the final estimate: ${estimateId ? makeUrl : `${site}/admin/crm/proposals/${row.id}/edit`}`
+      : planPending
+      ? `Approved, paying over time: ${renderable.title} by ${input.signerName} — ${formatMoney(agreedCents, renderable.currency)}. Set up their payment plan: ${makeUrl}`
       : approvedPhases
       ? `Phases approved: ${renderable.title} by ${input.signerName} — ${approvedPhases.map((p) => p.name).join(', ')}. Make the estimate: ${estimateId ? makeUrl : `${site}/admin/crm/proposals/${row.id}/edit`}`
       : needsSetup
@@ -266,6 +285,7 @@ export async function POST(
       ipAddress,
       phases: approvedPhases ? { names: approvedPhases.map((p) => p.name), makeUrl: estimateId ? makeUrl : `${site}/admin/crm/proposals/${row.id}/edit` } : null,
       range: rangeText ? { label: rangeText, makeUrl: estimateId ? makeUrl : `${site}/admin/crm/proposals/${row.id}/edit` } : null,
+      payOverTime: planPending ? { setupUrl: makeUrl } : null,
       pdf,
     });
   });
@@ -280,6 +300,7 @@ export async function POST(
       portalPath: '/portal/invoices',
       invoiceReady,
       needsSetup,
+      planPending,
       receiptEmail: input.signerEmail,
       ...(approvedPhases ? { phases: approvedPhases.map((p) => p.name) } : {}),
     },

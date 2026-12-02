@@ -49,6 +49,8 @@ export async function invoiceForEstimate(
   if (isPhased(all)) return { ok: false, error: 'A phased estimate isn’t invoiced directly — make an estimate from its phases' };
   // Nor is a price range (migration 063): the final estimate settles the price.
   if (hasRange(selectLines(all, (est.selection ?? null) as LineSelection | null))) return { ok: false, error: 'A price range isn’t invoiced directly — make the final estimate from its low or high end' };
+  // Asked to pay over time (082): the plan comes first (sendPlanInvoice in payOverTime.ts).
+  if (est.pay_over_time_requested_at && !planOf(est.payment_plan)) return { ok: false, error: 'They asked to pay over time — set up their payment plan first (the estimate’s Finish step)' };
   const selection = (est.selection ?? null) as LineSelection | null;
   const lines = hasChoices(all) ? selectLines(all, selection) : all;
   const total = hasChoices(all) ? totalCents(all, selection) : est.total_cents;

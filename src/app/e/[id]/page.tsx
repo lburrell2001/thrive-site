@@ -10,6 +10,7 @@ import { SITE_URL } from '@/lib/seo';
 import { estimateForClientPdf, loadClientEstimate } from '@/lib/estimateAccess';
 import { EstimatePaper, estimateTotalLabel } from '@/components/estimate/EstimatePaper';
 import { EstimateActions } from './EstimateActions';
+import { planOf } from '@/lib/paymentPlan';
 import { EstimateChoices } from './EstimateChoices';
 import { hasChoices, hasRange, isPhased } from '@/lib/lineItems';
 import { EstimatePhases } from './EstimatePhases';
@@ -78,6 +79,7 @@ export default async function ClientEstimatePage({ params, searchParams }: PageP
           Accepted{est.accepted_by ? ` by ${est.accepted_by}` : ''} on {day(est.accepted_at!)}.{' '}
           {est.invoice_id ? (<>Your invoice is ready in your client portal.{' '}
             <a href="/portal/invoices" style={{ color: 'inherit', fontWeight: 700 }}>Open your portal →</a></>)
+            : est.pay_over_time_requested_at && !planOf(est.payment_plan) ? 'You chose to pay over time: Lauren will be in touch to set up your payment plan, then send your invoice to your client portal.'
             : 'We’ll set up your client portal and send your invoice there.'}
         </p>
       )}

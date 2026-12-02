@@ -16,9 +16,10 @@ export type LinkedEstimate = { id: string; estimate_number: string; status: stri
 type Result = { ok: true; estimate: LinkedEstimate | null } | { ok: false; error: string };
 
 export async function syncProposalEstimate(db: SupabaseClient, proposalId: string): Promise<Result> {
-  const { data: proposal, error } = await db.from('proposals')
-    .select('id, title, status, proposal_date, valid_until, client_id, crm_deal_id, estimate_id, deposit_percent')
-    .eq('id', proposalId).maybeSingle();
+  const cols = 'id, title, status, proposal_date, valid_until, client_id, crm_deal_id, estimate_id, deposit_percent';
+  let { data: proposal, error } = await db.from('proposals').select(`${cols}, offer_pay_over_time`).eq('id', proposalId).maybeSingle();
+  // Before migration 082: without the pay-over-time switch.
+  if (error && /offer_pay_over_time/.test(error.message)) ({ data: proposal, error } = await db.from('proposals').select(cols).eq('id', proposalId).maybeSingle());
   if (error) return { ok: false, error: /estimate_id/.test(error.message) ? 'Run migration 050 in Supabase to link estimates to proposals.' : error.message };
   if (!proposal) return { ok: false, error: 'Proposal not found' };
 
@@ -59,6 +60,8 @@ export async function syncProposalEstimate(db: SupabaseClient, proposalId: strin
     // The client sees what the proposal shows: every price, or the totals.
     totals_only: !showPrices,
     deposit_percent: depositPercent,
+    // Pay over time on request (082): the proposal's switch.
+    ...(proposal && 'offer_pay_over_time' in proposal ? { offer_pay_over_time: !!(proposal as { offer_pay_over_time?: boolean }).offer_pay_over_time } : {}),
     updated_at: new Date().toISOString(),
   };
 

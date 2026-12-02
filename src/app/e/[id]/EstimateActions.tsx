@@ -53,7 +53,9 @@ export function EstimateActions({ id, token, pdf, clientName, totalLabel, accept
   const [busy, setBusy] = useState(false);
   const [pdfBusy, setPdfBusy] = useState(false);
   const [error, setError] = useState('');
-  const [done, setDone] = useState<{ invoiceReady: boolean; needsSetup: boolean; ranged?: boolean; contract?: boolean } | null>(null);
+  const [done, setDone] = useState<{ invoiceReady: boolean; needsSetup: boolean; ranged?: boolean; contract?: boolean; planPending?: boolean } | null>(null);
+  // Pay over time on request (migration 082): pay now on these terms, or ask for a plan.
+  const [payChoice, setPayChoice] = useState<'now' | 'over_time' | null>(null);
   const [declinedNow, setDeclinedNow] = useState(false);
 
   const sel = chooser?.selection;
@@ -61,9 +63,10 @@ export function EstimateActions({ id, token, pdf, clientName, totalLabel, accept
   // Pay over time (migration 069).
   const plan = planOf(pdf.payment_plan);
   const depositPct = (() => { const n = Number(pdf.deposit_percent ?? 0); return n > 0 && n < 100 ? n : 0; })();
+  const offerPlan = !!pdf.pay_over_time && !plan && !ranged && !phaser;
   const needsTier = !!chooser?.options.length;
   const chosen = !needsTier || !!sel?.tier;
-  const ready = chosen && !pricing && name.trim() && agreed && (!phaser || phaser.selected.length > 0);
+  const ready = chosen && !pricing && name.trim() && agreed && (!phaser || phaser.selected.length > 0) && (!offerPlan || !!payChoice);
   const reason = [chip && chip !== 'Something else' ? chip : null, detail.trim() || null].filter(Boolean).join(' — ');
 
   async function exportPdf() {
@@ -85,11 +88,12 @@ export function EstimateActions({ id, token, pdf, clientName, totalLabel, accept
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ token, name: name.trim(), agreed,
-          ...(phaser ? { selection: { tier: null, optional: [], phases: phaser.selected } } : sel ? { selection: sel } : {}) }),
+          ...(phaser ? { selection: { tier: null, optional: [], phases: phaser.selected } } : sel ? { selection: sel } : {}),
+          ...(offerPlan && payChoice ? { payment: payChoice } : {}) }),
       });
-      const body = (await res.json().catch(() => ({}))) as { error?: string; invoiceReady?: boolean; needsSetup?: boolean; ranged?: boolean; contract?: boolean };
+      const body = (await res.json().catch(() => ({}))) as { error?: string; invoiceReady?: boolean; needsSetup?: boolean; ranged?: boolean; contract?: boolean; planPending?: boolean };
       if (!res.ok) setError(body.error ?? 'Something went wrong. Please try again.');
-      else setDone({ invoiceReady: !!body.invoiceReady, needsSetup: !!body.needsSetup, ranged: !!body.ranged, contract: !!body.contract });
+      else setDone({ invoiceReady: !!body.invoiceReady, needsSetup: !!body.needsSetup, ranged: !!body.ranged, contract: !!body.contract, planPending: !!body.planPending });
     } catch {
       setError('We couldn’t reach the server. Check your connection and try again.');
     }
@@ -198,6 +202,8 @@ export function EstimateActions({ id, token, pdf, clientName, totalLabel, accept
             </dl>
             <p className="pdLead">
               {done.ranged ? 'Lauren will send you the estimate with the final price next — nothing is invoiced until you accept it.'
+                : done.planPending
+                ? 'You chose to pay over time. Lauren will be in touch to set up your payment plan, then your invoice comes to your client portal with each payment and its date.'
                 : done.invoiceReady
                 ? 'Your invoice is ready in your client portal — we’ve emailed you the link.'
                 : done.needsSetup
@@ -220,6 +226,7 @@ export function EstimateActions({ id, token, pdf, clientName, totalLabel, accept
             <h2 id="accept-title" className="pdTitle">Accept estimate</h2>
             <p className="pdLead">
               {needsTier ? 'Choose your option, add any extras, and accept. ' : ''}
+              {offerPlan ? 'Choose how you’d like to pay, then accept. ' : ''}
               {plan ? `Once you accept, payment 1 of ${plan.length} (${formatLineMoney(plan[0].cents)}) is invoiced to your client portal, and each of the others when it’s due.`
                 : ranged ? 'This is a price range: once you accept, Lauren sends the estimate with the final price — nothing is invoiced until you accept that.'
                 : depositPct ? `Once you accept, we’ll send your invoice for the ${depositPct}% deposit${chosen && !pricing ? ` (${formatLineMoney(Math.round((pdf.amount_cents * depositPct) / 100))})` : ''} to your client portal. The rest is invoiced upon final approval.`
@@ -263,6 +270,26 @@ export function EstimateActions({ id, token, pdf, clientName, totalLabel, accept
               </fieldset>
             )}
 
+            {offerPlan && (
+              <fieldset className="pdGroup">
+                <legend className="pdLabel">How would you like to pay? <span className="pdReq">Required</span></legend>
+                <div className="pdOptions">
+                  <label className={`pdOption${payChoice === 'now' ? ' pdOn' : ''}`}>
+                    <input type="radio" name="accept-pay" checked={payChoice === 'now'} onChange={() => setPayChoice('now')} />
+                    <span className="pdOptionName">Pay now</span>
+                    <span className="pdExtraDesc">{depositPct
+                      ? `${depositPct}% deposit invoiced when you accept${chosen && !pricing ? ` (${formatLineMoney(Math.round((pdf.amount_cents * depositPct) / 100))})` : ''}; the rest on final approval.`
+                      : 'Invoiced in full when you accept.'}</span>
+                  </label>
+                  <label className={`pdOption${payChoice === 'over_time' ? ' pdOn' : ''}`}>
+                    <input type="radio" name="accept-pay" checked={payChoice === 'over_time'} onChange={() => setPayChoice('over_time')} />
+                    <span className="pdOptionName">Pay over time</span>
+                    <span className="pdExtraDesc">Split it into payments. Lauren sets up the plan with you, then sends your invoice.</span>
+                  </label>
+                </div>
+              </fieldset>
+            )}
+
             <div className="pdTotal" aria-live="polite">
               <div>
                 <span>{ranged ? 'Price range' : 'Your total'}{sel?.tier ? ` — ${sel.tier}` : ''}</span>
@@ -287,7 +314,7 @@ export function EstimateActions({ id, token, pdf, clientName, totalLabel, accept
             <div className="pdActions">
               <button type="button" className="pdBtn pdBtnGhost" onClick={() => setAcceptOpen(false)} disabled={busy}>Cancel</button>
               <button type="submit" className="pdBtn" disabled={busy || !ready}>
-                {busy ? 'Accepting…' : !chosen ? 'Choose an option first' : 'Accept estimate'}
+                {busy ? 'Accepting…' : !chosen ? 'Choose an option first' : offerPlan && !payChoice ? 'Choose how to pay' : 'Accept estimate'}
               </button>
             </div>
           </form>

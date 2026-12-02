@@ -34,6 +34,12 @@ export type Estimate = {
   deposit_percent?: number | null;
   /** Migration 069: pay over time, [{ cents, days }] adding up to the total; wins over deposit_percent. */
   payment_plan?: PlanPayment[] | null;
+  /** Migration 082: offer "Pay over time" when they accept, and when they asked for it (no invoice until the plan is set up). */
+  offer_pay_over_time?: boolean;
+  pay_over_time_requested_at?: string | null;
+  /** Migration 051: accepted on its page (or its proposal signed). */
+  accepted_at?: string | null;
+  accepted_by?: string | null;
   /** Migration 049: the deal it belongs to. */
   crm_deal_id?: string | null;
   /** Migration 051: the key in the client's link, /e/<id>?t=<access_token>. */
@@ -66,6 +72,8 @@ export const estimateSchema = z.object({
   deposit_percent: z.number().min(0).max(100).nullable().optional(),
   /** Migration 069: pay over time (checked against the total in estimateRow's callers). */
   payment_plan: paymentPlanSchema.nullable().optional(),
+  /** Migration 082: offer pay over time on request. */
+  offer_pay_over_time: z.boolean().optional(),
   /** Migration 049: the deal to file it under (else the insert trigger picks one). */
   crm_deal_id: z.string().uuid().nullable().optional(),
   /** Migration 079: subcontractor pricing. */
@@ -106,7 +114,7 @@ export async function nextEstimateNumber(db: SupabaseClient): Promise<string> {
 }
 
 /** Before migration 047 (totals_only) or 064 (deposit_percent) the column isn't there: save without it. */
-const OPTIONAL_COLUMNS = ['totals_only', 'deposit_percent', 'payment_plan', 'partner_pricing', 'partner_show_standard', 'partner_social', 'nonprofit_discount', 'nonprofit_percent', 'discount_choice'] as const;
+const OPTIONAL_COLUMNS = ['totals_only', 'deposit_percent', 'payment_plan', 'partner_pricing', 'partner_show_standard', 'partner_social', 'nonprofit_discount', 'nonprofit_percent', 'discount_choice', 'offer_pay_over_time'] as const;
 export const missingTotalsOnly = (message: string) => OPTIONAL_COLUMNS.some((c) => message.includes(c));
 
 export function withoutTotalsOnly<T extends Record<string, unknown>>(row: T, message = ''): T {

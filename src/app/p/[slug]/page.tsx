@@ -90,6 +90,11 @@ export default async function PublicProposalPage({ params, searchParams }: PageP
   const rangeLines = renderable.lineItems.filter((i) => !i.is_optional);
   const ranged = !phases && hasProposalRange(rangeLines);
   const estimate = await estimateForClient(row.estimate_id ?? null);
+  // Pay over time on request (082): signed and asked for a plan that isn't set up yet.
+  const planAsked = renderable.status === 'signed' && row.estimate_id
+    ? await proposalServiceClient().from('estimates').select('pay_over_time_requested_at, payment_plan, invoice_id').eq('id', row.estimate_id).maybeSingle()
+      .then((r) => !r.error && !!r.data?.pay_over_time_requested_at && !r.data.invoice_id && !planOf(r.data.payment_plan))
+    : false;
 
   // The terms link lives on the signature block, and the modal needs it.
   const signatureBlock = renderable.blocks.find((block) => block.type === 'signature');
@@ -133,7 +138,14 @@ export default async function PublicProposalPage({ params, searchParams }: PageP
         </Notice>
       )}
 
-      {renderable.status === 'signed' && !phases && !ranged && (
+      {renderable.status === 'signed' && !phases && !ranged && planAsked && (
+        <Notice tone="good">
+          Approved — thank you. You chose to pay over time: Lauren will set up your payment plan
+          with you, then send your invoice to your client portal.
+        </Notice>
+      )}
+
+      {renderable.status === 'signed' && !phases && !ranged && !planAsked && (
         <Notice tone="good">
           Approved. A receipt has been emailed to you — the deposit can be paid in your client
           portal.
@@ -186,7 +198,7 @@ export default async function PublicProposalPage({ params, searchParams }: PageP
           : choices?.tiers.length && renderable.status !== 'signed' ? `${choices.tiers.length} options` : formatMoney(renderable.totalCents, renderable.currency)}
         depositLabel={phases ? 'Each phase on its own terms' : ranged ? 'Price range · final price in your estimate'
           : choices?.tiers.length && renderable.status !== 'signed' ? (renderable.depositPercent > 0 && renderable.depositPercent < 100 ? `${renderable.depositPercent}% deposit on the option you choose` : 'Choose one when you approve') : planOf(estimate?.payment_plan) ? `Pay over time · ${planOf(estimate?.payment_plan)!.length} payments`
-          : renderable.depositPercent > 0 && renderable.depositPercent < 100 ? `${renderable.depositPercent}% deposit ${formatMoney(deposit, renderable.currency)}` : 'Invoiced in full'}
+          : `${renderable.depositPercent > 0 && renderable.depositPercent < 100 ? `${renderable.depositPercent}% deposit ${formatMoney(deposit, renderable.currency)}` : 'Invoiced in full'}${estimate?.pay_over_time && renderable.status !== 'signed' ? ' · or pay over time' : ''}`}
         phases={phases}
         ranged={ranged}
         tiered={!!choices?.tiers.length && renderable.status !== 'signed'}
@@ -214,7 +226,9 @@ async function estimateForClient(id: string | null): Promise<InvoiceForPDF | nul
   const db = proposalServiceClient();
   const cols = 'estimate_number, title, line_items, notes, total_cents, issue_date, valid_until, totals_only';
   // Its payment plan (migration 069) prints under it; older databases read without.
-  const first = await db.from('estimates').select(`${cols}, payment_plan`).eq('id', id).maybeSingle();
+  // …and whether it offers pay over time on request (082).
+  const withOffer = await db.from('estimates').select(`${cols}, payment_plan, offer_pay_over_time`).eq('id', id).maybeSingle();
+  const first = withOffer.error ? await db.from('estimates').select(`${cols}, payment_plan`).eq('id', id).maybeSingle() : withOffer;
   const est = first.error ? (await db.from('estimates').select(cols).eq('id', id).maybeSingle()).data : first.data;
   if (!est || !Array.isArray(est.line_items) || !est.line_items.length) return null;
   return estimateForClientPdf(est as Parameters<typeof estimateForClientPdf>[0]);

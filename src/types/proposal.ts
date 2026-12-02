@@ -242,6 +242,8 @@ export interface Proposal {
   currency: string;
   total_cents: number;
   deposit_percent: number;
+  /** Migration 082: offer "Pay over time" when they approve. */
+  offer_pay_over_time?: boolean;
   theme: ProposalTheme;
   sent_at: string | null;
   first_viewed_at: string | null;

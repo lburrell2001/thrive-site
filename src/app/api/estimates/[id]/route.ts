@@ -47,6 +47,10 @@ export async function PATCH(req: Request, { params }: Ctx) {
     const pct = parsed.data.payment_plan ? 0 : Number(parsed.data.deposit_percent ?? 0);
     await auth.db.from('proposals').update({ deposit_percent: pct }).eq('estimate_id', id).neq('status', 'signed');
   }
+  // …and so is offering pay over time on request (082).
+  if (typeof parsed.data.offer_pay_over_time === 'boolean') {
+    await auth.db.from('proposals').update({ offer_pay_over_time: parsed.data.offer_pay_over_time }).eq('estimate_id', id).neq('status', 'signed');
+  }
   return NextResponse.json({ ok: true, data });
 }
 

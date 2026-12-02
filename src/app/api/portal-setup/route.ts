@@ -14,16 +14,19 @@ import { z } from 'zod';
 import { badRequest, requireAdmin } from '@/lib/adminAuth';
 import { portalSetups, sendPortalInvite, skipSetup, skipSetupStep } from '@/lib/portalSetup';
 import { acceptedWaiting, setUpFromEstimate } from '@/lib/acceptedPortal';
+import { planWaiting } from '@/lib/payOverTime';
 
 export async function GET(req: Request) {
   const auth = await requireAdmin(req);
   if (!auth.ok) return auth.response;
   const client = new URL(req.url).searchParams.get('client');
-  const [setups, accepted] = await Promise.all([
+  const [setups, accepted, plans] = await Promise.all([
     portalSetups(auth.db, client && /^[0-9a-f-]{36}$/i.test(client) ? { clientId: client } : {}),
     client ? Promise.resolve([]) : acceptedWaiting(auth.db),
+    // Asked to pay over time (082): waiting on their plan.
+    client ? Promise.resolve([]) : planWaiting(auth.db),
   ]);
-  return NextResponse.json({ ok: true, data: { setups, accepted } });
+  return NextResponse.json({ ok: true, data: { setups, accepted, plans } });
 }
 
 const schema = z.discriminatedUnion('action', [

@@ -6,7 +6,7 @@
 // into the invoice's installments: [{ cents, due_date, paid_at }].
 
 import { z } from 'zod';
-import { formatLineMoney } from './lineItems';
+import { formatLineMoney, hasRange, isPhased, splitTotals, type LineItem } from './lineItems';
 
 export type PlanPayment = { cents: number; days: number };
 export type Installment = { cents: number; due_date: string; paid_at: string | null };
@@ -73,4 +73,15 @@ const addDays = (iso: string, days: number) => {
 /** The invoice's schedule, from the day they accept. */
 export function installmentsFrom(plan: PlanPayment[], acceptedOn: string): Installment[] {
   return plan.map((p) => ({ cents: p.cents, due_date: addDays(acceptedOn, p.days), paid_at: null }));
+}
+
+/**
+ * Pay over time on request (migration 082): whether the client is asked "Pay
+ * now or pay over time?" — the switch is on, no plan is already set (that's
+ * pay over time already), and it's one price to pay: not phases, a price range
+ * or monthly lines.
+ */
+export function offersPayOverTime(est: { offer_pay_over_time?: boolean | null; payment_plan?: unknown; line_items?: LineItem[] | null }): boolean {
+  const lines = (est.line_items ?? []) as LineItem[];
+  return !!est.offer_pay_over_time && !planOf(est.payment_plan) && !isPhased(lines) && !hasRange(lines) && !splitTotals(lines).monthly;
 }

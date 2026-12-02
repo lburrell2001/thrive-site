@@ -16,6 +16,8 @@ interface ApproveResult {
   depositPercent: number;
   portalPath: string;
   needsSetup?: boolean;
+  /** Pay over time on request (migration 082): no invoice until Lauren sets up the plan. */
+  planPending?: boolean;
   receiptEmail: string;
   /** Phases (migration 062): what they approved. */
   phases?: string[];
@@ -33,6 +35,7 @@ export function ApproveAction({
   phases,
   ranged = false,
   rangeHighCents,
+  payOverTime = false,
 }: {
   slug: string;
   token: string;
@@ -49,6 +52,8 @@ export function ApproveAction({
   ranged?: boolean;
   /** The high end when there are no tiers (totalCents is the low end). */
   rangeHighCents?: number;
+  /** Pay over time on request (migration 082): they choose Pay now or Pay over time. */
+  payOverTime?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [tier, setTier] = useState<string | null>(null);
@@ -60,6 +65,7 @@ export function ApproveAction({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [result, setResult] = useState<ApproveResult | null>(null);
+  const [payChoice, setPayChoice] = useState<"now" | "over_time" | null>(null);
 
   const money = (c: number) =>
     new Intl.NumberFormat("en-US", { style: "currency", currency, minimumFractionDigits: c % 100 ? 2 : 0 }).format(c / 100);
@@ -70,7 +76,7 @@ export function ApproveAction({
   const high = highBase === null ? null : highBase + (choices?.extras.filter((e) => extras.includes(e.id)).reduce((n, e) => n + e.amount_cents, 0) ?? 0);
   const totalText = total === null ? null : ranged && high !== null && high !== total ? `${money(total)} – ${money(high)}` : money(total);
   const deposit = !ranged && total !== null && depositPercent > 0 && depositPercent < 100 ? Math.round((total * depositPercent) / 100) : null;
-  const ready = (!needsTier || !!tier) && (!phases || picked.length > 0) && name.trim() && /\S+@\S+\.\S+/.test(email) && agreed;
+  const ready = (!needsTier || !!tier) && (!phases || picked.length > 0) && (!payOverTime || !!payChoice) && name.trim() && /\S+@\S+\.\S+/.test(email) && agreed;
 
   async function approve(e: React.FormEvent) {
     e.preventDefault();
@@ -88,6 +94,7 @@ export function ApproveAction({
           agreedTerms: true,
           token,
           ...(phases ? { phases: picked } : choices ? { selection: { tier, optional: extras } } : {}),
+          ...(payOverTime && payChoice ? { payment: payChoice } : {}),
         }),
       });
       const body = (await res.json().catch(() => ({}))) as { data?: ApproveResult; error?: string };
@@ -130,6 +137,22 @@ export function ApproveAction({
               <div><dt>{(result.phases ?? picked).length === 1 ? "Phase" : "Phases"}</dt><dd>{(result.phases ?? picked).join(", ")}</dd></div>
             </dl>
             <p className="pdLead">Lauren will send you the estimate for {(result.phases ?? picked).length === 1 ? "this phase" : "each phase"} next — nothing is invoiced until you accept it.</p>
+            <div className="pdActions">
+              <a className="pdBtn pdBtnGhost" href={pdfHref} target="_blank" rel="noopener noreferrer">Save a PDF</a>
+              <button type="button" className="pdBtn" onClick={() => window.location.reload()}>Done</button>
+            </div>
+          </div>
+        ) : result?.planPending ? (
+          <div className="pdDone">
+            <span className="pdCheck" aria-hidden>✓</span>
+            <h2 id="approve-title" className="pdTitle">Approved — thank you!</h2>
+            <p className="pdLead">Your receipt is on its way to {result.receiptEmail}.</p>
+            <dl className="pdSummary">
+              {tier && <div><dt>Your option</dt><dd>{tier}</dd></div>}
+              <div><dt>Total</dt><dd>{result.totalLabel}</dd></div>
+              <div><dt>Payment</dt><dd>Pay over time</dd></div>
+            </dl>
+            <p className="pdLead">Lauren will be in touch to set up your payment plan. Then your invoice comes to your client portal with each payment and its date — nothing is due until then.</p>
             <div className="pdActions">
               <a className="pdBtn pdBtnGhost" href={pdfHref} target="_blank" rel="noopener noreferrer">Save a PDF</a>
               <button type="button" className="pdBtn" onClick={() => window.location.reload()}>Done</button>
@@ -235,13 +258,31 @@ export function ApproveAction({
                 <span>{ranged ? "Price range" : "Your total"}</span>
                 <strong>{totalText ?? "Choose an option"}</strong>
               </div>
-              {deposit !== null && (
+              {deposit !== null && payChoice !== "over_time" && (
                 <div>
                   <span>Deposit to start ({depositPercent}%)</span>
                   <strong>{money(deposit)}</strong>
                 </div>
               )}
             </div>}
+
+            {payOverTime && (
+              <fieldset className="pdGroup">
+                <legend className="pdLabel">How would you like to pay? <span className="pdReq">Required</span></legend>
+                <div className="pdOptions">
+                  <label className={`pdOption${payChoice === "now" ? " pdOn" : ""}`}>
+                    <input type="radio" name="approve-pay" checked={payChoice === "now"} onChange={() => setPayChoice("now")} />
+                    <span className="pdOptionName">Pay now</span>
+                    <span className="pdExtraDesc">{deposit !== null ? `${depositPercent}% deposit (${money(deposit)}) invoiced when you approve; the rest later.` : "Invoiced in full when you approve."}</span>
+                  </label>
+                  <label className={`pdOption${payChoice === "over_time" ? " pdOn" : ""}`}>
+                    <input type="radio" name="approve-pay" checked={payChoice === "over_time"} onChange={() => setPayChoice("over_time")} />
+                    <span className="pdOptionName">Pay over time</span>
+                    <span className="pdExtraDesc">Split it into payments. Lauren sets up the plan with you, then sends your invoice.</span>
+                  </label>
+                </div>
+              </fieldset>
+            )}
 
             <div className="pdFields">
               <label className="pdField">
@@ -274,7 +315,7 @@ export function ApproveAction({
               <button type="button" className="pdBtn pdBtnGhost" onClick={() => setOpen(false)} disabled={busy}>Cancel</button>
               <button type="submit" className="pdBtn" disabled={busy || !ready}>
                 {busy ? "Approving…" : phases ? (picked.length ? `Approve ${picked.length === 1 ? "phase" : `${picked.length} phases`}` : "Tick a phase first")
-                  : needsTier && !tier ? "Choose an option first" : "Approve proposal"}
+                  : needsTier && !tier ? "Choose an option first" : payOverTime && !payChoice ? "Choose how to pay" : "Approve proposal"}
               </button>
             </div>
           </form>

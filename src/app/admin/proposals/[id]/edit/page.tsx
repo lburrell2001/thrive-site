@@ -63,6 +63,8 @@ interface Doc {
   proposalDate: string;
   validUntil: string;
   depositPercent: number;
+  /** Pay over time on request (migration 082). */
+  offerPayOverTime: boolean;
   accent: AccentName;
   agencyName: string;
   headerNote: string;
@@ -138,6 +140,7 @@ export default function ProposalBuilderPage({ params }: { params: Promise<{ id: 
           proposalDate: loaded.proposal.proposal_date,
           validUntil: loaded.proposal.valid_until ?? '',
           depositPercent: loaded.proposal.deposit_percent,
+          offerPayOverTime: !!loaded.proposal.offer_pay_over_time,
           accent: theme.accent ?? 'magenta',
           agencyName: theme.agencyName ?? 'Thrive Creative Studios',
           headerNote: theme.headerNote ?? '',
@@ -201,6 +204,7 @@ export default function ProposalBuilderPage({ params }: { params: Promise<{ id: 
               proposal_date: snapshot.proposalDate,
               valid_until: snapshot.validUntil || null,
               deposit_percent: snapshot.depositPercent,
+              offer_pay_over_time: snapshot.offerPayOverTime,
               theme: {
                 accent: snapshot.accent,
                 agencyName: snapshot.agencyName,
@@ -606,6 +610,13 @@ export default function ProposalBuilderPage({ params }: { params: Promise<{ id: 
                 </div>
                 {doc.depositPercent > 0 && oneTime > 0 && (
                   <p className={s.hint}>{formatMoneyCents(Math.round((oneTime * doc.depositPercent) / 100), meta.currency)} due at signing</p>
+                )}
+                <label className={pb.chips} style={{ alignItems: 'center', gap: 8, cursor: 'pointer', marginTop: 4 }}>
+                  <input type="checkbox" checked={doc.offerPayOverTime} onChange={(e) => edit({ offerPayOverTime: e.target.checked })} />
+                  <span>Offer pay over time</span>
+                </label>
+                {doc.offerPayOverTime && (
+                  <p className={s.hint}>When they approve, they choose Pay now (the deposit above) or Pay over time. Pay over time makes no invoice yet: you’re texted and emailed, set up their plan on the estimate, and the invoice goes out from there. Not offered with phases, a price range or monthly lines.</p>
                 )}
               </div>
 

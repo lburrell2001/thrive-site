@@ -101,7 +101,13 @@ export async function PATCH(req: Request, { params }: Ctx) {
   const { proposal, blocks, lineItems } = parsed.data;
 
   if (proposal && Object.keys(proposal).length > 0) {
-    const { error } = await db.from('proposals').update(proposal).eq('id', id);
+    let { error } = await db.from('proposals').update(proposal).eq('id', id);
+    // Before migration 082: save without the pay-over-time switch.
+    if (error && /offer_pay_over_time/.test(error.message) && 'offer_pay_over_time' in proposal) {
+      const rest: Record<string, unknown> = { ...proposal };
+      delete rest.offer_pay_over_time;
+      ({ error } = Object.keys(rest).length ? await db.from('proposals').update(rest).eq('id', id) : { error: null });
+    }
     if (error) return badRequest(error.message);
   }
 

@@ -25,7 +25,7 @@ import type { Estimate, EstimateStatus } from '@/lib/estimates';
 import { isScopeWork, needsWorkDescription, scopeWorkProblem } from '@/lib/scopeWork';
 import { estimateTermsLine, PHASES_NOTE, TIERS_NOTE } from '@/lib/invoicePDF';
 import { googleVoiceUrl } from '@/lib/googleVoice';
-import { evenPlan, MAX_PAYMENTS, planOf, planProblem, whenText, type PlanPayment } from '@/lib/paymentPlan';
+import { evenPlan, MAX_PAYMENTS, offersPayOverTime, planOf, planProblem, whenText, type PlanPayment } from '@/lib/paymentPlan';
 import { itemForLine, insertUnderHeading, itemLine, missingRequired, priceLabel, suggestionsFor, type Catalog, type PriceItem } from '@/lib/priceCatalog';
 import { PriceListDrawer, type Pick } from './PriceListDrawer';
 import SendLater, { laterAt, scheduledFor } from '../SendLater';
@@ -66,6 +66,8 @@ interface Draft {
   estDeposit?: string;
   /** Pay over time (migration 069): the estimate's plan, or null. */
   estPlan?: PlanPayment[] | null;
+  /** Pay over time on request (migration 082): they choose Pay now or Pay over time when they accept. */
+  estOfferPlan?: boolean;
   notes: string;
   /** The client's PDF shows category subtotals, not each line. */
   totalsOnly: boolean;
@@ -507,6 +509,7 @@ export default function InvoiceBuilder() {
       text: lineItemsToText(est.line_items), notes: est.notes ?? '', totalsOnly: est.totals_only ?? false,
       estDeposit: est.deposit_percent ? String(Number(est.deposit_percent)) : '',
       estPlan: planOf(est.payment_plan),
+      estOfferPlan: !!est.offer_pay_over_time,
       partnerPricing: !!est.partner_pricing, showStandard: est.partner_show_standard !== false, social: est.partner_social ?? [],
       nonprofitOn: !!est.nonprofit_discount, nonprofitPercent: est.nonprofit_percent ? String(Number(est.nonprofit_percent)) : '', discountChoice: est.discount_choice ?? null,
     };
@@ -575,6 +578,7 @@ export default function InvoiceBuilder() {
       totals_only: draft.totalsOnly,
       deposit_percent: draft.estPlan ? null : (() => { const n = Number.parseFloat(draft.estDeposit ?? ''); return n > 0 && n < 100 ? n : null; })(),
       payment_plan: draft.estPlan ?? null,
+      offer_pay_over_time: !!draft.estOfferPlan && !draft.estPlan,
       partner_pricing: !!draft.partnerPricing,
       partner_show_standard: draft.showStandard !== false,
       partner_social: draft.social?.length ? draft.social : null,
@@ -592,7 +596,7 @@ export default function InvoiceBuilder() {
     if (editingId && linkedProposal) {
       try {
         const body = estimateBody();
-        const saved = await apiSend<Estimate>(`/api/estimates/${editingId}`, 'PATCH', { deposit_percent: body.deposit_percent, payment_plan: body.payment_plan });
+        const saved = await apiSend<Estimate>(`/api/estimates/${editingId}`, 'PATCH', { deposit_percent: body.deposit_percent, payment_plan: body.payment_plan, offer_pay_over_time: body.offer_pay_over_time });
         show('Payment terms saved.');
         await load();
         openEstimate(saved);
@@ -791,6 +795,8 @@ export default function InvoiceBuilder() {
         kind: 'estimate', invoice_number: est.estimate_number, project_name: est.title, amount_cents: est.total_cents,
         invoice_date: est.issue_date, due_date: est.valid_until ?? '', status: est.status, line_items: est.line_items,
         notes: est.notes, totals_only: est.totals_only ?? false, show_standard: est.partner_show_standard !== false,
+        deposit_percent: est.deposit_percent ?? null, payment_plan: est.payment_plan ?? null,
+        pay_over_time: offersPayOverTime(est),
       }, est.client_name || null, { output: 'base64', address: billingAddressFor(est.portal_client_id, est.crm_contact_id) });
       const later = laterAt(sending.when);
       if (later) {
@@ -1114,6 +1120,25 @@ export default function InvoiceBuilder() {
     show(`New estimate from ${phases.join(', ')}. Check it, save, then send.`);
   }
 
+  /** Pay over time on request (082): save their plan on the estimate and send the invoice. */
+  async function sendPlan(est: Estimate, plan: PlanPayment[]) {
+    const who = est.client_name || 'them';
+    if (!window.confirm(`Send ${who} the invoice with this ${plan.length}-payment plan?\n\nPayment 1 (${formatLineMoney(plan[0].cents)}) is due now; the others come due on their dates, counted from today.`)) return;
+    setBusy(true);
+    try {
+      const r = await apiSend<{ newPortal: boolean; inviteError?: string | null }>(`/api/estimates/${est.id}/plan`, 'POST', { payment_plan: plan });
+      show(r.newPortal
+        ? (r.inviteError ? `Portal and invoice made, but the email didn’t send: ${r.inviteError}` : `Portal set up and the invoice sent — ${who} has been emailed.`)
+        : `Invoice sent with the payment plan — ${who} has been emailed.`, r.inviteError ? 'error' : undefined);
+      await load();
+      setView('list');
+      scrollTop();
+    } catch (e) {
+      show(e instanceof Error ? e.message : 'Could not send the invoice', 'error');
+    }
+    setBusy(false);
+  }
+
   /** The deposit percent of the proposal an estimate belongs to, as the builder's text ('' = none). */
   function proposalDepositFor(estId: string): string {
     const n = Number(data?.proposalLinks?.find((l) => l.estimate_id === estId)?.deposit_percent ?? 0);
@@ -1183,6 +1208,7 @@ export default function InvoiceBuilder() {
   // A proposal's estimate can still change its payment terms (and only those).
   const termsChanged = !!editingEstimate && (
     JSON.stringify(planOf(editingEstimate.payment_plan)) !== JSON.stringify(draft.estPlan ?? null)
+    || (!!editingEstimate.offer_pay_over_time !== (!!draft.estOfferPlan && !draft.estPlan))
     || (draft.estPlan ? false : (Number.parseFloat(draft.estDeposit ?? '') || 0) !== Number(editingEstimate.deposit_percent ?? 0)));
 
   // The custom item form: inside the tier or phase card it was opened from, else under the list.
@@ -1586,6 +1612,8 @@ export default function InvoiceBuilder() {
                 onChange={(v) => setDraft((d) => ({ ...d, estDeposit: v, estPlan: null }))}
                 plan={draft.estPlan ?? null} planIssue={planIssue}
                 onPlan={(plan) => setDraft((d) => ({ ...d, estPlan: plan, ...(plan ? { estDeposit: '' } : {}) }))}
+                offer={!!draft.estOfferPlan} onOffer={(on) => setDraft((d) => ({ ...d, estOfferPlan: on }))}
+                canOffer={!splitTotals(items).monthly}
                 // Pay over time needs one fixed total: no options, extras or monthly lines.
                 canPlan={!tiersOf(items).length && !hasChoices(items) && !splitTotals(items).monthly}
                 options={tiersOf(items).map((t) => ({ name: t, total: tierTotal(items, t) }))} />
@@ -1862,6 +1890,9 @@ export default function InvoiceBuilder() {
             {editingEstimate && !isPhased(editingEstimate.line_items) && hasRange(editingEstimate.line_items) && (
               <FinalMaker est={editingEstimate} disabled={dirty || busy} onMake={(end) => estimateFromRange(editingEstimate, end)} />
             )}
+            {editingEstimate && editingEstimate.pay_over_time_requested_at && !editingEstimate.invoice_id && !planOf(editingEstimate.payment_plan) && (
+              <PlanSetup est={editingEstimate} disabled={dirty || busy} onSend={(plan) => sendPlan(editingEstimate, plan)} />
+            )}
             {editingEstimate && (
               <div className={s.finishLinks}>
                 {linkedProposal ? (
@@ -1879,7 +1910,7 @@ export default function InvoiceBuilder() {
                     }}>Copy client link</button>
                 )}
                 {editingEstimate.status !== 'invoiced' && <>
-                  {!isPhased(editingEstimate.line_items) && !hasRange(editingEstimate.line_items) && !planOf(editingEstimate.payment_plan) && (
+                  {!isPhased(editingEstimate.line_items) && !hasRange(editingEstimate.line_items) && !planOf(editingEstimate.payment_plan) && !editingEstimate.pay_over_time_requested_at && (
                   <button type="button" className={`${p.btn} ${p.btnSmall}`} disabled={dirty} title={dirty ? 'Save your changes first' : undefined}
                     onClick={() => invoiceFromEstimate(editingEstimate)}>Turn into invoice</button>
                   )}
@@ -2082,8 +2113,10 @@ const PHASE_TERMS = ['Due upfront', '50% to start · 50% on delivery', 'Due on c
  * client accepts, the invoice asks for just that; the rest stays locked until
  * you open the balance. A proposal's estimate follows the proposal's deposit.
  */
-function EstimateDeposit({ value, total, linked, onChange, options = [], plan, planIssue, onPlan, canPlan }: {
+function EstimateDeposit({ value, total, linked, onChange, options = [], plan, planIssue, onPlan, canPlan, offer, onOffer, canOffer }: {
   value: string; total: number; linked: boolean; onChange: (v: string) => void;
+  /** Pay over time on request (migration 082). */
+  offer: boolean; onOffer: (on: boolean) => void; canOffer: boolean;
   /** Tiers: the deposit depends on the option they pick. */
   options?: { name: string; total: number }[];
   /** Pay over time (migration 069). */
@@ -2092,7 +2125,6 @@ function EstimateDeposit({ value, total, linked, onChange, options = [], plan, p
   const n = Number.parseFloat(value);
   const on = !plan && n > 0 && n < 100;
   const preset = ['', '25', '50'];
-  const setRow = (i: number, patch: Partial<PlanPayment>) => plan && onPlan(plan.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   return (
     <div style={{ display: 'grid', gap: 6, marginTop: 16 }}>
       <span className={p.label}>Payment terms</span>
@@ -2109,6 +2141,37 @@ function EstimateDeposit({ value, total, linked, onChange, options = [], plan, p
       </div>
       {plan ? (
         <div style={{ display: 'grid', gap: 8, marginTop: 4 }}>
+          <PlanRows plan={plan} total={total} onPlan={onPlan} />
+          <span style={{ fontSize: 12.5, color: planIssue ? '#e50586' : undefined }} className={planIssue ? undefined : w.muted}>
+            {planIssue ?? `Adds up to ${formatLineMoney(total)}. When they accept, payment 1 is invoiced in their portal (paying it wins the deal and starts the work); each of the others comes due on its date, with reminders.`}
+          </span>
+        </div>
+      ) : (
+        <span className={w.muted} style={{ fontSize: 12.5 }}>
+          {on && options.length ? `When they accept, the invoice asks for ${n}% of the option they pick now — ${options.map((o) => `${o.name} ${formatLineMoney(Math.round((o.total * n) / 100))}`).join(' · ')} — and the rest stays locked until you open the balance.`
+            : on ? `When they accept, the invoice asks for ${n}% now (${formatLineMoney(Math.round((total * n) / 100))}); the rest stays locked until you open the balance.`
+            : 'When they accept, the whole amount is invoiced.'}
+        </span>
+      )}
+      {!plan && canOffer && (
+        <label className={s.switchRow} style={{ marginTop: 6 }}>
+          <span className={s.switchText}>
+            <strong>Offer pay over time</strong>
+            <small>When they accept, they choose Pay now (the terms above) or Pay over time. Pay over time makes no invoice yet: you’re texted and emailed, set up their plan here, and the invoice goes out from the Finish step.</small>
+          </span>
+          <input type="checkbox" role="switch" className={s.switch} checked={offer} onChange={(e) => onOffer(e.target.checked)} />
+        </label>
+      )}
+      {linked && <span className={w.muted} style={{ fontSize: 12.5 }}>This estimate belongs to a proposal: saving these terms updates the proposal’s deposit too.</span>}
+    </div>
+  );
+}
+
+/** A payment plan's rows: each payment's amount and when it's due, Split evenly and + Add a payment (069). */
+function PlanRows({ plan, total, onPlan, after = 'after they accept' }: { plan: PlanPayment[]; total: number; onPlan: (plan: PlanPayment[]) => void; after?: string }) {
+  const setRow = (i: number, patch: Partial<PlanPayment>) => onPlan(plan.map((r, j) => (j === i ? { ...r, ...patch } : r)));
+  return (
+    <>
           {plan.map((r, i) => (
             <div key={i} style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
               <span style={{ fontWeight: 700, minWidth: 82 }}>Payment {i + 1}</span>
@@ -2116,12 +2179,12 @@ function EstimateDeposit({ value, total, linked, onChange, options = [], plan, p
                 value={r.cents ? String(r.cents / 100) : ''} placeholder="$"
                 onChange={(e) => { const d = Number.parseFloat(e.target.value.replace(/[^\d.]/g, '')); setRow(i, { cents: Number.isFinite(d) ? Math.round(d * 100) : 0 }); }} />
               {i === 0 ? (
-                <span className={w.muted}>when they accept</span>
+                <span className={w.muted}>{after === 'after they accept' ? 'when they accept' : 'when the invoice is sent'}</span>
               ) : (
                 <select className={p.input} style={{ width: 'auto' }} aria-label={`Payment ${i + 1} due`} value={r.days}
                   onChange={(e) => setRow(i, { days: Number(e.target.value) })}>
                   {[...new Set([...PLAN_DAYS, r.days])].sort((a, b) => a - b).filter((d) => d > 0).map((d) => (
-                    <option key={d} value={d}>{whenText(d).replace('after you accept', 'after they accept')}</option>
+                    <option key={d} value={d}>{whenText(d).replace('after you accept', after)}</option>
                   ))}
                 </select>
               )}
@@ -2139,18 +2202,36 @@ function EstimateDeposit({ value, total, linked, onChange, options = [], plan, p
               <button type="button" className={s.chip} onClick={() => onPlan([...plan, { cents: 0, days: (plan[plan.length - 1]?.days ?? 0) + 30 }])}>+ Add a payment</button>
             )}
           </div>
-          <span style={{ fontSize: 12.5, color: planIssue ? '#e50586' : undefined }} className={planIssue ? undefined : w.muted}>
-            {planIssue ?? `Adds up to ${formatLineMoney(total)}. When they accept, payment 1 is invoiced in their portal (paying it wins the deal and starts the work); each of the others comes due on its date, with reminders.`}
-          </span>
-        </div>
-      ) : (
-        <span className={w.muted} style={{ fontSize: 12.5 }}>
-          {on && options.length ? `When they accept, the invoice asks for ${n}% of the option they pick now — ${options.map((o) => `${o.name} ${formatLineMoney(Math.round((o.total * n) / 100))}`).join(' · ')} — and the rest stays locked until you open the balance.`
-            : on ? `When they accept, the invoice asks for ${n}% now (${formatLineMoney(Math.round((total * n) / 100))}); the rest stays locked until you open the balance.`
-            : 'When they accept, the whole amount is invoiced.'}
-        </span>
-      )}
-      {linked && <span className={w.muted} style={{ fontSize: 12.5 }}>This estimate belongs to a proposal: saving these terms updates the proposal’s deposit too.</span>}
+    </>
+  );
+}
+
+/**
+ * Pay over time on request (migration 082): they accepted and chose Pay over
+ * time. Set the payments and send the invoice (payment 1 due now, the rest
+ * counted from today).
+ */
+function PlanSetup({ est, disabled, onSend }: { est: Estimate; disabled: boolean; onSend: (plan: PlanPayment[]) => void }) {
+  const total = est.total_cents;
+  const [plan, setPlan] = useState<PlanPayment[]>(() => evenPlan(total, 3));
+  const issue = planProblem(plan, total);
+  const sel = (est as { selection?: LineSelection | null }).selection ?? null;
+  return (
+    <div className={s.partnerBox} style={{ marginTop: 16 }}>
+      <strong>They asked to pay over time</strong>
+      <span className={w.muted} style={{ fontSize: 13 }}>
+        {est.accepted_by || est.client_name || 'They'} accepted{est.pay_over_time_requested_at ? ` on ${new Date(est.pay_over_time_requested_at).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}` : ''}{sel?.tier ? ` (${sel.tier})` : ''} for {formatLineMoney(total)} and chose Pay over time. Nothing has been invoiced. Set the payments, then send the invoice: payment 1 is due now and wins the deal; each of the others comes due on its date, counted from today.
+      </span>
+      <div style={{ display: 'grid', gap: 8 }}>
+        <PlanRows plan={plan} total={total} onPlan={setPlan} after="after the invoice is sent" />
+      </div>
+      <span style={{ fontSize: 12.5, color: issue ? '#e50586' : undefined }} className={issue ? undefined : w.muted}>
+        {issue ?? `Adds up to ${formatLineMoney(total)}.`}
+      </span>
+      <div>
+        <button type="button" className={`${p.btn} ${p.btnPrimary}`} disabled={disabled || !!issue} title={disabled ? 'Save your changes first' : undefined}
+          onClick={() => onSend(plan)}>Send the invoice with this plan</button>
+      </div>
     </div>
   );
 }
@@ -2773,7 +2854,8 @@ function Preview({ draft, items, total, depositCents }: { draft: Draft; items: L
 
       {!isInvoice && (() => {
         // An estimate's payment terms (migration 064), as the client sees them.
-        const line = estimateTermsLine({ deposit_percent: Number.parseFloat(draft.estDeposit ?? '') || null, amount_cents: total, line_items: items, payment_plan: draft.estPlan ?? null });
+        const line = estimateTermsLine({ deposit_percent: Number.parseFloat(draft.estDeposit ?? '') || null, amount_cents: total, line_items: items, payment_plan: draft.estPlan ?? null,
+          pay_over_time: offersPayOverTime({ offer_pay_over_time: draft.estOfferPlan, payment_plan: draft.estPlan, line_items: items }) });
         return line ? <p className={s.paperNotes} style={{ fontWeight: 700 }}>{line}</p> : null;
       })()}
       {draft.notes.trim() && <p className={s.paperNotes}>{draft.notes.trim()}</p>}

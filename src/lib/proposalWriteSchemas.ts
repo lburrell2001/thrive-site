@@ -38,6 +38,8 @@ export const proposalPatchSchema = z.object({
   valid_until: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
   currency: z.string().length(3).optional(),
   deposit_percent: z.number().int().min(0).max(100).optional(),
+  /** Migration 082: offer "Pay over time" when they approve (Lauren sets up the plan before the invoice). */
+  offer_pay_over_time: z.boolean().optional(),
   theme: themeSchema.optional(),
   // Status moves through the publish and sign routes, never a raw patch —
   // except back to draft, which is how Lauren unpublishes.

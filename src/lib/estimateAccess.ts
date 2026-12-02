@@ -20,6 +20,9 @@ export type ClientEstimate = {
   deposit_percent?: number | null;
   /** Pay over time (migration 069): [{ cents, days }]. */
   payment_plan?: unknown;
+  /** Pay over time on request (migration 082): offered, and when they asked. */
+  offer_pay_over_time?: boolean | null;
+  pay_over_time_requested_at?: string | null;
 };
 
 const same = (a: string, b: string) => {
@@ -42,18 +45,22 @@ export async function loadClientEstimate(id: string, token: string | undefined):
   // Partner pricing (079): whether to show "Standard · Partner" on partner lines.
   const flag = await db.from('estimates').select('partner_show_standard').eq('id', id).maybeSingle();
   if (!flag.error && flag.data) (data as Record<string, unknown>).partner_show_standard = flag.data.partner_show_standard;
+  // Pay over time on request (082).
+  const pot = await db.from('estimates').select('offer_pay_over_time, pay_over_time_requested_at').eq('id', id).maybeSingle();
+  if (!pot.error && pot.data) Object.assign(data as Record<string, unknown>, pot.data);
   return data as ClientEstimate;
 }
 
 import { clientRows, rangeText, rangeTotals, tierTotal, tiersOf } from './lineItems';
 import type { InvoiceForPDF } from './invoicePDF';
+import { offersPayOverTime } from './paymentPlan';
 
 /**
  * What the client may see of an estimate: the rows its PDF prints (category
  * subtotals when it's totals-only), collapsed here so the page never carries
  * a price the estimate hides. Used by the estimate page and a proposal page.
  */
-export function estimateForClientPdf(est: Pick<ClientEstimate, 'estimate_number' | 'title' | 'line_items' | 'notes' | 'total_cents' | 'issue_date' | 'valid_until' | 'totals_only'> & { selection?: ClientEstimate['selection']; deposit_percent?: number | null; payment_plan?: unknown; partner_show_standard?: boolean | null }): InvoiceForPDF {
+export function estimateForClientPdf(est: Pick<ClientEstimate, 'estimate_number' | 'title' | 'line_items' | 'notes' | 'total_cents' | 'issue_date' | 'valid_until' | 'totals_only'> & { selection?: ClientEstimate['selection']; deposit_percent?: number | null; payment_plan?: unknown; partner_show_standard?: boolean | null; offer_pay_over_time?: boolean | null }): InvoiceForPDF {
   const rows = clientRows(est.line_items, !!est.totals_only);
   const tiers = tiersOf(est.line_items);
   return {
@@ -89,5 +96,6 @@ export function estimateForClientPdf(est: Pick<ClientEstimate, 'estimate_number'
     show_standard: est.partner_show_standard !== false,
     deposit_percent: est.deposit_percent ?? null,
     payment_plan: est.payment_plan ?? null,
+    pay_over_time: offersPayOverTime({ offer_pay_over_time: est.offer_pay_over_time, payment_plan: est.payment_plan, line_items: est.line_items }),
   };
 }

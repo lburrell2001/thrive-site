@@ -20,6 +20,7 @@ import { tellLauren } from '@/lib/agencyNotify';
 import { cleanPhases, recordPhaseApproval, tellPhasesApproved } from '@/lib/phaseApproval';
 import { choiceTotal } from '@/lib/estimateChoice';
 import { contractForEstimatePage } from '@/lib/contractRepo';
+import { offersPayOverTime, payOverTimeState, paymentChoiceSchema, recordPayOverTimeRequest, tellPayOverTimeRequested } from '@/lib/payOverTime';
 
 const schema = z.object({
   token: z.string().min(10).max(128),
@@ -27,6 +28,8 @@ const schema = z.object({
   agreed: z.literal(true, { message: 'Tick the box to accept' }),
   /** Tiers and extras (migration 061): the option and extras they picked. */
   selection: lineSelectionSchema.optional(),
+  /** Pay over time on request (migration 082): pay now on the estimate's terms, or ask for a plan. */
+  payment: paymentChoiceSchema.optional(),
 });
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -65,6 +68,10 @@ export async function POST(req: Request, { params }: Ctx) {
     if (tiers.length && !tiers.includes(parsed.data.selection?.tier ?? '')) {
       return NextResponse.json({ error: 'Choose an option before accepting.' }, { status: 400 });
     }
+    // Offered pay over time (082): they choose — pay now on the estimate's terms, or a plan Lauren sets up.
+    const pot = await payOverTimeState(db, id);
+    const offered = !!pot?.offered && offersPayOverTime({ offer_pay_over_time: true, payment_plan: est.payment_plan, line_items: est.line_items });
+    if (offered && !parsed.data.payment) return NextResponse.json({ error: 'Choose how you’d like to pay.' }, { status: 400 });
     // Their choice of option and extras, and its total (which the deal and invoice follow).
     const choice = hasChoices(est.line_items) ? choiceTotal(est.line_items, parsed.data.selection) : null;
     if (choice) {
@@ -82,6 +89,10 @@ export async function POST(req: Request, { params }: Ctx) {
       updated_at: new Date().toISOString(),
     }).eq('id', id);
     if (error) return NextResponse.json({ error: 'We couldn’t record that. Please try again.' }, { status: 500 });
+    if (offered && parsed.data.payment === 'over_time') {
+      const { error: potErr } = await recordPayOverTimeRequest(db, id);
+      if (potErr) console.error('[estimate accept] pay over time not recorded', id, potErr.message);
+    }
   }
 
   // Already approved phases: nothing more happens here.
@@ -106,6 +117,19 @@ export async function POST(req: Request, { params }: Ctx) {
   const next = await afterAccept(db, id);
   if (next.error) console.error('[estimate accept] invoice not made', id, next.error);
   const setupUrl = `${SITE_URL}/admin#portal-accepted`;
+
+  // Asked to pay over time (082): Lauren sets up the plan, then the invoice goes out.
+  if (next.planPending) {
+    if (!est.accepted_at) {
+      const { data: now } = await db.from('estimates').select('total_cents, selection').eq('id', id).maybeSingle();
+      after(() => tellPayOverTimeRequested({
+        who: parsed.data.name, estimateId: id, estimateNumber: est.estimate_number, title: est.title,
+        totalCents: now?.total_cents ?? est.total_cents, tier: (now?.selection as LineSelection | null)?.tier ?? null,
+      }));
+    }
+    const contract = await contractForEstimatePage(db, id).catch(() => null);
+    return NextResponse.json({ ok: true, invoiceReady: false, needsSetup: false, planPending: true, contract: contract?.status === 'sent' });
+  }
 
   if (!est.accepted_at) {
     after(async () => {

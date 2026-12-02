@@ -100,7 +100,8 @@ export function ProposalFooter({
           <>
             <DeclineAction slug={slug} token={token} />
             <ApproveAction slug={slug} token={token} pdfHref={pdfHref} termsUrl={termsUrl} choices={choices} currency={currency}
-              totalCents={ranged && rangeLowCents !== undefined ? rangeLowCents : totalCents ?? 0} depositPercent={depositPercent ?? 0} phases={phases} ranged={ranged} rangeHighCents={rangeHighCents} />
+              totalCents={ranged && rangeLowCents !== undefined ? rangeLowCents : totalCents ?? 0} depositPercent={depositPercent ?? 0} phases={phases} ranged={ranged} rangeHighCents={rangeHighCents}
+              payOverTime={!!estimate?.pay_over_time && !phases && !ranged} />
           </>
         )}
       </div>

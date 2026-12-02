@@ -31,6 +31,8 @@ export interface InvoiceForPDF {
   deposit_percent?: number | null;
   /** Pay over time (migration 069): an estimate's plan, or an invoice's schedule. */
   payment_plan?: unknown;
+  /** Pay over time on request (migration 082): offered when they accept. */
+  pay_over_time?: boolean;
   installments?: unknown;
 }
 
@@ -40,10 +42,18 @@ export interface InvoiceForPDF {
  * is invoiced upon final approval." Not for phases or a price range (their own estimates
  * come later).
  */
-export function estimateTermsLine(e: Pick<InvoiceForPDF, 'deposit_percent' | 'amount_cents' | 'line_items'> & { selection?: LineSelection | null; payment_plan?: unknown }): string | null {
+export function estimateTermsLine(e: Pick<InvoiceForPDF, 'deposit_percent' | 'amount_cents' | 'line_items'> & { selection?: LineSelection | null; payment_plan?: unknown; pay_over_time?: boolean }): string | null {
   // Pay over time (migration 069) comes first.
   const plan = planOf(e.payment_plan);
   if (plan) return planText(plan);
+  // Pay over time on request (082): said after the usual terms.
+  const base = depositTerms(e);
+  if (!e.pay_over_time) return base;
+  const ask = 'Prefer to pay over time? Choose it when you accept, and we’ll set up a payment plan with you before anything is invoiced.';
+  return base ? `${base} ${ask}` : `Payment terms: invoiced in full when you accept. ${ask}`;
+}
+
+function depositTerms(e: Pick<InvoiceForPDF, 'deposit_percent' | 'amount_cents' | 'line_items'> & { selection?: LineSelection | null }): string | null {
   const pct = Number(e.deposit_percent ?? 0);
   const lines = (e.line_items ?? []) as LineItem[];
   if (!(pct > 0 && pct < 100) || isPhased(lines) || hasRange(lines)) return null;
