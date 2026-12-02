@@ -81,7 +81,9 @@ export function PricingForm({
   lineItems,
   onLineItemsChange,
   currency,
+  nonprofit = false,
 }: FormProps<PricingBlock> & {
+  nonprofit?: boolean;
   lineItems: BuilderLineItem[];
   onLineItemsChange: (items: BuilderLineItem[]) => void;
   currency: string;
@@ -590,7 +592,7 @@ export function PricingForm({
       </div>
 
       {/* Percentage discounts go on the estimate or invoice; proposal lines can't be negative. */}
-      {drawerFor && catalog && <PriceListDrawer catalog={{ ...catalog, items: catalog.items.filter((i) => i.price_type !== 'percent') }} onInsert={(picks) => insert(picks)} onClose={() => setDrawerFor(null)} />}
+      {drawerFor && catalog && <PriceListDrawer catalog={{ ...catalog, items: catalog.items.filter((i) => i.price_type !== 'percent') }} lines={lineItems.map((i) => i.label)} nonprofit={nonprofit} onInsert={(picks) => insert(picks)} onClose={() => setDrawerFor(null)} />}
     </>
   );
 }

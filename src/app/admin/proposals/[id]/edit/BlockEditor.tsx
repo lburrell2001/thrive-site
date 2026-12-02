@@ -28,8 +28,11 @@ export function BlockEditor({
   lineItems,
   onLineItemsChange,
   currency,
+  nonprofit = false,
 }: {
   block: ProposalBlock;
+  /** The client is a nonprofit: Nonprofit email setup is offered (084). */
+  nonprofit?: boolean;
   onChange: (block: ProposalBlock) => void;
   lineItems: BuilderLineItem[];
   onLineItemsChange: (items: BuilderLineItem[]) => void;
@@ -82,6 +85,7 @@ export function BlockEditor({
             lineItems={lineItems}
             onLineItemsChange={onLineItemsChange}
             currency={currency}
+            nonprofit={nonprofit}
           />
         );
       case 'phases':

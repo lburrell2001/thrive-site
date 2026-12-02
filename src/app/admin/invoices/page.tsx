@@ -28,6 +28,7 @@ import { googleVoiceUrl } from '@/lib/googleVoice';
 import { evenPlan, MAX_PAYMENTS, offersPayOverTime, planOf, planProblem, whenText, type PlanPayment } from '@/lib/paymentPlan';
 import { itemForLine, insertUnderHeading, itemLine, missingRequired, priceLabel, suggestionsFor, type Catalog, type PriceItem } from '@/lib/priceCatalog';
 import { PriceListDrawer, type Pick } from './PriceListDrawer';
+import { EMAIL_SETUP_NOTE, emailSetupConflict, isEmailSetup } from '@/lib/emailSetup';
 import SendLater, { laterAt, scheduledFor } from '../SendLater';
 import { formatWhen } from '@/lib/scheduleTime';
 import { chosenProposalLines, proposalInvoiceText, type InvoicePart, type ProposalLine } from '@/lib/proposalBilling';
@@ -857,6 +858,11 @@ export default function InvoiceBuilder() {
   const lineNames = items.map((it) => it.name);
   const missing = catalog ? missingRequired(catalog, lineNames) : [];
   const suggestions = catalog ? suggestionsFor(catalog, lineNames) : [];
+  // Email setup (084): Nonprofit email setup and Domain + email setup never on one estimate.
+  const emailClash = emailSetupConflict(lineNames);
+  const clientContact = draft.client.startsWith('c:') ? data?.contacts.find((c) => c.id === draft.client.slice(2))
+    : draft.client.startsWith('p:') ? data?.contacts.find((c) => c.portal_client_id === draft.client.slice(2)) : undefined;
+  const nonprofitClient = !!clientContact?.is_nonprofit || (!isInvoice && !!draft.nonprofitOn);
 
   const categoryName = (item: PriceItem) => catalog?.categories.find((c) => c.id === item.category_id)?.name ?? 'Other';
 
@@ -930,7 +936,9 @@ export default function InvoiceBuilder() {
   function insertItems(picksIn: Pick[], into: Group | null = target) {
     if (!catalog) return;
     // Hosted website services (080): the platform goes in the line's description.
-    const picks = picksIn.map((pk) => (pk.platform ? { ...pk, item: { ...pk.item, description: pk.item.description ? `${pk.platform}: ${pk.item.description}` : `On ${pk.platform}` } } : pk));
+    // A description that already names "Wix or Squarespace" just names the one they're on.
+    const onPlatform = (d: string, pf: string) => (/\bWix or Squarespace\b/.test(d) ? d.replace(/\bWix or Squarespace\b/g, pf) : d ? `${pf}: ${d}` : `On ${pf}`);
+    const picks = picksIn.map((pk) => (pk.platform ? { ...pk, item: { ...pk.item, description: onPlatform(pk.item.description ?? '', pk.platform) } } : pk));
     const added: string[] = [];
     let text = draft.text;
     if (!into || isInvoice) {
@@ -955,6 +963,11 @@ export default function InvoiceBuilder() {
       text = addToGroupInText(text, fresh, tagOf(into));
     }
     set('text', text);
+    // Email setup (084): the mailbox subscription note, once.
+    if (picks.some(({ item }) => isEmailSetup(item.name)) && !draft.notes.includes(EMAIL_SETUP_NOTE)) {
+      setDraft((d) => ({ ...d, notes: addNote(d.notes, EMAIL_SETUP_NOTE) }));
+      added.push('Mailbox subscription note added to the notes');
+    }
     setDrawer(false);
     // An item with default payment terms (070) sets an estimate's, if none are chosen yet.
     const terms = isInvoice || draft.estPlan || (draft.estDeposit ?? '') !== '' ? null : picks.find(({ item }) => item.deposit_percent)?.item;
@@ -1047,7 +1060,12 @@ export default function InvoiceBuilder() {
       }
       return false;
     });
-    set('text', kept.join('\n').replace(/\n{3,}/g, '\n\n').replace(/^\n+/, ''));
+    const text = kept.join('\n').replace(/\n{3,}/g, '\n\n').replace(/^\n+/, '');
+    set('text', text);
+    // The last email setup item gone (084): its note goes too (unless it was edited).
+    if (b.item && isEmailSetup(b.item.name) && !parseLineItems(text).items.some((it) => isEmailSetup(it.name))) {
+      setDraft((d) => ({ ...d, notes: dropNote(d.notes, EMAIL_SETUP_NOTE).replace(/\n{3,}/g, '\n\n').trim() }));
+    }
   }
 
   /** Out-of-scope work: what the work is, typed on its row (always shown to the client). */
@@ -1185,8 +1203,10 @@ export default function InvoiceBuilder() {
   function setBlockQty(b: LineBlock, item: PriceItem, qty: number) {
     const lines = draft.text.split('\n');
     // A hosted service keeps its platform (080) in the description.
-    const platform = b.item?.description.match(/^(Wix|Squarespace): /)?.[1];
-    lines[b.start] = itemLine(platform ? { ...item, description: `${platform}: ${item.description}` } : item, Math.max(1, Math.min(999, qty)), !!draft.partnerPricing);
+    const named = /\bWix or Squarespace\b/.test(item.description ?? '');
+    const platform = named ? b.item?.description.match(/\b(Wix|Squarespace)\b/)?.[1] : b.item?.description.match(/^(Wix|Squarespace): /)?.[1];
+    const description = !platform ? item.description : named ? item.description.replace(/\bWix or Squarespace\b/g, platform) : `${platform}: ${item.description}`;
+    lines[b.start] = itemLine({ ...item, description }, Math.max(1, Math.min(999, qty)), !!draft.partnerPricing);
     set('text', lines.join('\n'));
   }
 
@@ -1212,7 +1232,7 @@ export default function InvoiceBuilder() {
   const clientNameById = new Map(data.clients.map((c) => [c.id, clientLabel(c)]));
   // Pay over time (069): the payments must add up to the total.
   const planIssue = !isInvoice && draft.estPlan ? planProblem(draft.estPlan, total) : null;
-  const canSave = items.length > 0 && problems.length === 0 && missing.length === 0 && !depositProblem && !planIssue;
+  const canSave = items.length > 0 && problems.length === 0 && missing.length === 0 && !emailClash && !depositProblem && !planIssue;
   const editingEstimate = editingId ? data.estimates.find((e) => e.id === editingId) : undefined;
   /** The proposal an estimate belongs to: its pricing is the source. */
   const proposalOf = (estId: string | undefined) => (estId ? data.proposalLinks?.find((l) => l.estimate_id === estId) : undefined);
@@ -1529,6 +1549,7 @@ export default function InvoiceBuilder() {
   const blocker = items.length === 0 ? 'Add at least one item'
     : problems.length ? `Fix line ${problems[0].line}`
     : missing.length ? `${missing[0].required.name} is required`
+    : emailClash ? emailClash
     : depositProblem ? depositProblem
     : planIssue ? planIssue
     : isInvoice && !portalId ? 'Pick a portal client to send it'
@@ -1858,6 +1879,7 @@ export default function InvoiceBuilder() {
                 ))}
               </div>
             )}
+            {emailClash && <div className={s.required} role="alert"><p>Nonprofit email setup replaces Domain + email setup. Remove one of them.</p></div>}
             {suggestions.length > 0 && (
               <div className={s.suggested}>
                 <span className={s.suggestedLabel}>Suggested add-ons</span>
@@ -1988,7 +2010,7 @@ export default function InvoiceBuilder() {
           onClose={() => setSending(null)}
         />
       )}
-      {drawer && catalog && <PriceListDrawer catalog={catalog} partner={!isInvoice && !!draft.partnerPricing} onInsert={insertItems} onClose={() => setDrawer(false)} />}
+      {drawer && catalog && <PriceListDrawer catalog={catalog} partner={!isInvoice && !!draft.partnerPricing} lines={lineNames} nonprofit={nonprofitClient} onInsert={insertItems} onClose={() => setDrawer(false)} />}
       {socialFor && (
         <SocialDialog tier={socialFor.tier} rates={partnerRates}
           initial={draft.social?.find((c) => c.tier === socialFor.tier) ?? null}

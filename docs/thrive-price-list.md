@@ -66,8 +66,16 @@ Wireframes + user flows | Layout and flow planning before design | $360
 Style guide | Colors, type, and components for developers | $450
 Developer handoff | Specs and assets for another developer | $180
 Copywriting revisions | Per page | $35
-Domain + email setup | Domain connection and professional email | $100
+Domain + email setup – Built from code | Connect your domain to your site on Vercel and set up Google Workspace business email: domain verification, MX, SPF, DKIM, and DMARC records, first mailbox created, and a test send and receive. Mailbox subscription is paid by you directly to Google | $100
+Domain + email setup – Hosted | Connect your domain on Wix or Squarespace and set up business email through the platform (Google Workspace): first mailbox created, DNS records checked, and a test send and receive. Mailbox subscription is paid by you directly to the platform | $75
 Domain + email connection | Connect your existing domain, keep your email working | $100
+
+=== EMAIL SETUP ===
+Note: Mailbox subscriptions are paid by the client directly to the provider (Google Workspace or the website platform), never through Thrive. Nonprofit email setup only for nonprofits, and never with Domain + email setup on the same estimate. The nonprofit discount applies.
+Nonprofit email setup | Free Google Workspace for Nonprofits email for verified 501(c)(3) organizations: Google for Nonprofits application support, Goodstack verification guidance, Workspace activation, domain verification, MX, SPF, DKIM, and DMARC records, first mailbox, and a test send and receive. Works with coded or hosted sites. Requires a live, functional website, so it's set up after launch | $150
+Additional mailbox setup | Create and configure one more mailbox (for example info@ or a staff address), each | $15
+Email forwarding/aliases | Set up forwarding or alias addresses (for example donate@ forwarding to info@) | $25
+Email migration | Move existing email from Gmail, Outlook, or another provider into the new mailbox, per mailbox | $45
 
 === WEBSITE CARE PLANS (MONTHLY) ===
 Care Plan – Basic | Updates, backups, security monitoring | $100

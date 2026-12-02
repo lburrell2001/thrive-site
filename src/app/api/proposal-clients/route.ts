@@ -15,7 +15,11 @@ export async function GET(req: Request) {
     .order('name');
 
   if (error) return badRequest(error.message);
-  return NextResponse.json({ ok: true, data });
+  // Nonprofit contacts (080): the proposal builder offers Nonprofit email setup (084).
+  const ids = [...new Set((data ?? []).map((c) => c.crm_contact_id).filter(Boolean))];
+  const { data: np } = ids.length ? await auth.db.from('crm_contacts').select('id').in('id', ids).eq('is_nonprofit', true) : { data: [] };
+  const nonprofit = new Set((np ?? []).map((c) => c.id));
+  return NextResponse.json({ ok: true, data: (data ?? []).map((c) => ({ ...c, is_nonprofit: nonprofit.has(c.crm_contact_id) })) });
 }
 
 export async function POST(req: Request) {

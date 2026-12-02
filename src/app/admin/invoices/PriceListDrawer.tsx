@@ -10,13 +10,18 @@ import p from '../proposals/proposals.module.css';
 import s from './billing.module.css';
 import { partnerCents, priceLabel, unitCents, type Catalog, type PriceItem } from '@/lib/priceCatalog';
 import { formatLineMoney } from '@/lib/lineItems';
+import { emailItemShown } from '@/lib/emailSetup';
 
 export type Pick = { item: PriceItem; qty: number; /** Hosted website services (080): the platform, for the line's description. */ platform?: Platform };
 export type Platform = 'Wix' | 'Squarespace';
 export type WebsiteType = 'code' | 'hosted';
 
-export function PriceListDrawer({ catalog, onInsert, onClose, partner = false }: {
+export function PriceListDrawer({ catalog, onInsert, onClose, partner = false, lines = [], nonprofit = false }: {
   catalog: Catalog;
+  /** The names of the lines already on the estimate/proposal (email setup rules, 084). */
+  lines?: string[];
+  /** A nonprofit client, or the nonprofit discount on: Nonprofit email setup is offered (084). */
+  nonprofit?: boolean;
   /** Subcontractor pricing (079): partner prices, and partner-only items shown. */
   partner?: boolean;
   onInsert: (picks: Pick[]) => void;
@@ -39,6 +44,10 @@ export function PriceListDrawer({ catalog, onInsert, onClose, partner = false }:
     return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = prev; };
   }, [onClose]);
 
+  // Email setup (084): Nonprofit email setup only for nonprofits, and never beside Domain + email setup.
+  const present = [...lines, ...catalog.items.filter((i) => picked.has(i.id)).map((i) => i.name)];
+  const shown = (i: PriceItem) => emailItemShown(i.name, present, nonprofit);
+
   const categories = useMemo(() => [...catalog.categories].sort((a, b) => a.sort_order - b.sort_order).filter(typeOk), [catalog, webType]); // eslint-disable-line react-hooks/exhaustive-deps
   const q = query.trim().toLowerCase();
   const groups = categories
@@ -46,7 +55,7 @@ export function PriceListDrawer({ catalog, onInsert, onClose, partner = false }:
     .map((c) => ({
       category: c,
       items: catalog.items
-        .filter((i) => i.category_id === c.id && i.is_active && (partner || !i.partner_only))
+        .filter((i) => i.category_id === c.id && i.is_active && (partner || !i.partner_only) && shown(i))
         .filter((i) => !q || `${i.name} ${i.description} ${c.name}`.toLowerCase().includes(q))
         .sort((a, b) => a.sort_order - b.sort_order),
     }))

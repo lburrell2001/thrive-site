@@ -54,6 +54,8 @@ interface ClientRow {
   id: string;
   name: string;
   company: string | null;
+  /** Their CRM contact is marked nonprofit (080). */
+  is_nonprofit?: boolean;
 }
 
 /** Everything the builder edits, held as one value so a save is one snapshot. */
@@ -477,6 +479,7 @@ export default function ProposalBuilderPage({ params }: { params: Promise<{ id: 
       lineItems={doc.lineItems}
       onLineItemsChange={(lineItems) => edit({ lineItems })}
       onChange={editBlock}
+      nonprofit={!!clients.find((c) => c.id === doc.clientId)?.is_nonprofit}
     />
   );
 
