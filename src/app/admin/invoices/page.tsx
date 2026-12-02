@@ -1062,6 +1062,18 @@ export default function InvoiceBuilder() {
     set('text', lines.join('\n'));
   }
 
+  /** A price typed on the row (e.g. the client's platform plan): rewrites just that item's lines. */
+  function priceBlock(b: LineBlock, cents: number) {
+    if (!b.item || cents === b.item.amount_cents) return;
+    const lines = draft.text.split('\n');
+    // Priced by hand: no longer the standard or partner price, so those references go.
+    const next: LineItem = { ...b.item, amount_cents: cents };
+    delete next.standard_cents;
+    delete next.partner_cents;
+    lines.splice(b.start, b.end - b.start + 1, ...lineText(next).split('\n'));
+    set('text', lines.join('\n'));
+  }
+
   /** "Show description" on one line: rewrites just that item's lines. */
   function toggleDescription(b: LineBlock) {
     if (!b.item) return;
@@ -1716,7 +1728,7 @@ export default function InvoiceBuilder() {
               <>
                 {isInvoice || priceMode === 'list' ? (
                   <>
-                    <ItemRows blocks={blocks} catalog={catalog} onRemove={removeBlock} onQty={setBlockQty} onToggleDescription={toggleDescription} onDescribe={describeBlock}
+                    <ItemRows blocks={blocks} catalog={catalog} onRemove={removeBlock} onQty={setBlockQty} onToggleDescription={toggleDescription} onDescribe={describeBlock} onPrice={priceBlock}
                       onOptional={isInvoice ? undefined : toggleOptional} />
                     <div className={s.itemsTools}>
                       <button type="button" className={`${p.btn} ${p.btnPrimary}`} disabled={!catalog} onClick={() => addTo(null, 'list')}
@@ -1765,7 +1777,7 @@ export default function InvoiceBuilder() {
                             </div>
                           )}
                           {mine.length > 0
-                            ? <ItemRows blocks={mine} catalog={catalog} onRemove={removeBlock} onQty={setBlockQty} onToggleDescription={toggleDescription} onDescribe={describeBlock}
+                            ? <ItemRows blocks={mine} catalog={catalog} onRemove={removeBlock} onQty={setBlockQty} onToggleDescription={toggleDescription} onDescribe={describeBlock} onPrice={priceBlock}
                                 onOptional={priceMode === 'tiers' ? toggleOptional : undefined}
                                 move={{ groups: groups.filter((x) => x.kind !== 'loose'), current: g, label: groupLabel, onMove: moveBlock }} />
                             : <p className={s.groupEmpty}>{g.kind === 'shared' ? 'Nothing yet — add what every option includes, or leave it empty.' : 'No items yet.'}</p>}
@@ -1988,12 +2000,14 @@ export default function InvoiceBuilder() {
 }
 
 /** The items as rows, grouped by category: quantity for per-unit price list items, and remove. */
-function ItemRows({ blocks, catalog, onRemove, onQty, onToggleDescription, onDescribe, onOptional, move }: {
+function ItemRows({ blocks, catalog, onRemove, onQty, onToggleDescription, onDescribe, onPrice, onOptional, move }: {
   blocks: LineBlock[]; catalog: Catalog | null;
   onRemove: (b: LineBlock) => void; onQty: (b: LineBlock, item: PriceItem, qty: number) => void;
   onToggleDescription: (b: LineBlock) => void;
   /** Out-of-scope work: its description, typed on the row. */
   onDescribe: (b: LineBlock, text: string) => void;
+  /** A price typed on the row. */
+  onPrice: (b: LineBlock, cents: number) => void;
   /** Estimates (migration 061): the Optional tick (an extra the client can add). */
   onOptional?: (b: LineBlock) => void;
   /** In a tier or phase card: move the line to another one. */
@@ -2087,9 +2101,14 @@ function ItemRows({ blocks, catalog, onRemove, onQty, onToggleDescription, onDes
                     <button type="button" aria-label="One more" onClick={() => onQty(b, cat, qty + 1)}>+</button>
                   </div>
                 ) : <span />}
-                <span className={s.itemRowAmount}>
-                  {isMonthly(b.item) ? amountText(0, b.item.amount_cents) : amountText(b.item.amount_cents, 0)}
-                </span>
+                {/* Any plain price can be typed over (hourly lines, % discounts and credits keep theirs). */}
+                {!b.item.percent && b.item.rate_cents === null && b.item.amount_cents >= 0 ? (
+                  <PriceInput cents={b.item.amount_cents} monthly={isMonthly(b.item)} label={`Price of ${name}`} onCommit={(c) => onPrice(b, c)} />
+                ) : (
+                  <span className={s.itemRowAmount}>
+                    {isMonthly(b.item) ? amountText(0, b.item.amount_cents) : amountText(b.item.amount_cents, 0)}
+                  </span>
+                )}
                 <button type="button" className={s.iconBtn} aria-label={`Remove ${name}`} disabled={!!lockedBy}
                   title={lockedBy ? `Required with ${lockedBy}` : 'Remove'} onClick={() => onRemove(b)}>×</button>
               </div>
@@ -2098,6 +2117,30 @@ function ItemRows({ blocks, catalog, onRemove, onQty, onToggleDescription, onDes
         </div>
       ))}
     </div>
+  );
+}
+
+/** A row's price, typed in dollars; saved on Enter or when you click away. */
+function PriceInput({ cents, monthly, label, onCommit }: { cents: number; monthly: boolean; label: string; onCommit: (cents: number) => void }) {
+  const shown = (c: number) => (c % 100 ? (c / 100).toFixed(2) : String(c / 100));
+  const [v, setV] = useState(shown(cents));
+  const [focused, setFocused] = useState(false);
+  const commit = () => {
+    setFocused(false);
+    const d = Number.parseFloat(v.replace(/[^\d.]/g, ''));
+    if (!Number.isFinite(d) || d < 0) { setV(shown(cents)); return; }
+    onCommit(Math.round(d * 100));
+  };
+  return (
+    <label className={s.priceEdit} title="Type a price">
+      <span aria-hidden>$</span>
+      <input inputMode="decimal" aria-label={label} value={focused ? v : shown(cents)}
+        onFocus={(e) => { setV(shown(cents)); setFocused(true); e.target.select(); }}
+        onChange={(e) => setV(e.target.value.replace(/[^\d.,]/g, ''))}
+        onBlur={commit}
+        onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { setV(shown(cents)); setFocused(false); (e.target as HTMLInputElement).blur(); } }} />
+      {monthly && <span aria-hidden>/mo</span>}
+    </label>
   );
 }
 

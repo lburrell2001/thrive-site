@@ -428,6 +428,11 @@
 .itemRowDesc { font-size: 12px; line-height: 1.4; color: var(--a-muted, #6b6b6b); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .itemRowLock { font-size: 11.5px; font-weight: 600; color: #e50586; }
 .itemRowAmount { font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* A row's price you can type over: looks like the amount until you click it. */
+.priceEdit { display: inline-flex; align-items: center; gap: 1px; padding: 4px 8px; border: 1.5px solid transparent; border-radius: 10px; font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap; cursor: text; }
+.priceEdit:hover { border-color: var(--a-border, #d9d9d9); }
+.priceEdit:focus-within { border-color: #e50586; }
+.priceEdit input { width: 7ch; border: 0; padding: 0; background: transparent; font: inherit; text-align: right; outline: none; color: inherit; }
 
 @media (max-width: 560px) {
   .itemRow { grid-template-columns: minmax(0, 1fr) auto auto; row-gap: 6px; }
