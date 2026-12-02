@@ -15,14 +15,18 @@ import {
   type Catalog, type PriceCategory, type PriceItem, type PriceType, type RuleType,
 } from '@/lib/priceCatalog';
 import pl from './priceList.module.css';
+import { DEFAULT_PARTNER_RATES, RATE_LABELS, type PartnerRates } from '@/lib/partnerSocial';
 
-type Data = Catalog & { ready: boolean };
+type Data = Catalog & { ready: boolean; partner_rates?: PartnerRates; partner_ready?: boolean };
 
 type ItemForm = {
   category_id: string; name: string; description: string; price: string; price_type: PriceType;
   hours: string; is_optional: boolean; is_active: boolean; unit: string; notes: string;
   /** Default payment terms: deposit %, blank = none. */
   deposit: string;
+  /** Subcontractor pricing (079): the partner price, blank = same as standard; and partner-only. */
+  partner: string;
+  partnerOnly: boolean;
 };
 
 const formFor = (item: PriceItem): ItemForm => ({
@@ -31,11 +35,13 @@ const formFor = (item: PriceItem): ItemForm => ({
   hours: item.hours === null ? '' : String(item.hours), is_optional: item.is_optional,
   is_active: item.is_active, unit: item.unit ?? '', notes: item.notes,
   deposit: item.deposit_percent ? String(item.deposit_percent) : '',
+  partner: item.partner_price === null || item.partner_price === undefined ? '' : String(item.partner_price),
+  partnerOnly: !!item.partner_only,
 });
 
 const blankForm = (category_id: string): ItemForm => ({
   category_id, name: '', description: '', price: '', price_type: 'flat', hours: '',
-  is_optional: false, is_active: true, unit: '', notes: '', deposit: '',
+  is_optional: false, is_active: true, unit: '', notes: '', deposit: '', partner: '', partnerOnly: false,
 });
 
 function itemBody(f: ItemForm) {
@@ -52,7 +58,15 @@ function itemBody(f: ItemForm) {
     unit: f.unit.trim() || null,
     notes: f.notes,
     deposit_percent: (() => { const n = num(f.deposit); return n !== null && n > 0 && n < 100 ? n : null; })(),
+    partner_price: f.price_type === 'included' || f.price_type === 'percent' ? null : num(f.partner),
+    partner_only: f.partnerOnly,
   };
+}
+
+/** "$450" for the partner column, or "—" when it's the standard price. */
+function partnerLabel(item: PriceItem): string {
+  if (item.partner_price === null || item.partner_price === undefined) return item.partner_only ? priceLabel(item) : '—';
+  return priceLabel({ ...item, price: item.partner_price });
 }
 
 export default function PriceListPage() {
@@ -169,6 +183,12 @@ export default function PriceListPage() {
             <span className={w.muted}>{activeCount} active item{activeCount === 1 ? '' : 's'} in {categories.length} categories</span>
           </div>
 
+          <PartnerRatesCard rates={data.partner_rates ?? DEFAULT_PARTNER_RATES} busy={busy}
+            onSave={(rates) => run({ action: 'set_partner_rates', rates }, 'Partner rates saved.')} />
+          {data.partner_ready === false && (
+            <p className={w.muted} style={{ margin: 0 }}>Run <code>supabase/migrations/079_partner_pricing.sql</code> to save partner prices and see the Partner services.</p>
+          )}
+
           {categories.map((c, ci) => {
             const all = itemsOf(c.id);
             const items = q ? all.filter((i) => `${i.name} ${i.description} ${i.notes}`.toLowerCase().includes(q)) : all;
@@ -205,12 +225,20 @@ export default function PriceListPage() {
                         <div className={pl.itemMain}>
                           <strong>{item.name}</strong>
                           {item.is_optional && <span className={pl.badge}>Optional</span>}
+                          {item.partner_only && <span className={`${pl.badge} ${pl.badgePartner}`}>Partner only</span>}
                           {!item.is_active && <span className={`${pl.badge} ${pl.badgeOff}`}>Off</span>}
                           {item.description && <span className={pl.itemDesc}>{item.description}</span>}
                           {item.notes && <span className={pl.itemNotes}>Note: {item.notes}</span>}
                         </div>
-                        <span className={pl.price}>
-                          {priceLabel(item)}{item.unit && <span className={w.muted}> / {item.unit}</span>}
+                        <span className={pl.prices}>
+                          <span className={pl.price}>
+                            <small>Standard</small>
+                            {item.partner_only ? '—' : priceLabel(item)}{item.unit && !item.partner_only && <span className={w.muted}> / {item.unit}</span>}
+                          </span>
+                          <span className={`${pl.price} ${pl.pricePartner}`}>
+                            <small>Partner</small>
+                            {partnerLabel(item)}{item.unit && partnerLabel(item) !== '—' && <span className={w.muted}> / {item.unit}</span>}
+                          </span>
                         </span>
                         <div className={pl.actions}>
                           {!q && <>
@@ -326,6 +354,13 @@ function ItemEditor({ item, categoryId, catalog, categories, busy, onSave, onCan
       {f.price_type === 'hourly' && (
         <label><span className={p.label}>Hours</span><input className={p.input} inputMode="decimal" value={f.hours} placeholder="1" onChange={(e) => set('hours', e.target.value)} /></label>
       )}
+      {needsPrice && f.price_type !== 'percent' && (
+        <label>
+          <span className={p.label}>{f.partnerOnly ? 'Partner price is the price above' : f.price_type === 'hourly' ? 'Partner rate per hour ($)' : 'Partner price ($)'}</span>
+          <input className={p.input} inputMode="decimal" value={f.partner} placeholder="Blank = standard price" disabled={f.partnerOnly}
+            onChange={(e) => set('partner', e.target.value)} />
+        </label>
+      )}
       <label>
         <span className={p.label}>Per unit (gets a quantity box)</span>
         <input className={p.input} value={f.unit} placeholder="e.g. page, slide" onChange={(e) => set('unit', e.target.value)} />
@@ -337,6 +372,7 @@ function ItemEditor({ item, categoryId, catalog, categories, busy, onSave, onCan
       <div className={pl.checks}>
         <label><input type="checkbox" checked={f.is_optional} onChange={(e) => set('is_optional', e.target.checked)} /> Optional add-on</label>
         <label><input type="checkbox" checked={f.is_active} onChange={(e) => set('is_active', e.target.checked)} /> Active (shows in the builder)</label>
+        <label><input type="checkbox" checked={f.partnerOnly} onChange={(e) => setF((x) => ({ ...x, partnerOnly: e.target.checked, partner: e.target.checked ? '' : x.partner }))} /> Partner only (shows when subcontractor pricing is on)</label>
       </div>
       <label className={pl.full}>
         <span className={p.label}>Internal notes (only you see these)</span>
@@ -384,5 +420,46 @@ function ItemEditor({ item, categoryId, catalog, categories, busy, onSave, onCan
         {onDelete && <button type="button" className={`${p.btn} ${p.btnDanger} ${pl.push}`} disabled={busy} onClick={onDelete}>Delete</button>}
       </div>
     </div>
+  );
+}
+
+/** The partner social media rates ("Partner – Social media management" in the builder). */
+function PartnerRatesCard({ rates, busy, onSave }: { rates: PartnerRates; busy: boolean; onSave: (r: PartnerRates) => void }) {
+  const [open, setOpen] = useState(false);
+  const [f, setF] = useState<Record<keyof PartnerRates, string>>(() => Object.fromEntries(Object.entries(rates).map(([k, v]) => [k, String(v)])) as Record<keyof PartnerRates, string>);
+  const parsed = Object.fromEntries(Object.entries(f).map(([k, v]) => [k, Number(v.replace(/[$,]/g, ''))])) as PartnerRates;
+  const valid = Object.values(parsed).every((n) => Number.isFinite(n) && n >= 0);
+  return (
+    <section className={`${w.card} ${pl.category}`}>
+      <div className={pl.catHead}>
+        <div>
+          <h2 className={pl.catTitle}>Partner social media rates</h2>
+          <p className={pl.catNote}>What “Partner – Social media management” in the estimate builder charges. Promo graphics are priced in their own graphics lines, so here they only pay for writing and scheduling.</p>
+        </div>
+        <div className={pl.actions}>
+          <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => setOpen((o) => !o)}>{open ? 'Close' : 'Edit'}</button>
+        </div>
+      </div>
+      {open ? (
+        <div className={pl.form}>
+          {(Object.keys(RATE_LABELS) as (keyof PartnerRates)[]).map((k) => (
+            <label key={k}>
+              <span className={p.label}>{RATE_LABELS[k]} ($)</span>
+              <input className={p.input} inputMode="decimal" value={f[k]} onChange={(e) => setF((x) => ({ ...x, [k]: e.target.value }))} />
+            </label>
+          ))}
+          <div className={pl.formActions}>
+            <button type="button" className={`${p.btn} ${p.btnPrimary}`} disabled={!valid || busy} onClick={() => { onSave(parsed); setOpen(false); }}>Save rates</button>
+            <button type="button" className={p.btn} onClick={() => setOpen(false)}>Cancel</button>
+          </div>
+        </div>
+      ) : (
+        <ul className={pl.items}>
+          {(Object.keys(RATE_LABELS) as (keyof PartnerRates)[]).map((k) => (
+            <li key={k} className={pl.item}><div className={pl.itemRow}><span className={pl.itemMain}>{RATE_LABELS[k]}</span><span className={pl.price}>${rates[k]}</span></div></li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }

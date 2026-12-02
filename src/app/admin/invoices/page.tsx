@@ -19,7 +19,8 @@ import w from '../crm/workspace.module.css';
 import s from './billing.module.css';
 import { apiGet, apiSend, formatDate } from '../proposals/adminApi';
 import { Toast, useToast } from '../proposals/Toast';
-import { depositPercentFromTerms, hasRange, rangeLines, rangeText, rangeTotals, setPhaseTimelineInText, addToGroupInText, amountText, categoryTotals, formatLineMoney, groupedText, hasChoices, isMonthly, isPhased, lineBlocks, lineItemsToText, lineText, parseLineItems, phaseLines, phaseTermsNote, phasesOf, selectLines, setPhaseInText, setPhaseTermsInText, setTierInText, matrixCellText, splitTotals, tierColor, tierMatrix, tierSections, tierTotal, tiersOf, totalCents, type LineBlock, type LineItem, type LineSelection } from '@/lib/lineItems';
+import { repriceForPartner, standardNote, depositPercentFromTerms, hasRange, rangeLines, rangeText, rangeTotals, setPhaseTimelineInText, addToGroupInText, amountText, categoryTotals, formatLineMoney, groupedText, hasChoices, isMonthly, isPhased, lineBlocks, lineItemsToText, lineText, parseLineItems, phaseLines, phaseTermsNote, phasesOf, selectLines, setPhaseInText, setPhaseTermsInText, setTierInText, matrixCellText, splitTotals, tierColor, tierMatrix, tierSections, tierTotal, tiersOf, totalCents, type LineBlock, type LineItem, type LineSelection } from '@/lib/lineItems';
+import { DEFAULT_PARTNER_RATES, isSocialLine, mixTotal, mixWarning, monthsBetween, monthRange, socialLines, totalPosts, type PartnerRates, type SocialConfig } from '@/lib/partnerSocial';
 import type { Estimate, EstimateStatus } from '@/lib/estimates';
 import { isScopeWork, needsWorkDescription, scopeWorkProblem } from '@/lib/scopeWork';
 import { estimateTermsLine, PHASES_NOTE, TIERS_NOTE } from '@/lib/invoicePDF';
@@ -35,7 +36,7 @@ import { dueNow, partWord, remainingCents } from '@/lib/invoiceDeposit';
 type Mode = 'estimate' | 'invoice';
 
 interface PortalClient { id: string; full_name: string; company_name: string; billing_address?: string | null }
-interface Contact { id: string; name: string; company: string | null; email: string | null; portal_client_id: string | null; billing_address?: string | null }
+interface Contact { id: string; name: string; company: string | null; email: string | null; portal_client_id: string | null; billing_address?: string | null; tags?: string[] | null }
 interface InvoiceRow {
   id: string; client_id: string; invoice_number: string; project_name: string; amount_cents: number;
   invoice_date: string; due_date: string; status: string; line_items?: LineItem[] | null; notes?: string | null;
@@ -73,7 +74,16 @@ interface Draft {
   depositMode?: 'percent' | 'amount';
   depositValue?: string;
   depositDue?: string;
+  /** Subcontractor pricing (079): partner prices on, the "Standard · Partner" note shown, and the partner social settings. */
+  partnerPricing?: boolean;
+  showStandard?: boolean;
+  social?: SocialConfig[];
 }
+
+/** The note subcontractor pricing adds (editable). */
+const PARTNER_NOTE = 'Partner pricing. Ad spend and printing are billed separately. Payment is due per invoice regardless of end-client payment.';
+/** A client tagged as a subcontract partner gets subcontractor pricing by default. */
+const isPartnerTag = (t: string) => /subcontract\s*partner|agency\s*partner/i.test(t);
 
 const DRAFT_KEY = 'thrive-billing-draft';
 
@@ -200,9 +210,12 @@ export default function InvoiceBuilder() {
   /** A new estimate made from a phased one's phases: saving links it back there and files it under that deal. */
   const [fromPhases, setFromPhases] = useState<{ estimate_id: string; estimate_number: string; phases: string[]; crm_deal_id: string | null } | null>(null);
 
+  const [partnerRates, setPartnerRates] = useState<PartnerRates>(DEFAULT_PARTNER_RATES);
+  /** The "Partner – Social media management" form: which option it's for, or null when closed. */
+  const [socialFor, setSocialFor] = useState<{ tier: string | null } | null>(null);
   useEffect(() => {
-    apiGet<Catalog & { ready: boolean }>('/api/price-list')
-      .then((c) => { if (c.ready) setCatalog(c); })
+    apiGet<Catalog & { ready: boolean; partner_rates?: PartnerRates }>('/api/price-list')
+      .then((c) => { if (c.partner_rates) setPartnerRates(c.partner_rates); if (c.ready) setCatalog(c); })
       .catch(() => { /* the builder works without the catalog */ });
   }, []);
 
@@ -238,6 +251,7 @@ export default function InvoiceBuilder() {
             clientName: linked.client_name, title: linked.title, number: linked.estimate_number, issueDate: linked.issue_date,
             dueDate: linked.valid_until ?? '', text: lineItemsToText(linked.line_items), notes: linked.notes ?? '', totalsOnly: linked.totals_only ?? false,
             estDeposit: linked.deposit_percent ? String(Number(linked.deposit_percent)) : '',
+            partnerPricing: !!linked.partner_pricing, showStandard: linked.partner_show_standard !== false, social: linked.partner_social ?? [],
           };
           setEditingId(linked.id);
           setDraft(next);
@@ -381,6 +395,13 @@ export default function InvoiceBuilder() {
       title: !d.title.trim() && active.length === 1 ? active[0].name : d.title,
     }));
     if (draft.mode === 'invoice') void fillInvoiceNumber(value);
+    // A client tagged "Subcontract partner" (e.g. FMC Culture): subcontractor pricing on. It can still be switched off.
+    const contact = value.startsWith('c:') ? data?.contacts.find((c) => c.id === value.slice(2))
+      : value.startsWith('p:') ? data?.contacts.find((c) => c.portal_client_id === value.slice(2)) : undefined;
+    if (draft.mode === 'estimate' && !draft.partnerPricing && (contact?.tags ?? []).some(isPartnerTag)) {
+      setPartnerPricing(true);
+      show(`${name} is a subcontract partner: subcontractor pricing is on.`);
+    }
   }
 
   function switchMode(mode: Mode) {
@@ -450,6 +471,7 @@ export default function InvoiceBuilder() {
       text: lineItemsToText(est.line_items), notes: est.notes ?? '', totalsOnly: est.totals_only ?? false,
       estDeposit: est.deposit_percent ? String(Number(est.deposit_percent)) : '',
       estPlan: planOf(est.payment_plan),
+      partnerPricing: !!est.partner_pricing, showStandard: est.partner_show_standard !== false, social: est.partner_social ?? [],
     };
     setEditingId(est.id);
     setFromEstimateId(null);
@@ -516,6 +538,9 @@ export default function InvoiceBuilder() {
       totals_only: draft.totalsOnly,
       deposit_percent: draft.estPlan ? null : (() => { const n = Number.parseFloat(draft.estDeposit ?? ''); return n > 0 && n < 100 ? n : null; })(),
       payment_plan: draft.estPlan ?? null,
+      partner_pricing: !!draft.partnerPricing,
+      partner_show_standard: draft.showStandard !== false,
+      partner_social: draft.social?.length ? draft.social : null,
       // Made from a phased estimate's phases (migration 062): its deal, and the link back.
       ...(!editingId && fromPhases ? { crm_deal_id: fromPhases.crm_deal_id, from_phases: { estimate_id: fromPhases.estimate_id, phases: fromPhases.phases } } : {}),
     };
@@ -628,6 +653,8 @@ export default function InvoiceBuilder() {
   async function downloadPdf(doc: {
     kind: Mode; number: string; title: string; total: number; issue: string; due: string;
     status: string; lines: LineItem[]; notes: string | null; client: string; totalsOnly: boolean;
+    /** Partner pricing (079): false hides "Standard · Partner". */
+    showStandard?: boolean;
     deposit?: { cents: number; due: string; paidAt: string | null; balanceOpen: boolean } | null;
     /** Portal client id / CRM contact id: their billing address (071/072) prints under the name. */
     clientId?: string | null;
@@ -639,13 +666,14 @@ export default function InvoiceBuilder() {
       kind: doc.kind, invoice_number: doc.number || 'Draft', project_name: doc.title, amount_cents: doc.total,
       invoice_date: doc.issue, due_date: doc.due, status: doc.status, line_items: doc.lines, notes: doc.notes,
       totals_only: doc.totalsOnly,
+      show_standard: doc.showStandard !== false,
       ...(doc.deposit ? { deposit_cents: doc.deposit.cents, deposit_due_date: doc.deposit.due, deposit_paid_at: doc.deposit.paidAt, balance_open: doc.deposit.balanceOpen } : {}),
     }, doc.client || null, { address });
   }
 
-  const draftPdf = () => downloadPdf({ kind: draft.mode, number: draft.number, title: draft.title, total, issue: draft.issueDate, due: draft.dueDate, status: 'due', lines: items, notes: draft.notes || null, client: draft.clientName, clientId: portalId, contactId: draft.client.startsWith('c:') ? draft.client.slice(2) : null, totalsOnly: draft.totalsOnly,
+  const draftPdf = () => downloadPdf({ kind: draft.mode, number: draft.number, title: draft.title, total, issue: draft.issueDate, due: draft.dueDate, status: 'due', lines: items, notes: draft.notes || null, client: draft.clientName, clientId: portalId, contactId: draft.client.startsWith('c:') ? draft.client.slice(2) : null, totalsOnly: draft.totalsOnly, showStandard: draft.showStandard,
     deposit: depositCents ? { cents: depositCents, due: draft.depositDue ?? '', paidAt: null, balanceOpen: false } : null });
-  const estimatePdf = (est: Estimate) => downloadPdf({ kind: 'estimate', number: est.estimate_number, title: est.title, total: est.total_cents, issue: est.issue_date, due: est.valid_until ?? '', status: est.status, lines: est.line_items, notes: est.notes, client: est.client_name, clientId: est.portal_client_id, contactId: est.crm_contact_id, totalsOnly: est.totals_only ?? false });
+  const estimatePdf = (est: Estimate) => downloadPdf({ kind: 'estimate', number: est.estimate_number, title: est.title, total: est.total_cents, issue: est.issue_date, due: est.valid_until ?? '', status: est.status, lines: est.line_items, notes: est.notes, client: est.client_name, clientId: est.portal_client_id, contactId: est.crm_contact_id, totalsOnly: est.totals_only ?? false, showStandard: est.partner_show_standard !== false });
 
   /** Turns on the rest of a deposit invoice; the client is emailed (and texted if opted in). */
   async function openBalance() {
@@ -722,7 +750,7 @@ export default function InvoiceBuilder() {
       const pdf = await generateInvoicePDF({
         kind: 'estimate', invoice_number: est.estimate_number, project_name: est.title, amount_cents: est.total_cents,
         invoice_date: est.issue_date, due_date: est.valid_until ?? '', status: est.status, line_items: est.line_items,
-        notes: est.notes, totals_only: est.totals_only ?? false,
+        notes: est.notes, totals_only: est.totals_only ?? false, show_standard: est.partner_show_standard !== false,
       }, est.client_name || null, { output: 'base64', address: billingAddressFor(est.portal_client_id, est.crm_contact_id) });
       const later = laterAt(sending.when);
       if (later) {
@@ -803,6 +831,37 @@ export default function InvoiceBuilder() {
     } : {};
   const groupLabel = (g: Group) => g.kind === 'shared' ? 'Every option' : g.kind === 'tier' ? g.name : g.kind === 'phase' ? g.name : 'Not in a phase';
 
+  /**
+   * Subcontractor pricing on/off (079): lines from the price list switch between
+   * their partner and standard prices; lines set by hand stay. On adds the
+   * partner note (editable); off takes it out again if it wasn't changed.
+   */
+  function setPartnerPricing(on: boolean) {
+    const parsed = parseLineItems(draft.text).items;
+    const { items: repriced, changed } = repriceForPartner(parsed, on);
+    const notes = on
+      ? (draft.notes.includes(PARTNER_NOTE) ? draft.notes : [PARTNER_NOTE, draft.notes.trim()].filter(Boolean).join('\n\n'))
+      : draft.notes.replace(PARTNER_NOTE, '').replace(/^\s+/, '');
+    // Partners see every line (the breakdown they price their proposal from), not category subtotals.
+    setDraft((d) => ({ ...d, partnerPricing: on, notes, text: changed ? lineItemsToText(repriced) : d.text, ...(on ? { totalsOnly: false } : {}) }));
+    if (changed) show(`${changed} line${changed === 1 ? '' : 's'} switched to ${on ? 'partner' : 'standard'} prices.`);
+  }
+
+  /** "Partner – Social media management" saved: its lines replace the ones it wrote before (in that option). */
+  function saveSocial(config: SocialConfig) {
+    const lines = socialLines(config, partnerRates).map((x) => x.line);
+    const kept = items.filter((it) => !(isSocialLine(it.name) && (it.tier ?? null) === config.tier));
+    // Into the option it's for: after that option's other lines; or at the end.
+    const at = config.tier ? kept.map((it) => it.tier).lastIndexOf(config.tier) + 1 || kept.length : kept.length;
+    const next = [...kept.slice(0, at), ...lines, ...kept.slice(at)];
+    setDraft((d) => ({
+      ...d, text: lineItemsToText(next),
+      social: [...(d.social ?? []).filter((c) => c.tier !== config.tier), config],
+    }));
+    setSocialFor(null);
+    show(`Social media: ${lines.length} line${lines.length === 1 ? '' : 's'} ${draft.social?.some((c) => c.tier === config.tier) ? 'updated' : 'added'}.`);
+  }
+
   /** Adds catalog items (and anything they require): under their category headings, into the card they were added from. */
   function insertItems(picks: Pick[], into: Group | null = target) {
     if (!catalog) return;
@@ -812,15 +871,15 @@ export default function InvoiceBuilder() {
       const byCategory = new Map<string, string[]>();
       for (const { item, qty } of picks) {
         const cat = categoryName(item);
-        byCategory.set(cat, [...(byCategory.get(cat) ?? []), itemLine(item, qty)]);
+        byCategory.set(cat, [...(byCategory.get(cat) ?? []), itemLine(item, qty, !!draft.partnerPricing)]);
       }
       for (const [cat, lines] of byCategory) text = insertUnderHeading(text, cat, lines);
       for (const { item, required } of missingRequired(catalog, parseLineItems(text).items.map((it) => it.name))) {
-        text = insertUnderHeading(text, categoryName(required), [itemLine(required)]);
+        text = insertUnderHeading(text, categoryName(required), [itemLine(required, 1, !!draft.partnerPricing)]);
         added.push(`${required.name} added: required with ${item.name}`);
       }
     } else {
-      const asItem = (item: PriceItem, qty = 1) => ({ ...parseLineItems(itemLine(item, qty)).items[0], category: categoryName(item) });
+      const asItem = (item: PriceItem, qty = 1) => ({ ...parseLineItems(itemLine(item, qty, !!draft.partnerPricing)).items[0], category: categoryName(item) });
       const fresh = picks.map(({ item, qty }) => asItem(item, qty)).filter((x) => x.name);
       const names = [...items.map((it) => it.name), ...fresh.map((x) => x.name)];
       for (const { item, required } of missingRequired(catalog, names)) {
@@ -1028,7 +1087,7 @@ export default function InvoiceBuilder() {
   /** "Extra page (x3)": changes the quantity of a per-unit price list item. */
   function setBlockQty(b: LineBlock, item: PriceItem, qty: number) {
     const lines = draft.text.split('\n');
-    lines[b.start] = itemLine(item, Math.max(1, Math.min(999, qty)));
+    lines[b.start] = itemLine(item, Math.max(1, Math.min(999, qty)), !!draft.partnerPricing);
     set('text', lines.join('\n'));
   }
 
@@ -1473,6 +1532,36 @@ export default function InvoiceBuilder() {
 
           <section className={s.step}>
             <StepHead n={3} title="Items" hint="Choose from your price list. Need something that isn’t on it? Add a custom item." />
+            {!isInvoice && (
+              <div className={s.partnerBox}>
+                <label className={s.switchRow}>
+                  <span className={s.switchText}>
+                    <strong>Subcontractor pricing</strong>
+                    <small>Agency partner prices on every price list item that has one; partner-only services show in the price list. Lines you’ve priced by hand don’t change.</small>
+                  </span>
+                  <input type="checkbox" role="switch" className={s.switch} checked={!!draft.partnerPricing} onChange={(e) => setPartnerPricing(e.target.checked)} />
+                </label>
+                {draft.partnerPricing && (<>
+                  <label className={s.switchRow}>
+                    <span className={s.switchText}>
+                      <strong>Show the standard price</strong>
+                      <small>Partner lines say “Standard $650 · Partner $450” on the estimate.</small>
+                    </span>
+                    <input type="checkbox" role="switch" className={s.switch} checked={draft.showStandard !== false} onChange={(e) => set('showStandard', e.target.checked)} />
+                  </label>
+                  <div className={s.partnerSocial}>
+                    {(priceMode === 'tiers' ? tierNames : [null]).map((t) => {
+                      const has = draft.social?.some((c) => c.tier === t);
+                      return (
+                        <button key={t ?? 'all'} type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => setSocialFor({ tier: t })}>
+                          {has ? 'Edit' : '+'} Partner – Social media management{t ? ` · ${t}` : ''}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </>)}
+              </div>
+            )}
 
             {!isInvoice && (
               <>
@@ -1759,7 +1848,12 @@ export default function InvoiceBuilder() {
           onClose={() => setSending(null)}
         />
       )}
-      {drawer && catalog && <PriceListDrawer catalog={catalog} onInsert={insertItems} onClose={() => setDrawer(false)} />}
+      {drawer && catalog && <PriceListDrawer catalog={catalog} partner={!isInvoice && !!draft.partnerPricing} onInsert={insertItems} onClose={() => setDrawer(false)} />}
+      {socialFor && (
+        <SocialDialog tier={socialFor.tier} rates={partnerRates}
+          initial={draft.social?.find((c) => c.tier === socialFor.tier) ?? null}
+          onSave={saveSocial} onClose={() => setSocialFor(null)} />
+      )}
       <div className={s.toastLift}><Toast toast={toast} /></div>
     </div>
   );
@@ -2359,6 +2453,8 @@ function ClientPicker({ data, value, name, onPick, onType }: {
 }
 
 function Preview({ draft, items, total, depositCents }: { draft: Draft; items: LineItem[]; total: number; depositCents: number }) {
+  // Partner pricing (079): "Standard $650 · Partner $450" under a partner line, unless hidden.
+  const ref = (it: LineItem) => (draft.showStandard !== false ? standardNote(it) : null);
   const isInvoice = draft.mode === 'invoice';
   const groups = categoryTotals(items);
   const grouped = items.some((it) => it.category);
@@ -2455,6 +2551,7 @@ function Preview({ draft, items, total, depositCents }: { draft: Draft; items: L
                   <tr key={`${ph.name}-${i}`}>
                     <td>
                       <div className={s.lineName}>{it.name}</div>
+                    {ref(it) && <div className={s.lineRef}>{ref(it)}</div>}
                       {it.description && <div className={`${s.lineDesc} ${it.hide_description ? s.dimmed : ''}`}>{it.description.replace(/\s*\/\s*mo(nth)?\.?\s*$/i, '')}</div>}
                     </td>
                     {showHours && <td className={s.num}>{it.hours ?? ''}</td>}
@@ -2476,6 +2573,7 @@ function Preview({ draft, items, total, depositCents }: { draft: Draft; items: L
               <tr key={`${it.name}-${i}`}>
                 <td style={{ boxShadow: `inset 4px 0 0 ${tint}`, paddingLeft: 14 }}>
                   <div className={s.lineName}>{it.name}{it.optional ? ' (optional)' : ''}</div>
+                  {ref(it) && <div className={s.lineRef}>{ref(it)}</div>}
                   {it.description && (
                     <div className={`${s.lineDesc} ${it.hide_description ? s.dimmed : ''}`}>{it.description.replace(/\s*\/\s*mo(nth)?\.?\s*$/i, '')}</div>
                   )}
@@ -2525,6 +2623,7 @@ function Preview({ draft, items, total, depositCents }: { draft: Draft; items: L
                 <tr key={i} className={collapsed ? s.dimmed : undefined}>
                   <td>
                     <div className={s.lineName}>{it.name}</div>
+                    {ref(it) && <div className={s.lineRef}>{ref(it)}</div>}
                     {it.description && (
                       <div className={`${s.lineDesc} ${it.hide_description ? s.dimmed : ''}`}>{it.description.replace(/\s*\/\s*mo(nth)?\.?\s*$/i, '')}</div>
                     )}
@@ -2582,5 +2681,122 @@ function Preview({ draft, items, total, depositCents }: { draft: Draft; items: L
       })()}
       {draft.notes.trim() && <p className={s.paperNotes}>{draft.notes.trim()}</p>}
     </section>
+  );
+}
+
+/**
+ * "Partner – Social media management" (079): months, posts each month (ramping
+ * up), the post mix, platforms and community management, priced from the
+ * partner rates (Price list → Partner social media rates). Saving writes its
+ * lines: planning, post creation, community management, cross-posting. The
+ * descriptions are written from the settings; rewrite any of them here.
+ */
+function SocialDialog({ tier, rates, initial, onSave, onClose }: {
+  tier: string | null; rates: PartnerRates; initial: SocialConfig | null;
+  onSave: (c: SocialConfig) => void; onClose: () => void;
+}) {
+  const year = new Date().getFullYear() + 1;
+  const [c, setC] = useState<SocialConfig>(() => initial ?? {
+    tier, start: `${year}-03`, end: `${year}-06`, posts: [4, 6, 8, 12],
+    mix: { promo: 0, branded: 0, supplied: 30 }, platforms: 'facebook', community: 'few', edited: {},
+  });
+  const months = monthsBetween(c.start, c.end);
+  // The posts follow the months: keep what's typed, add 0 for new months.
+  const posts = months.map((_, i) => c.posts[i] ?? 0);
+  const config: SocialConfig = { ...c, tier, posts };
+  const preview = months.length ? socialLines(config, rates) : [];
+  const total = preview.reduce((n, x) => n + x.line.amount_cents, 0);
+  const warn = months.length ? mixWarning(config) : null;
+  const monthName = (ym: string) => new Date(`${ym}-15T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', year: '2-digit', timeZone: 'UTC' });
+  const setMix = (k: keyof SocialConfig['mix'], v: string) => setC((x) => ({ ...x, mix: { ...x.mix, [k]: Math.max(0, Math.floor(Number(v) || 0)) } }));
+
+  return (
+    <div className={s.drawerBackdrop} style={{ alignItems: 'center', justifyContent: 'center', padding: 16 }}
+      onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className={`${s.sendDialog} ${s.socialDialog}`} role="dialog" aria-modal="true" aria-labelledby="social-title">
+        <h2 id="social-title" className={s.drawerTitle}>Partner – Social media management{tier ? ` · ${tier}` : ''}</h2>
+
+        <div className={s.socialRow}>
+          <label><span className={p.label}>Start month</span>
+            <input className={p.input} type="month" value={c.start} onChange={(e) => e.target.value && setC((x) => ({ ...x, start: e.target.value }))} /></label>
+          <label><span className={p.label}>End month</span>
+            <input className={p.input} type="month" value={c.end} onChange={(e) => e.target.value && setC((x) => ({ ...x, end: e.target.value }))} /></label>
+          <span className={s.socialCount}>{months.length ? `${months.length} month${months.length === 1 ? '' : 's'} · ${monthRange(c.start, c.end)}` : 'The end is before the start'}</span>
+        </div>
+
+        {months.length > 0 && (<>
+          <div>
+            <span className={p.label}>Posts each month</span>
+            <div className={s.socialMonths}>
+              {months.map((m, i) => (
+                <label key={m}><small>{monthName(m)}</small>
+                  <input className={p.input} inputMode="numeric" value={posts[i]}
+                    onChange={(e) => { const n = Math.max(0, Math.floor(Number(e.target.value) || 0)); setC((x) => { const next = months.map((_, j) => x.posts[j] ?? 0); next[i] = n; return { ...x, posts: next }; }); }} />
+                </label>
+              ))}
+              <span className={s.socialCount}>{totalPosts(config)} posts</span>
+            </div>
+          </div>
+
+          <div>
+            <span className={p.label}>Post mix</span>
+            <div className={s.socialMonths}>
+              <label><small>Promo graphics</small><input className={p.input} inputMode="numeric" value={c.mix.promo} onChange={(e) => setMix('promo', e.target.value)} /></label>
+              <label><small>Branded/carousels</small><input className={p.input} inputMode="numeric" value={c.mix.branded} onChange={(e) => setMix('branded', e.target.value)} /></label>
+              <label><small>Supplied content</small><input className={p.input} inputMode="numeric" value={c.mix.supplied} onChange={(e) => setMix('supplied', e.target.value)} /></label>
+              <span className={s.socialCount}>{mixTotal(config)} of {totalPosts(config)}</span>
+            </div>
+            {warn && <p className={s.warn}>{warn}</p>}
+            <p className={s.stepHint}>Promo graphics are designed and charged in the graphics lines; here they only pay for writing and scheduling, so they’re never charged twice.</p>
+          </div>
+
+          <div className={s.socialRow}>
+            <div><span className={p.label}>Platforms</span>
+              <div className={s.quickDates}>
+                {(['facebook', 'instagram', 'both'] as const).map((v) => (
+                  <button key={v} type="button" className={`${s.chip} ${c.platforms === v ? s.chipOn : ''}`} onClick={() => setC((x) => ({ ...x, platforms: v }))}>
+                    {v === 'facebook' ? 'Facebook' : v === 'instagram' ? 'Instagram' : 'Both'}
+                  </button>
+                ))}
+              </div>
+            </div>
+            <div><span className={p.label}>Community management</span>
+              <div className={s.quickDates}>
+                {(['none', 'few', 'daily'] as const).map((v) => (
+                  <button key={v} type="button" className={`${s.chip} ${c.community === v ? s.chipOn : ''}`} onClick={() => setC((x) => ({ ...x, community: v }))}>
+                    {v === 'none' ? 'None' : v === 'few' ? 'A few times a week' : 'Daily'}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <span className={p.label}>The lines it adds · {formatLineMoney(total)}</span>
+            <div className={s.socialLines}>
+              {preview.map(({ key, line, auto }) => (
+                <div key={key} className={s.socialLine}>
+                  <div className={s.socialLineHead}><strong>{line.name}</strong><span>{formatLineMoney(line.amount_cents)}</span></div>
+                  <textarea className={p.textarea} rows={3} value={c.edited[key] ?? auto}
+                    onChange={(e) => setC((x) => ({ ...x, edited: { ...x.edited, [key]: e.target.value } }))} />
+                  {c.edited[key] !== undefined && c.edited[key] !== auto && (
+                    <button type="button" className={s.linkBtn} onClick={() => setC((x) => { const edited = { ...x.edited }; delete edited[key]; return { ...x, edited }; })}>Rewrite from the settings</button>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        </>)}
+
+        <div className={s.sendActions}>
+          <button type="button" className={p.btn} onClick={onClose}>Cancel</button>
+          <button type="button" className={`${p.btn} ${p.btnPrimary}`} disabled={!months.length} onClick={() => {
+            // Keep only descriptions that were actually rewritten.
+            const edited = Object.fromEntries(Object.entries(c.edited).filter(([k, v]) => preview.find((x) => x.key === k)?.auto !== v));
+            onSave({ ...config, edited });
+          }}>{initial ? 'Update the lines' : 'Add the lines'}</button>
+        </div>
+      </div>
+    </div>
   );
 }

@@ -70,6 +70,9 @@ export type LineItem = {
   range?: 'low' | 'high';
   /** Display only (rows sent to the client's page): the line's index in the estimate, for ticking an extra. */
   source?: number;
+  /** Partner pricing (Dec 2026): the line's standard and partner prices (quantity included), from the price list. Typed "| Standard $650 | Partner $450". */
+  standard_cents?: number;
+  partner_cents?: number;
 };
 
 /**
@@ -135,11 +138,16 @@ function cents(minus1: string | undefined, minus2: string | undefined, n: string
 
 const hoursOf = (n: string) => Math.round(parseFloat(n.replace(/,/g, '')) * 100) / 100;
 
-type Money = { hours?: number; rate?: number; price?: number; included?: boolean; percent?: number };
+type Money = { hours?: number; rate?: number; price?: number; included?: boolean; percent?: number; standard?: number; partner?: number };
 
 /** What a field says about money or time, or null if it's words. */
+const RE_STANDARD = new RegExp(String.raw`^standard\s*:?\s*\$?\s*(${NUM})$`, 'i');
+const RE_PARTNER = new RegExp(String.raw`^partner\s*:?\s*\$?\s*(${NUM})$`, 'i');
+
 function readField(field: string): Money | null {
   let m: RegExpMatchArray | null;
+  if ((m = field.match(RE_STANDARD))) return { standard: cents(undefined, undefined, m[1]) };
+  if ((m = field.match(RE_PARTNER))) return { partner: cents(undefined, undefined, m[1]) };
   if ((m = field.match(RE_HOURS_AT))) return { hours: hoursOf(m[1]), rate: cents(m[2], m[3], m[4]) };
   if ((m = field.match(RE_HOURS))) return { hours: hoursOf(m[1]) };
   if ((m = field.match(RE_RATE))) return { rate: cents(m[1], m[2], m[3]) };
@@ -252,6 +260,8 @@ export function parseLineItems(text: string): { items: LineItem[]; problems: Lin
       ...(optional ? { optional: true } : {}),
       ...(range ? { range } : {}),
       ...phaseFields(phase),
+      ...(money.standard !== undefined ? { standard_cents: money.standard } : {}),
+      ...(money.partner !== undefined ? { partner_cents: money.partner } : {}),
     });
     lineOf.push(line);
   });
@@ -577,7 +587,11 @@ export function lineText(it: LineItem): string {
     ? `${it.hours}h @ ${money(it.rate_cents)}`
     : [it.hours !== null ? `${it.hours}h` : '', it.amount_cents === 0 ? 'Included' : money(it.amount_cents)].filter(Boolean).join(' | ');
   const tagged = `${it.name}${it.range ? ` (${it.range === 'low' ? 'Low' : 'High'} end)` : ''}${it.optional ? ' (Optional)' : ''}`;
-  const main = [tagged, first && it.hide_description ? `~${first}` : first, price].filter(Boolean).join(' | ');
+  const ref = [
+    it.standard_cents !== undefined ? `Standard ${money(it.standard_cents)}` : '',
+    it.partner_cents !== undefined ? `Partner ${money(it.partner_cents)}` : '',
+  ];
+  const main = [tagged, first && it.hide_description ? `~${first}` : first, price, ...ref].filter(Boolean).join(' | ');
   return [main, ...more.map((d) => `  - ${d}`)].join('\n');
 }
 
@@ -657,6 +671,8 @@ export type ClientRow = {
   phase?: string; phase_terms?: string; phase_timeline?: string;
   /** Price ranges (migration 063): only in the low or high end. */
   range?: 'low' | 'high';
+  /** Partner pricing: "Standard $650 · Partner $450" when the line is at its partner price. */
+  reference?: string;
 };
 
 /**
@@ -679,6 +695,7 @@ export function clientRows(items: LineItem[], totalsOnly: boolean): ClientRow[] 
     ...(it.optional ? { optional: true, source: it.source ?? source } : {}),
     ...(it.phase ? phaseFields({ name: it.phase, terms: it.phase_terms, timeline: it.phase_timeline }) : {}),
     ...(it.range ? { range: it.range } : {}),
+    ...(standardNote(it) ? { reference: standardNote(it)! } : {}),
   });
   if (!totalsOnly) return items.map((it, i) => one(it, i));
   // A category's subtotal row — except out-of-scope work, which always shows on its own with its description.
@@ -768,6 +785,8 @@ export const lineItemSchema = z.object({
   phase: z.string().trim().min(1).max(80).optional(),
   phase_terms: z.string().trim().max(300).optional(),
   phase_timeline: z.string().trim().max(80).optional(),
+  standard_cents: z.number().int().min(0).max(100_000_000).optional(),
+  partner_cents: z.number().int().min(0).max(100_000_000).optional(),
 });
 
 export const lineSelectionSchema = z.object({
@@ -857,4 +876,32 @@ export function matrixCellText(c: MatrixCell, plus = false): string {
   if (c.cents === 0) return 'Included';
   const money = formatLineMoney(c.cents);
   return `${plus ? '+' : ''}${money}${c.monthly ? '/mo' : ''}`;
+}
+
+// ── Partner pricing (Dec 2026) ───────────────────────────────────────────────
+// A line from the price list carries its standard and partner prices
+// ("| Standard $650 | Partner $450", quantity included). Subcontractor pricing
+// on = partner prices; off = standard. A line whose price is neither has been
+// set by hand, and switching leaves it alone.
+
+/** "Standard $650 · Partner $450" when the line is at a partner price below its standard one. */
+export function standardNote(it: Pick<LineItem, 'standard_cents' | 'partner_cents' | 'amount_cents'>): string | null {
+  if (it.standard_cents === undefined || it.partner_cents === undefined) return null;
+  if (it.amount_cents !== it.partner_cents || it.standard_cents <= it.partner_cents) return null;
+  return `Standard ${money(it.standard_cents)} · Partner ${money(it.partner_cents)}`;
+}
+
+/** Each line at its partner (on) or standard (off) price, unless it was set by hand. */
+export function repriceForPartner(items: LineItem[], on: boolean): { items: LineItem[]; changed: number } {
+  let changed = 0;
+  const out = items.map((it) => {
+    const from = on ? it.standard_cents : it.partner_cents;
+    const to = on ? it.partner_cents : it.standard_cents;
+    if (from === undefined || to === undefined || from === to || it.amount_cents !== from) return it;
+    changed++;
+    // An hourly line keeps its hours; its rate follows.
+    if (it.hours && it.rate_cents !== null) return { ...it, amount_cents: to, rate_cents: Math.round(to / it.hours) };
+    return { ...it, amount_cents: to };
+  });
+  return { items: out, changed };
 }

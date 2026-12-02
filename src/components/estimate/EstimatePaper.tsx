@@ -12,7 +12,7 @@
 // subtotal, and no grand total. With `approve`, each phase has a checkbox (the
 // estimate page, before approving).
 
-import { amountText, clientRows, formatLineMoney, hasChoices, hasRange, isMonthly, isPhased, rangeText, rangeTotals, matrixCellText, splitTotals, tierMatrix, tierSections, type LineItem, type LineSelection } from '@/lib/lineItems';
+import { amountText, clientRows, formatLineMoney, hasChoices, hasRange, isMonthly, isPhased, rangeText, rangeTotals, matrixCellText, splitTotals, standardNote, tierMatrix, tierSections, type LineItem, type LineSelection } from '@/lib/lineItems';
 import { estimateTermsLine, optionTotals, phaseGroups, PHASES_NOTE, TIERS_NOTE, type InvoiceForPDF } from '@/lib/invoicePDF';
 
 export type EstimateApprove = { phases: string[]; onToggle: (phase: string, on: boolean) => void };
@@ -65,7 +65,7 @@ function Phases({ pdf, approve }: { pdf: InvoiceForPDF; approve?: EstimateApprov
             ) : <span>Phase {n + 1}: {g.name}{g.timeline ? ` · ${g.timeline}` : ''}{approved ? (on ? ' — approved' : '') : ''}</span>}
           </h2>
           <ul className="estimateRows">
-            {(pdf.line_items ?? []).filter((r) => r.phase === g.name).map((r, i) => <Row key={i} r={r} />)}
+            {(pdf.line_items ?? []).filter((r) => r.phase === g.name).map((r, i) => <Row key={i} r={r} showStandard={pdf.show_standard !== false} />)}
           </ul>
           <div className="estimatePhaseFoot">
             <span className="estimatePhaseTerms">{g.terms ? <>Payment terms: <strong>{g.terms}</strong></> : 'Payment terms to follow'}</span>
@@ -77,12 +77,15 @@ function Phases({ pdf, approve }: { pdf: InvoiceForPDF; approve?: EstimateApprov
   </>);
 }
 
-function Row({ r, control }: { r: LineItem; control?: React.ReactNode }) {
+function Row({ r, control, showStandard = true }: { r: LineItem; control?: React.ReactNode; showStandard?: boolean }) {
+  // Partner pricing (079): "Standard $650 · Partner $450".
+  const reference = showStandard ? standardNote(r) : null;
   return (
     <li className={control ? 'estimateRowChoice' : undefined}>
       {control}
       <div>
         <strong>{r.name}{r.range ? <span className="estimateTierTag">{r.range === 'low' ? 'Low end' : 'High end'}</span> : null}{r.optional && !control ? <span className="estimateTag"> Optional</span> : null}</strong>
+        {reference && <p className="estimateReference">{reference}</p>}
         {stripMo(r.description) && <p>{stripMo(r.description)}</p>}
       </div>
       <span>{isMonthly(r) ? amountText(0, r.amount_cents) : amountText(r.amount_cents, 0)}</span>
@@ -127,7 +130,7 @@ export function EstimatePaper({ pdf, clientName, choose, totalLabel, approve }: 
 
       {phased ? <Phases pdf={pdf} approve={approve} /> : !choices ? (
         <ul className="estimateRows">
-          {rows.map((r, i) => <Row key={i} r={r} />)}
+          {rows.map((r, i) => <Row key={i} r={r} showStandard={pdf.show_standard !== false} />)}
         </ul>
       ) : (() => {
         const sec = tierSections(rows);
@@ -138,7 +141,7 @@ export function EstimatePaper({ pdf, clientName, choose, totalLabel, approve }: 
           const ticked = !!picked?.optional.includes(src);
           const open = !forTier || picked?.tier === forTier;
           return (
-            <Row key={i} r={r} control={choose ? (
+            <Row key={i} r={r} showStandard={pdf.show_standard !== false} control={choose ? (
               <input type="checkbox" className="estimateTick" aria-label={`Add ${r.name}`} checked={ticked && open} disabled={!open}
                 title={open ? undefined : `Choose ${forTier} to add this`} onChange={(e) => choose.onExtra(src, e.target.checked)} />
             ) : pdf.selection ? <span className="estimateTickMark" aria-label={ticked ? 'Added' : 'Not added'}>{ticked ? '✓' : '–'}</span> : undefined} />
@@ -206,7 +209,7 @@ export function EstimatePaper({ pdf, clientName, choose, totalLabel, approve }: 
           {sec.shared.length > 0 && (
             <section className="estimateGroup estimateGroupShared">
               <h2 className="estimateGroupHead"><span>{sec.options.length ? 'Included in every option' : 'Included'}</span></h2>
-              <ul className="estimateRows">{sec.shared.map((r, i) => <Row key={i} r={r} />)}</ul>
+              <ul className="estimateRows">{sec.shared.map((r, i) => <Row key={i} r={r} showStandard={pdf.show_standard !== false} />)}</ul>
             </section>
           )}
 
@@ -226,7 +229,7 @@ export function EstimatePaper({ pdf, clientName, choose, totalLabel, approve }: 
                   <strong>{totalOf(o.tier)}</strong>
                 </h2>
                 {sec.shared.length > 0 && <p className="estimateGroupNote">Everything included in every option, plus:</p>}
-                <ul className="estimateRows">{o.rows.map((r, i) => <Row key={i} r={r} />)}</ul>
+                <ul className="estimateRows">{o.rows.map((r, i) => <Row key={i} r={r} showStandard={pdf.show_standard !== false} />)}</ul>
                 {o.extras.length > 0 && (<>
                   <h3 className="estimateGroupSub">Add-ons for {o.tier}</h3>
                   <ul className="estimateRows">{o.extras.map((r, i) => extra(r, i, o.tier))}</ul>

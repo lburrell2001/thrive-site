@@ -737,3 +737,5 @@ button.estimateCompareCard:focus-visible { outline: 3px solid #0a0a0a; outline-o
   .estimateMatrix tbody th, .estimateMatrix thead th:first-child { position: sticky; left: 0; z-index: 1; background: #fff; }
   .estimateMatrix thead span { font-size: 18px; }
 }
+/* Partner pricing (079): "Standard $650 · Partner $450" under a line's name. */
+.estimateRows p.estimateReference { margin: 2px 0 0; font-size: 12.5px; font-weight: 700; color: #3943b7; }

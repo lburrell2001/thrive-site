@@ -3,6 +3,8 @@ import { amountText, clientRows, defaultSelection, formatLineMoney, hasChoices, 
 import { dueNow } from './invoiceDeposit';
 
 export interface InvoiceForPDF {
+  /** Partner pricing (079): false hides "Standard $650 · Partner $450" on partner lines. */
+  show_standard?: boolean;
   invoice_number: string;
   project_name: string;
   amount_cents: number;
@@ -80,7 +82,9 @@ export function tableRows(invoice: InvoiceForPDF): Row[] {
   }
   const rows = clientRows(lines as LineItem[], !!invoice.totals_only);
   // A line in only one end of a price range (migration 063) says so.
-  const plain = (r: (typeof rows)[number]): Row => ({ name: `${r.name}${r.range ? ` (${r.range} end)` : ''}`, description: r.description.trim(), hours: r.hours, amount: amountText(r.oneTime, r.monthly) });
+  // Partner pricing (079): "Standard $650 · Partner $450" above the description, unless hidden on the estimate.
+  const ref = (r: (typeof rows)[number]) => (invoice.show_standard !== false && r.reference ? `${r.reference}\n` : '');
+  const plain = (r: (typeof rows)[number]): Row => ({ name: `${r.name}${r.range ? ` (${r.range} end)` : ''}`, description: `${ref(r)}${r.description.trim()}`.trim(), hours: r.hours, amount: amountText(r.oneTime, r.monthly) });
   if (isPhased(rows)) {
     // Phases (migration 062): each phase with its terms, its lines and its subtotal — no grand total.
     const approved = invoice.selection?.phases;

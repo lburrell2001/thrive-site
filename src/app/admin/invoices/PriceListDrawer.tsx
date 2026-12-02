@@ -8,13 +8,15 @@ import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import p from '../proposals/proposals.module.css';
 import s from './billing.module.css';
-import { priceLabel, unitCents, type Catalog, type PriceItem } from '@/lib/priceCatalog';
+import { partnerCents, priceLabel, unitCents, type Catalog, type PriceItem } from '@/lib/priceCatalog';
 import { formatLineMoney } from '@/lib/lineItems';
 
 export type Pick = { item: PriceItem; qty: number };
 
-export function PriceListDrawer({ catalog, onInsert, onClose }: {
+export function PriceListDrawer({ catalog, onInsert, onClose, partner = false }: {
   catalog: Catalog;
+  /** Subcontractor pricing (079): partner prices, and partner-only items shown. */
+  partner?: boolean;
   onInsert: (picks: Pick[]) => void;
   onClose: () => void;
 }) {
@@ -37,7 +39,7 @@ export function PriceListDrawer({ catalog, onInsert, onClose }: {
     .map((c) => ({
       category: c,
       items: catalog.items
-        .filter((i) => i.category_id === c.id && i.is_active)
+        .filter((i) => i.category_id === c.id && i.is_active && (partner || !i.partner_only))
         .filter((i) => !q || `${i.name} ${i.description} ${c.name}`.toLowerCase().includes(q))
         .sort((a, b) => a.sort_order - b.sort_order),
     }))
@@ -57,7 +59,8 @@ export function PriceListDrawer({ catalog, onInsert, onClose }: {
   }
 
   const picks: Pick[] = [...picked].map(([id, qty]) => ({ item: catalog.items.find((i) => i.id === id)!, qty })).filter((x) => x.item);
-  const pickedTotal = picks.reduce((sum, x) => sum + unitCents(x.item) * x.qty, 0);
+  const priceOf = (item: PriceItem, qty: number) => (partner ? partnerCents(item, qty) ?? unitCents(item) * qty : unitCents(item) * qty);
+  const pickedTotal = picks.reduce((sum, x) => sum + priceOf(x.item, x.qty), 0);
 
   return (
     <div className={s.drawerBackdrop} onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
@@ -102,7 +105,12 @@ export function PriceListDrawer({ catalog, onInsert, onClose }: {
                           </span>
                           {item.description && <span className={s.drawerItemDesc}>{item.description}</span>}
                         </span>
-                        <span className={s.drawerItemPrice}>{priceLabel(item)}{item.unit ? <span className={s.drawerUnit}> / {item.unit}</span> : null}</span>
+                        <span className={s.drawerItemPrice}>
+                          {partner && partnerCents(item) !== null && partnerCents(item) !== unitCents(item)
+                            ? <><s className={s.drawerUnit}>{priceLabel(item)}</s> {priceLabel({ ...item, price: item.partner_price ?? item.price })}</>
+                            : priceLabel(item)}
+                          {item.unit ? <span className={s.drawerUnit}> / {item.unit}</span> : null}
+                        </span>
                       </label>
                       {on && item.unit && (
                         <label className={s.qtyRow}>

@@ -143,3 +143,10 @@
 .formActions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 8px; }
 
 .push { margin-left: auto; }
+
+/* Subcontractor pricing (079): standard and partner side by side. */
+.prices { display: grid; grid-template-columns: repeat(2, minmax(86px, auto)); gap: 12px; align-items: center; }
+.prices .price { display: grid; text-align: right; }
+.prices .price small { font-size: 11px; font-weight: 600; color: #6b6b6b; }
+.pricePartner { color: #3943b7; }
+.badgePartner { background: #3943b7; color: #fff; }

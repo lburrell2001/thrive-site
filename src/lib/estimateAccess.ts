@@ -14,6 +14,8 @@ export type ClientEstimate = {
   declined_at?: string | null; decline_reason?: string | null;
   /** The client's choice of tier and extras (migration 061). */
   selection?: LineSelection | null;
+  /** Partner pricing (079): show "Standard · Partner" on partner lines. */
+  partner_show_standard?: boolean | null;
   /** A deposit to start, as a percent (migration 064). */
   deposit_percent?: number | null;
   /** Pay over time (migration 069): [{ cents, days }]. */
@@ -37,6 +39,9 @@ export async function loadClientEstimate(id: string, token: string | undefined):
   if (error) ({ data, error } = await db.from('estimates').select(`${cols}, declined_at, decline_reason`).eq('id', id).maybeSingle());
   if (error) ({ data } = await db.from('estimates').select(cols).eq('id', id).maybeSingle());
   if (!data?.access_token || !same(data.access_token, token)) return null;
+  // Partner pricing (079): whether to show "Standard · Partner" on partner lines.
+  const flag = await db.from('estimates').select('partner_show_standard').eq('id', id).maybeSingle();
+  if (!flag.error && flag.data) (data as Record<string, unknown>).partner_show_standard = flag.data.partner_show_standard;
   return data as ClientEstimate;
 }
 
@@ -48,7 +53,7 @@ import type { InvoiceForPDF } from './invoicePDF';
  * subtotals when it's totals-only), collapsed here so the page never carries
  * a price the estimate hides. Used by the estimate page and a proposal page.
  */
-export function estimateForClientPdf(est: Pick<ClientEstimate, 'estimate_number' | 'title' | 'line_items' | 'notes' | 'total_cents' | 'issue_date' | 'valid_until' | 'totals_only'> & { selection?: ClientEstimate['selection']; deposit_percent?: number | null; payment_plan?: unknown }): InvoiceForPDF {
+export function estimateForClientPdf(est: Pick<ClientEstimate, 'estimate_number' | 'title' | 'line_items' | 'notes' | 'total_cents' | 'issue_date' | 'valid_until' | 'totals_only'> & { selection?: ClientEstimate['selection']; deposit_percent?: number | null; payment_plan?: unknown; partner_show_standard?: boolean | null }): InvoiceForPDF {
   const rows = clientRows(est.line_items, !!est.totals_only);
   const tiers = tiersOf(est.line_items);
   return {
@@ -70,6 +75,8 @@ export function estimateForClientPdf(est: Pick<ClientEstimate, 'estimate_number'
       ...(r.tier ? { tier: r.tier } : {}),
       ...(r.optional ? { optional: true, source: r.source } : {}),
       ...(r.range ? { range: r.range } : {}),
+      // Partner pricing (079): the two prices travel, so the page and PDF can show "Standard · Partner".
+      ...(r.reference ? (() => { const src = est.line_items[r.source ?? -1] ?? est.line_items.find((l) => l.name === r.name); return src ? { standard_cents: src.standard_cents, partner_cents: src.partner_cents } : {}; })() : {}),
       ...(r.phase ? { phase: r.phase, ...(r.phase_terms ? { phase_terms: r.phase_terms } : {}), ...(r.phase_timeline ? { phase_timeline: r.phase_timeline } : {}) } : {}),
     })),
     // Worked out from the full lines here, since the rows may be collapsed.
@@ -79,6 +86,7 @@ export function estimateForClientPdf(est: Pick<ClientEstimate, 'estimate_number'
       return { tier, total_cents: tierTotal(est.line_items, tier), label: rangeText(ends.low, ends.high) };
     }) : null,
     selection: est.selection ?? null,
+    show_standard: est.partner_show_standard !== false,
     deposit_percent: est.deposit_percent ?? null,
     payment_plan: est.payment_plan ?? null,
   };

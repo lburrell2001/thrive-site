@@ -1183,3 +1183,19 @@
 .paper strong, .paper .lineName { letter-spacing: -0.065em; }
 .matrix th.matrixCorner { font-size: 11.5px; font-weight: 600; color: #6b6b6b; }
 .matrixTitle { letter-spacing: -0.065em; }
+
+/* Subcontractor pricing (079) */
+.partnerBox { display: grid; gap: 8px; margin: 0 0 14px; padding: 12px 14px; border: 1.5px solid #3943b7; border-radius: 16px; }
+.partnerSocial { display: flex; flex-wrap: wrap; gap: 6px; }
+.lineRef { margin-top: 2px; font-size: 11.5px; font-weight: 700; color: #3943b7; }
+.socialDialog { max-width: 720px; width: 100%; max-height: 90vh; overflow-y: auto; display: grid; gap: 14px; }
+.socialRow { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.socialRow > label, .socialRow > div { display: grid; gap: 4px; }
+.socialMonths { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; margin-top: 4px; }
+.socialMonths label { display: grid; gap: 2px; width: 92px; }
+.socialMonths small { font-size: 11.5px; font-weight: 600; color: #6b6b6b; }
+.socialCount { font-size: 13px; font-weight: 700; color: #0a0a0a; padding-bottom: 10px; }
+.socialLines { display: grid; gap: 10px; margin-top: 6px; }
+.socialLine { display: grid; gap: 4px; }
+.socialLineHead { display: flex; justify-content: space-between; gap: 10px; font-size: 13.5px; }
+.linkBtn { justify-self: start; border: 0; background: none; padding: 0; font: inherit; font-size: 12.5px; font-weight: 600; color: #3943b7; text-decoration: underline; cursor: pointer; }

@@ -5,6 +5,7 @@ import { paymentPlanSchema, type PlanPayment } from './paymentPlan';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import { lineItemsSchema, totalCents, type LineItem } from './lineItems';
+import { socialConfigsSchema, type SocialConfig } from './partnerSocial';
 
 export const ESTIMATE_STATUSES = ['draft', 'sent', 'accepted', 'declined', 'invoiced'] as const;
 export type EstimateStatus = (typeof ESTIMATE_STATUSES)[number];
@@ -37,6 +38,10 @@ export type Estimate = {
   crm_deal_id?: string | null;
   /** Migration 051: the key in the client's link, /e/<id>?t=<access_token>. */
   access_token?: string | null;
+  /** Migration 079: subcontractor pricing on, the "Standard · Partner" note shown, and the partner social settings. */
+  partner_pricing?: boolean;
+  partner_show_standard?: boolean;
+  partner_social?: SocialConfig[] | null;
   created_at: string;
   updated_at: string;
 };
@@ -59,6 +64,10 @@ export const estimateSchema = z.object({
   payment_plan: paymentPlanSchema.nullable().optional(),
   /** Migration 049: the deal to file it under (else the insert trigger picks one). */
   crm_deal_id: z.string().uuid().nullable().optional(),
+  /** Migration 079: subcontractor pricing. */
+  partner_pricing: z.boolean().optional(),
+  partner_show_standard: z.boolean().optional(),
+  partner_social: socialConfigsSchema.nullable().optional(),
   /** Migration 062: made from these phases of a phased estimate (not stored on this row). */
   from_phases: z.object({ estimate_id: z.string().uuid(), phases: z.array(z.string().trim().min(1).max(80)).min(1).max(50) }).optional(),
 });
@@ -89,12 +98,14 @@ export async function nextEstimateNumber(db: SupabaseClient): Promise<string> {
 }
 
 /** Before migration 047 (totals_only) or 064 (deposit_percent) the column isn't there: save without it. */
-const OPTIONAL_COLUMNS = ['totals_only', 'deposit_percent', 'payment_plan'] as const;
+const OPTIONAL_COLUMNS = ['totals_only', 'deposit_percent', 'payment_plan', 'partner_pricing', 'partner_show_standard', 'partner_social'] as const;
 export const missingTotalsOnly = (message: string) => OPTIONAL_COLUMNS.some((c) => message.includes(c));
 
 export function withoutTotalsOnly<T extends Record<string, unknown>>(row: T, message = ''): T {
   const copy = { ...row };
-  for (const c of OPTIONAL_COLUMNS) if (!message || message.includes(c)) delete copy[c];
+  // The partner columns (079) come together: one missing means all of them are.
+  const partner = /partner_/.test(message);
+  for (const c of OPTIONAL_COLUMNS) if (!message || message.includes(c) || (partner && c.startsWith('partner_'))) delete copy[c];
   return copy;
 }
 

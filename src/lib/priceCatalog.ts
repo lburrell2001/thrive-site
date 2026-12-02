@@ -39,6 +39,10 @@ export type PriceItem = {
   notes: string;
   /** Default payment terms (migration 070): the deposit % an estimate takes when this is added. */
   deposit_percent?: number | null;
+  /** Subcontractor pricing (migration 079): the price for agency partners (null = same as standard)… */
+  partner_price?: number | null;
+  /** …and items only offered when subcontractor pricing is on. */
+  partner_only?: boolean;
 };
 
 export type RuleType = 'requires' | 'suggests';
@@ -65,6 +69,8 @@ export const itemInput = z.object({
   unit: z.string().trim().max(40).nullable().transform((u) => u || null),
   notes: z.string().max(4000).default(''),
   deposit_percent: z.number().gt(0).lt(100).nullable().default(null),
+  partner_price: z.number().min(0).max(1_000_000).nullable().default(null),
+  partner_only: z.boolean().default(false),
 });
 
 // ── Money ──────────────────────────────────────────────────────────────────
@@ -95,8 +101,21 @@ export function priceLabel(item: Pick<PriceItem, 'price' | 'price_type' | 'hours
 
 const clean = (s: string) => s.replace(/[|\t\r\n]+/g, ' ').trim();
 
-/** One catalog item as a typed line, ready for the parser. */
-export function itemLine(item: PriceItem, qty = 1): string {
+/** The item's partner price in cents for `qty`, or null when it has none (or it's the same as standard). */
+export function partnerCents(item: PriceItem, qty = 1): number | null {
+  if (item.partner_price === null || item.partner_price === undefined) return null;
+  if (item.price_type === 'included' || item.price_type === 'percent') return null;
+  const q = Math.max(1, Math.floor(qty) || 1);
+  const unit = item.price_type === 'hourly' ? Math.round((item.hours ?? 1) * item.partner_price * 100) : Math.round(item.partner_price * 100);
+  return unit * q;
+}
+
+/**
+ * One catalog item as a typed line, ready for the parser. With a partner
+ * price, the line also carries "| Standard $650 | Partner $450" so
+ * subcontractor pricing can switch it later; `partner` puts it at the partner price.
+ */
+export function itemLine(item: PriceItem, qty = 1, partner = false): string {
   const q = Math.max(1, Math.floor(qty) || 1);
   let name = clean(item.name);
   // Hourly lines carry the quantity in their hours.
@@ -109,10 +128,14 @@ export function itemLine(item: PriceItem, qty = 1): string {
   if (item.price_type === 'included' || item.price === null) price = 'Included';
   // A percentage discount: its amount comes from the other lines (lineItems.ts applyPercents).
   else if (item.price_type === 'percent') price = `${item.price}% off`;
-  else if (item.price_type === 'hourly') price = `${(item.hours ?? 1) * q}h @ ${dollars(item.price)}`;
-  else price = dollars((unitCents(item) * q) / 100);
+  else if (item.price_type === 'hourly') price = `${(item.hours ?? 1) * q}h @ ${dollars(partner && item.partner_price != null ? item.partner_price : item.price)}`;
+  else price = dollars(((partner ? partnerCents(item, q) ?? unitCents(item) * q : unitCents(item) * q)) / 100);
 
-  return [name, desc, price].filter(Boolean).join(' | ');
+  // Standard and partner prices, when they differ, so the line can switch.
+  const p = partnerCents(item, q);
+  const std = unitCents(item) * q;
+  const ref = p !== null && p !== std ? [`Standard ${dollars(std / 100)}`, `Partner ${dollars(p / 100)}`] : [];
+  return [name, desc, price, ...ref].filter(Boolean).join(' | ');
 }
 
 /** "Extra page (x3) (Optional)" → "Extra page": the catalog name behind a typed line. */
