@@ -27,7 +27,7 @@ export const partnerRatesSchema = z.object({
 });
 export type PartnerRates = z.infer<typeof partnerRatesSchema>;
 
-export const DEFAULT_PARTNER_RATES: PartnerRates = { post: 30, branded: 45, planning: 75, communityFew: 50, communityDaily: 100, crossPost: 100 };
+export const DEFAULT_PARTNER_RATES: PartnerRates = { post: 30, branded: 30, planning: 75, communityFew: 50, communityDaily: 100, crossPost: 100 };
 
 export const RATE_LABELS: Record<keyof PartnerRates, string> = {
   post: 'Post creation + scheduling, per post',
@@ -92,15 +92,21 @@ export function mixWarning(c: SocialConfig): string | null {
   return m === t ? null : `The post mix adds up to ${m}, but there are ${t} posts`;
 }
 
+/**
+ * The lines' names, short like a receipt with the count in brackets:
+ * "Post creation (28 posts)". The comparison table reads the bracket as the
+ * cell's note, so each option's line sits on the same row.
+ */
 export const SOCIAL_LINE_NAMES = {
-  planning: 'Social media: content planning & calendar',
-  posts: 'Social media: post creation & scheduling',
-  community: 'Social media: community management',
-  cross: 'Social media: cross-posting',
+  planning: 'Content planning',
+  posts: 'Post creation',
+  community: 'Community management',
+  cross: 'Cross-posting to Instagram',
 } as const;
 export type SocialLineKey = keyof typeof SOCIAL_LINE_NAMES;
-/** Is this one of the lines the social settings write? */
-export const isSocialLine = (name: string) => Object.values(SOCIAL_LINE_NAMES).some((n) => name === n || name.startsWith(`${n} `));
+/** Is this one of the lines the social settings write? (Also the older "Social media: …" names.) */
+export const isSocialLine = (name: string) =>
+  Object.values(SOCIAL_LINE_NAMES).some((n) => name === n || name.startsWith(`${n} (`)) || /^social media: (content planning|post creation|community management|cross-posting)/i.test(name);
 
 const money = (d: number) => `$${d.toLocaleString('en-US', { maximumFractionDigits: 2 })}`;
 const PLATFORM: Record<SocialConfig['platforms'], string> = { facebook: 'Facebook', instagram: 'Instagram', both: 'Facebook and Instagram' };
@@ -134,7 +140,7 @@ export function socialLines(c: SocialConfig, rates: PartnerRates): { key: Social
   return out.map((o) => ({
     key: o.key, auto: o.auto,
     line: {
-      name: SOCIAL_LINE_NAMES[o.key],
+      name: `${SOCIAL_LINE_NAMES[o.key]} (${o.key === 'posts' ? `${total} posts` : `${n} month${n === 1 ? '' : 's'}`})`,
       description: c.edited[o.key] ?? o.auto,
       hours: null, rate_cents: null, amount_cents: o.cents,
       category: 'Social media',
