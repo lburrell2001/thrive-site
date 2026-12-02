@@ -17,7 +17,7 @@ import {
 import pl from './priceList.module.css';
 import { DEFAULT_PARTNER_RATES, RATE_LABELS, type PartnerRates } from '@/lib/partnerSocial';
 
-type Data = Catalog & { ready: boolean; partner_rates?: PartnerRates; partner_ready?: boolean };
+type Data = Catalog & { ready: boolean; partner_rates?: PartnerRates; partner_ready?: boolean; nonprofit_percent?: number };
 
 type ItemForm = {
   category_id: string; name: string; description: string; price: string; price_type: PriceType;
@@ -27,6 +27,8 @@ type ItemForm = {
   /** Subcontractor pricing (079): the partner price, blank = same as standard; and partner-only. */
   partner: string;
   partnerOnly: boolean;
+  /** Never discounted (080): rush fees, pass-through costs. */
+  noDiscount: boolean;
 };
 
 const formFor = (item: PriceItem): ItemForm => ({
@@ -37,11 +39,12 @@ const formFor = (item: PriceItem): ItemForm => ({
   deposit: item.deposit_percent ? String(item.deposit_percent) : '',
   partner: item.partner_price === null || item.partner_price === undefined ? '' : String(item.partner_price),
   partnerOnly: !!item.partner_only,
+  noDiscount: !!item.no_discount,
 });
 
 const blankForm = (category_id: string): ItemForm => ({
   category_id, name: '', description: '', price: '', price_type: 'flat', hours: '',
-  is_optional: false, is_active: true, unit: '', notes: '', deposit: '', partner: '', partnerOnly: false,
+  is_optional: false, is_active: true, unit: '', notes: '', deposit: '', partner: '', partnerOnly: false, noDiscount: false,
 });
 
 function itemBody(f: ItemForm) {
@@ -60,6 +63,7 @@ function itemBody(f: ItemForm) {
     deposit_percent: (() => { const n = num(f.deposit); return n !== null && n > 0 && n < 100 ? n : null; })(),
     partner_price: f.price_type === 'included' || f.price_type === 'percent' ? null : num(f.partner),
     partner_only: f.partnerOnly,
+    no_discount: f.noDiscount,
   };
 }
 
@@ -183,6 +187,8 @@ export default function PriceListPage() {
             <span className={w.muted}>{activeCount} active item{activeCount === 1 ? '' : 's'} in {categories.length} categories</span>
           </div>
 
+          <NonprofitCard percent={data.nonprofit_percent ?? 15} busy={busy}
+            onSave={(percent) => run({ action: 'set_nonprofit_percent', percent }, 'Nonprofit discount saved.')} />
           <PartnerRatesCard rates={data.partner_rates ?? DEFAULT_PARTNER_RATES} busy={busy}
             onSave={(rates) => run({ action: 'set_partner_rates', rates }, 'Partner rates saved.')} />
           {data.partner_ready === false && (
@@ -204,7 +210,7 @@ export default function PriceListPage() {
                 ) : (
                   <div className={pl.catHead}>
                     <div>
-                      <h2 className={pl.catTitle}>{c.name}</h2>
+                      <h2 className={pl.catTitle}>{c.name}{c.website_type && <span className={`${pl.badge} ${c.website_type === 'hosted' ? pl.badgeHosted : pl.badgeCode}`}>{c.website_type === 'hosted' ? 'Hosted platform' : 'Built from code'}</span>}</h2>
                       {c.description && <p className={pl.catNote}>{c.description}</p>}
                     </div>
                     <div className={pl.actions}>
@@ -225,7 +231,8 @@ export default function PriceListPage() {
                         <div className={pl.itemMain}>
                           <strong>{item.name}</strong>
                           {item.is_optional && <span className={pl.badge}>Optional</span>}
-                          {item.partner_only && <span className={`${pl.badge} ${pl.badgePartner}`}>Partner only</span>}
+                {item.partner_only && <span className={`${pl.badge} ${pl.badgePartner}`}>Partner only</span>}
+                          {item.no_discount && <span className={pl.badge}>No discount</span>}
                           {!item.is_active && <span className={`${pl.badge} ${pl.badgeOff}`}>Off</span>}
                           {item.description && <span className={pl.itemDesc}>{item.description}</span>}
                           {item.notes && <span className={pl.itemNotes}>Note: {item.notes}</span>}
@@ -372,6 +379,7 @@ function ItemEditor({ item, categoryId, catalog, categories, busy, onSave, onCan
       <div className={pl.checks}>
         <label><input type="checkbox" checked={f.is_optional} onChange={(e) => set('is_optional', e.target.checked)} /> Optional add-on</label>
         <label><input type="checkbox" checked={f.is_active} onChange={(e) => set('is_active', e.target.checked)} /> Active (shows in the builder)</label>
+        <label><input type="checkbox" checked={f.noDiscount} onChange={(e) => set('noDiscount', e.target.checked)} /> No discount (never taken off by a % discount: rush fees, pass-through costs)</label>
         <label><input type="checkbox" checked={f.partnerOnly} onChange={(e) => setF((x) => ({ ...x, partnerOnly: e.target.checked, partner: e.target.checked ? '' : x.partner }))} /> Partner only (shows when subcontractor pricing is on)</label>
       </div>
       <label className={pl.full}>
@@ -460,6 +468,28 @@ function PartnerRatesCard({ rates, busy, onSave }: { rates: PartnerRates; busy: 
           ))}
         </ul>
       )}
+    </section>
+  );
+}
+
+/** The nonprofit discount's default % (080); each estimate can change it. */
+function NonprofitCard({ percent, busy, onSave }: { percent: number; busy: boolean; onSave: (p: number) => void }) {
+  const [v, setV] = useState(String(percent));
+  const n = Number(v.replace(/[%\s]/g, ''));
+  const valid = n > 0 && n <= 100 && n !== percent;
+  return (
+    <section className={`${w.card} ${pl.category}`}>
+      <div className={pl.catHead}>
+        <div>
+          <h2 className={pl.catTitle}>Nonprofit discount</h2>
+          <p className={pl.catNote}>Turns on by itself for contacts marked Nonprofit; each estimate can change the %. It comes off Thrive’s service fees only, never rush fees, ad spend, printing, subscriptions, domains or other third-party costs.</p>
+        </div>
+        <div className={pl.actions} style={{ alignItems: 'center' }}>
+          <input className={p.input} style={{ width: 80 }} inputMode="decimal" value={v} aria-label="Default nonprofit discount %" onChange={(e) => setV(e.target.value)} />
+          <span>%</span>
+          <button type="button" className={`${p.btn} ${p.btnSmall}`} disabled={!valid || busy} onClick={() => onSave(n)}>Save</button>
+        </div>
+      </div>
     </section>
   );
 }

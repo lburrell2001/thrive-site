@@ -73,6 +73,8 @@ export type LineItem = {
   /** Partner pricing (Dec 2026): the line's standard and partner prices (quantity included), from the price list. Typed "| Standard $650 | Partner $450". */
   standard_cents?: number;
   partner_cents?: number;
+  /** Never taken off by a percent discount (migration 080): rush fees, pass-through costs. Typed "| No discount". */
+  no_discount?: boolean;
 };
 
 /**
@@ -138,14 +140,16 @@ function cents(minus1: string | undefined, minus2: string | undefined, n: string
 
 const hoursOf = (n: string) => Math.round(parseFloat(n.replace(/,/g, '')) * 100) / 100;
 
-type Money = { hours?: number; rate?: number; price?: number; included?: boolean; percent?: number; standard?: number; partner?: number };
+type Money = { hours?: number; rate?: number; price?: number; included?: boolean; percent?: number; standard?: number; partner?: number; noDiscount?: boolean };
 
 /** What a field says about money or time, or null if it's words. */
+const RE_NO_DISCOUNT = /^no[\s-]*discount$/i;
 const RE_STANDARD = new RegExp(String.raw`^standard\s*:?\s*\$?\s*(${NUM})$`, 'i');
 const RE_PARTNER = new RegExp(String.raw`^partner\s*:?\s*\$?\s*(${NUM})$`, 'i');
 
 function readField(field: string): Money | null {
   let m: RegExpMatchArray | null;
+  if (RE_NO_DISCOUNT.test(field)) return { noDiscount: true };
   if ((m = field.match(RE_STANDARD))) return { standard: cents(undefined, undefined, m[1]) };
   if ((m = field.match(RE_PARTNER))) return { partner: cents(undefined, undefined, m[1]) };
   if ((m = field.match(RE_HOURS_AT))) return { hours: hoursOf(m[1]), rate: cents(m[2], m[3], m[4]) };
@@ -262,6 +266,7 @@ export function parseLineItems(text: string): { items: LineItem[]; problems: Lin
       ...phaseFields(phase),
       ...(money.standard !== undefined ? { standard_cents: money.standard } : {}),
       ...(money.partner !== undefined ? { partner_cents: money.partner } : {}),
+      ...(money.noDiscount ? { no_discount: true } : {}),
     });
     lineOf.push(line);
   });
@@ -287,7 +292,8 @@ export function applyPercents<T extends LineItem>(items: T[], selection?: LineSe
   // The base is what's in the total: with tiers or extras, the chosen (or default) lines only.
   const inTotal = includedSet(items, selection);
   // Phases (migration 062): a discount comes off its own phase only.
-  const baseOf = (phase: string | undefined) => items.reduce((sum, it, i) => (!inTotal.has(i) || it.percent || isMonthly(it) || it.amount_cents <= 0 || (it.phase ?? '') !== (phase ?? '') ? sum : sum + it.amount_cents), 0);
+  // Never discounted (080): rush fees and pass-through costs (isNoDiscount).
+  const baseOf = (phase: string | undefined) => items.reduce((sum, it, i) => (!inTotal.has(i) || it.percent || isMonthly(it) || it.amount_cents <= 0 || isNoDiscount(it) || (it.phase ?? '') !== (phase ?? '') ? sum : sum + it.amount_cents), 0);
   return items.map((it) => (it.percent ? { ...it, hours: null, rate_cents: null, amount_cents: -Math.round((baseOf(it.phase) * it.percent) / 100) } : it));
 }
 
@@ -590,6 +596,7 @@ export function lineText(it: LineItem): string {
   const ref = [
     it.standard_cents !== undefined ? `Standard ${money(it.standard_cents)}` : '',
     it.partner_cents !== undefined ? `Partner ${money(it.partner_cents)}` : '',
+    it.no_discount ? 'No discount' : '',
   ];
   const main = [tagged, first && it.hide_description ? `~${first}` : first, price, ...ref].filter(Boolean).join(' | ');
   return [main, ...more.map((d) => `  - ${d}`)].join('\n');
@@ -787,6 +794,7 @@ export const lineItemSchema = z.object({
   phase_timeline: z.string().trim().max(80).optional(),
   standard_cents: z.number().int().min(0).max(100_000_000).optional(),
   partner_cents: z.number().int().min(0).max(100_000_000).optional(),
+  no_discount: z.boolean().optional(),
 });
 
 export const lineSelectionSchema = z.object({
@@ -904,4 +912,27 @@ export function repriceForPartner(items: LineItem[], on: boolean): { items: Line
     return { ...it, amount_cents: to };
   });
   return { items: out, changed };
+}
+
+// ── What a discount never touches (migration 080) ────────────────────────────
+// Every percent discount (nonprofit, friends & family…) comes off Thrive's own
+// service fees only: never rush fees, ad spend, printing, platform or app
+// subscriptions, domain registration or other third-party costs.
+
+const RE_RUSH = /^(priority\s+)?rush\b/i;
+const RE_PASS_THROUGH = /\b(ad spend|ads? budget|printing( costs?)?|print run|subscription|domain (registration|renewal|fee)|app (fee|subscription)|third[- ]party|pass[- ]through|reimburse(ment|d)?)\b/i;
+
+export function isNoDiscount(it: Pick<LineItem, 'name' | 'category' | 'no_discount'>): boolean {
+  return !!it.no_discount || RE_RUSH.test(it.name) || /^rush fees$/i.test(it.category ?? '') || RE_PASS_THROUGH.test(it.name);
+}
+
+/** The nonprofit discount's line (080), always the last line: "Nonprofit discount (15%)". */
+export const NONPROFIT_LINE = /^nonprofit discount\b/i;
+export const nonprofitLine = (percent: number): LineItem => ({
+  name: `Nonprofit discount (${Number(percent.toFixed(2))}%)`, description: '', hours: null, rate_cents: null, amount_cents: 0, percent,
+});
+/** The lines with the nonprofit discount on (at that %) or off. */
+export function withNonprofit(items: LineItem[], percent: number | null): LineItem[] {
+  const rest = items.filter((it) => !NONPROFIT_LINE.test(it.name));
+  return applyPercents(percent ? [...rest, nonprofitLine(percent)] : rest);
 }

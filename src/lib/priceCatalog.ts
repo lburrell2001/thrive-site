@@ -20,7 +20,7 @@ export const PRICE_TYPE_LABEL: Record<PriceType, string> = {
   flat: 'Flat', hourly: 'Hourly', included: 'Included', monthly: 'Monthly', percent: 'Percent off',
 };
 
-export type PriceCategory = { id: string; name: string; description: string; sort_order: number };
+export type PriceCategory = { id: string; name: string; description: string; sort_order: number; /** 080: 'code' | 'hosted' website services. */ website_type?: 'code' | 'hosted' | null };
 
 export type PriceItem = {
   id: string;
@@ -43,6 +43,8 @@ export type PriceItem = {
   partner_price?: number | null;
   /** …and items only offered when subcontractor pricing is on. */
   partner_only?: boolean;
+  /** Never taken off by a percent discount (080): rush fees, pass-through costs. */
+  no_discount?: boolean;
 };
 
 export type RuleType = 'requires' | 'suggests';
@@ -71,6 +73,7 @@ export const itemInput = z.object({
   deposit_percent: z.number().gt(0).lt(100).nullable().default(null),
   partner_price: z.number().min(0).max(1_000_000).nullable().default(null),
   partner_only: z.boolean().default(false),
+  no_discount: z.boolean().default(false),
 });
 
 // ── Money ──────────────────────────────────────────────────────────────────
@@ -135,7 +138,7 @@ export function itemLine(item: PriceItem, qty = 1, partner = false): string {
   const p = partnerCents(item, q);
   const std = unitCents(item) * q;
   const ref = p !== null && p !== std ? [`Standard ${dollars(std / 100)}`, `Partner ${dollars(p / 100)}`] : [];
-  return [name, desc, price, ...ref].filter(Boolean).join(' | ');
+  return [name, desc, price, ...ref, item.no_discount ? 'No discount' : ''].filter(Boolean).join(' | ');
 }
 
 /** "Extra page (x3) (Optional)" → "Extra page": the catalog name behind a typed line. */

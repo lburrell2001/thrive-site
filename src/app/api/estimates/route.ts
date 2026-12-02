@@ -19,13 +19,17 @@ export async function GET(req: Request) {
   const [estimates, clientsFirst, contactsFirst] = await Promise.all([
     db.from('estimates').select('*').order('created_at', { ascending: false }).limit(100),
     clientQuery('id, full_name, company_name, billing_address'),
-    db.from('crm_contacts').select('id, name, company, email, portal_client_id, billing_address, tags').order('name').limit(2000),
+    db.from('crm_contacts').select('id, name, company, email, portal_client_id, billing_address, tags, is_nonprofit, nonprofit_verified').order('name').limit(2000),
   ]);
 
   // Billing address once 071 is in.
   const clients = clientsFirst.error ? await clientQuery('id, full_name, company_name') : clientsFirst;
   // Contacts' billing address once 072 is in.
-  const contacts = contactsFirst.error ? await db.from('crm_contacts').select('id, name, company, email, portal_client_id, tags').order('name').limit(2000) : contactsFirst;
+  // Nonprofit (080), billing address (072) and tags, falling back before each exists.
+  const contactCols = async (cols: string) => (await db.from('crm_contacts').select(cols).order('name').limit(2000)) as unknown as typeof contactsFirst;
+  let contacts = contactsFirst;
+  if (contacts.error) contacts = await contactCols('id, name, company, email, portal_client_id, billing_address, tags');
+  if (contacts.error) contacts = await contactCols('id, name, company, email, portal_client_id, tags');
 
   // Lines and notes only exist once 039 is in.
   const recent = (columns: string) => db.from('portal_invoices').select(columns).order('created_at', { ascending: false }).limit(30);

@@ -11,7 +11,9 @@ import s from './billing.module.css';
 import { partnerCents, priceLabel, unitCents, type Catalog, type PriceItem } from '@/lib/priceCatalog';
 import { formatLineMoney } from '@/lib/lineItems';
 
-export type Pick = { item: PriceItem; qty: number };
+export type Pick = { item: PriceItem; qty: number; /** Hosted website services (080): the platform, for the line's description. */ platform?: Platform };
+export type Platform = 'Wix' | 'Squarespace';
+export type WebsiteType = 'code' | 'hosted';
 
 export function PriceListDrawer({ catalog, onInsert, onClose, partner = false }: {
   catalog: Catalog;
@@ -23,6 +25,11 @@ export function PriceListDrawer({ catalog, onInsert, onClose, partner = false }:
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<string>('all');
   const [picked, setPicked] = useState<Map<string, number>>(new Map());
+  // Website type (080): only that type's website packages, add-ons and care plans.
+  const typed = catalog.categories.some((c) => c.website_type);
+  const [webType, setWebType] = useState<WebsiteType>('code');
+  const [platform, setPlatform] = useState<Platform>('Squarespace');
+  const typeOk = (c: { website_type?: WebsiteType | null }) => !c.website_type || c.website_type === webType;
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
@@ -32,7 +39,7 @@ export function PriceListDrawer({ catalog, onInsert, onClose, partner = false }:
     return () => { window.removeEventListener('keydown', onKey); document.body.style.overflow = prev; };
   }, [onClose]);
 
-  const categories = useMemo(() => [...catalog.categories].sort((a, b) => a.sort_order - b.sort_order), [catalog]);
+  const categories = useMemo(() => [...catalog.categories].sort((a, b) => a.sort_order - b.sort_order).filter(typeOk), [catalog, webType]); // eslint-disable-line react-hooks/exhaustive-deps
   const q = query.trim().toLowerCase();
   const groups = categories
     .filter((c) => q || tab === 'all' || tab === c.id)
@@ -58,7 +65,10 @@ export function PriceListDrawer({ catalog, onInsert, onClose, partner = false }:
     setPicked((cur) => new Map(cur).set(item.id, Math.max(1, Math.min(999, Math.floor(qty) || 1))));
   }
 
-  const picks: Pick[] = [...picked].map(([id, qty]) => ({ item: catalog.items.find((i) => i.id === id)!, qty })).filter((x) => x.item);
+  const hostedCat = new Set(catalog.categories.filter((c) => c.website_type === 'hosted').map((c) => c.id));
+  const picks: Pick[] = [...picked].map(([id, qty]) => ({ item: catalog.items.find((i) => i.id === id)!, qty }))
+    .filter((x) => x.item && typeOk(catalog.categories.find((c) => c.id === x.item.category_id) ?? {}))
+    .map((x) => (hostedCat.has(x.item.category_id) ? { ...x, platform } : x));
   const priceOf = (item: PriceItem, qty: number) => (partner ? partnerCents(item, qty) ?? unitCents(item) * qty : unitCents(item) * qty);
   const pickedTotal = picks.reduce((sum, x) => sum + priceOf(x.item, x.qty), 0);
 
@@ -71,6 +81,25 @@ export function PriceListDrawer({ catalog, onInsert, onClose, partner = false }:
         </div>
         <input className={p.input} type="search" placeholder="Search services, add-ons, fees…" value={query}
           onChange={(e) => setQuery(e.target.value)} autoFocus aria-label="Search the price list" />
+        {typed && (
+          <div className={s.webType}>
+            <span className={s.webTypeLabel}>Website type</span>
+            <div className={s.quickDates} role="radiogroup" aria-label="Website type">
+              {(['code', 'hosted'] as const).map((t) => (
+                <button key={t} type="button" role="radio" aria-checked={webType === t} className={`${s.chip} ${webType === t ? s.chipOn : ''}`}
+                  onClick={() => { setWebType(t); setTab('all'); }}>{t === 'code' ? 'Built from code' : 'Hosted platform (Wix / Squarespace)'}</button>
+              ))}
+            </div>
+            {webType === 'hosted' && (
+              <div className={s.quickDates} role="radiogroup" aria-label="Platform">
+                {(['Wix', 'Squarespace'] as const).map((pf) => (
+                  <button key={pf} type="button" role="radio" aria-checked={platform === pf} className={`${s.chip} ${platform === pf ? s.chipOn : ''}`}
+                    onClick={() => setPlatform(pf)}>{pf}</button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
         {!q && (
           <div className={s.drawerTabs} role="tablist" aria-label="Categories">
             <button type="button" role="tab" aria-selected={tab === 'all'} className={`${s.drawerTab} ${tab === 'all' ? s.drawerTabOn : ''}`} onClick={() => setTab('all')}>All</button>

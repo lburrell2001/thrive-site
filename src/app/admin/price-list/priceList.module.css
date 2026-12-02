@@ -150,3 +150,6 @@
 .prices .price small { font-size: 11px; font-weight: 600; color: #6b6b6b; }
 .pricePartner { color: #3943b7; }
 .badgePartner { background: #3943b7; color: #fff; }
+/* Website types (080) */
+.badgeCode { background: #0a0a0a; color: #fff; vertical-align: middle; }
+.badgeHosted { background: #fd6100; color: #fff; vertical-align: middle; }

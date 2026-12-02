@@ -13,9 +13,10 @@ const missing = (message: string) => /price_(categories|items|item_rules)/.test(
 const NOT_READY = 'Run migration 047 in Supabase to use the price list.';
 const ITEM_COLUMNS = 'id, category_id, name, description, price, price_type, hours, is_optional, is_active, sort_order, unit, notes';
 /** Before 070 there's no deposit_percent column, before 079 no partner columns: save without them. */
-const noTerms = (message: string) => /deposit_percent|partner_price|partner_only/.test(message);
+const noTerms = (message: string) => /deposit_percent|partner_price|partner_only|no_discount/.test(message);
 const withoutNew = (row: Record<string, unknown>, message: string) => {
-  if (/partner_price|partner_only/.test(message)) { delete row.partner_price; delete row.partner_only; }
+  if (/no_discount/.test(message)) delete row.no_discount;
+  else if (/partner_price|partner_only/.test(message)) { delete row.partner_price; delete row.partner_only; }
   else delete row.deposit_percent;
 };
 
@@ -24,9 +25,12 @@ export async function GET(req: Request) {
   if (!auth.ok) return auth.response;
   const db = auth.db;
   const [categories, items, rules] = await Promise.all([
-    db.from('price_categories').select('id, name, description, sort_order').order('sort_order'),
-    // Newest columns first (079 partner prices, 070 payment terms), falling back before they exist.
-    db.from('price_items').select(`${ITEM_COLUMNS}, deposit_percent, partner_price, partner_only`).order('sort_order')
+    // Website type (080) once it's there.
+    db.from('price_categories').select('id, name, description, sort_order, website_type').order('sort_order')
+      .then(async (r) => (r.error && /website_type/.test(r.error.message) ? db.from('price_categories').select('id, name, description, sort_order').order('sort_order') : r)),
+    // Newest columns first (080 no discount, 079 partner prices, 070 payment terms), falling back before they exist.
+    db.from('price_items').select(`${ITEM_COLUMNS}, deposit_percent, partner_price, partner_only, no_discount`).order('sort_order')
+      .then(async (r) => (r.error && /no_discount/.test(r.error.message) ? db.from('price_items').select(`${ITEM_COLUMNS}, deposit_percent, partner_price, partner_only`).order('sort_order') : r))
       .then(async (r) => (r.error && /partner_/.test(r.error.message) ? db.from('price_items').select(`${ITEM_COLUMNS}, deposit_percent`).order('sort_order') : r))
       .then(async (r) => (r.error && /deposit_percent/.test(r.error.message) ? db.from('price_items').select(ITEM_COLUMNS).order('sort_order') : r)),
     db.from('price_item_rules').select('id, item_id, rule_type, related_item_id'),
@@ -35,6 +39,10 @@ export async function GET(req: Request) {
   // The partner social media rates (admin_config, no migration).
   const { data: rateRow } = await db.from('admin_config').select('value').eq('key', 'partner_rates').maybeSingle();
   const rates = partnerRatesSchema.safeParse((() => { try { return JSON.parse(String(rateRow?.value ?? 'null')); } catch { return null; } })());
+  // The nonprofit discount's default % (080; admin_config, no column). 15 until it's set.
+  const { data: npRow } = await db.from('admin_config').select('value').eq('key', 'nonprofit_percent').maybeSingle();
+  const npValue = Number(npRow?.value);
+  const nonprofitPercent = npValue > 0 && npValue <= 100 ? npValue : 15;
   if (error) {
     if (missing(error.message)) return NextResponse.json({ ok: true, data: { ready: false, categories: [], items: [], rules: [] } });
     return badRequest(error.message);
@@ -45,7 +53,8 @@ export async function GET(req: Request) {
     data: {
       ready: true,
       categories: categories.data,
-      items: ((items.data ?? []) as unknown as Record<string, unknown>[]).map((i) => ({ ...i, price: num(i.price), hours: num(i.hours), deposit_percent: num(i.deposit_percent), partner_price: num(i.partner_price), partner_only: !!i.partner_only })),
+      items: ((items.data ?? []) as unknown as Record<string, unknown>[]).map((i) => ({ ...i, price: num(i.price), hours: num(i.hours), deposit_percent: num(i.deposit_percent), partner_price: num(i.partner_price), partner_only: !!i.partner_only, no_discount: !!i.no_discount })),
+      nonprofit_percent: nonprofitPercent,
       rules: rules.data,
       partner_rates: rates.success ? rates.data : DEFAULT_PARTNER_RATES,
       // Partner prices can be saved once 079 is in.
@@ -69,6 +78,7 @@ const action = z.discriminatedUnion('action', [
   z.object({ action: z.literal('add_rule'), item_id: uuid, rule_type: z.enum(['requires', 'suggests']), related_item_id: uuid }),
   z.object({ action: z.literal('delete_rule'), id: uuid }),
   z.object({ action: z.literal('set_partner_rates'), rates: partnerRatesSchema }),
+  z.object({ action: z.literal('set_nonprofit_percent'), percent: z.number().gt(0).max(100) }),
 ]);
 
 /** Has this item's name been on a saved estimate or invoice? Then it's kept, just inactive. */
@@ -178,6 +188,16 @@ export async function POST(req: Request) {
         : await db.from('admin_config').insert({ key: 'partner_rates', value, updated_at: now });
       if (error) return fail(error.message);
       return NextResponse.json({ ok: true, data: body.rates });
+    }
+    case 'set_nonprofit_percent': {
+      const value = String(body.percent);
+      const now = new Date().toISOString();
+      const { data: existing } = await db.from('admin_config').select('key').eq('key', 'nonprofit_percent').maybeSingle();
+      const { error } = existing
+        ? await db.from('admin_config').update({ value, updated_at: now }).eq('key', 'nonprofit_percent')
+        : await db.from('admin_config').insert({ key: 'nonprofit_percent', value, updated_at: now });
+      if (error) return fail(error.message);
+      return NextResponse.json({ ok: true, data: { percent: body.percent } });
     }
     case 'delete_rule': {
       const { error } = await db.from('price_item_rules').delete().eq('id', body.id);

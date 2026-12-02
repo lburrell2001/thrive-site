@@ -164,6 +164,8 @@ export default function ServiceView({ config, about, faqs, pricing, photos, revi
             {sec.notes && sec.notes.map((n) => <p key={n} className={v.note}>{n}</p>)}
           </div>
         ))}
+        {/* Nonprofits (080): the discount itself is quoted, never listed. */}
+        <p className={v.note}>Have a registered nonprofit? <Link href={rd('/contact')} className={v.inlineLink}>Ask about special pricing</Link>.</p>
       </section>
 
       {/* ── Process: four colour stops on one line ── */}

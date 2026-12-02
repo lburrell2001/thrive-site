@@ -84,6 +84,10 @@ export interface CrmContact {
   job_title?: string | null;
   /** Billing address for their PDFs and receipts (migration 072; undefined before it). */
   billing_address?: string | null;
+  /** A nonprofit (migration 080): their estimates get the nonprofit discount by default; EIN and verified 501(c)(3). */
+  is_nonprofit?: boolean;
+  ein?: string | null;
+  nonprofit_verified?: boolean;
   email: string | null;
   phone: string | null;
   source: string;

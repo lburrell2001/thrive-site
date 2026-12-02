@@ -1199,3 +1199,13 @@
 .socialLine { display: grid; gap: 4px; }
 .socialLineHead { display: flex; justify-content: space-between; gap: 10px; font-size: 13.5px; }
 .linkBtn { justify-self: start; border: 0; background: none; padding: 0; font: inherit; font-size: 12.5px; font-weight: 600; color: #3943b7; text-decoration: underline; cursor: pointer; }
+/* Website type in "Add from price list" (080) */
+.webType { display: grid; gap: 6px; margin: 4px 0 8px; }
+.webTypeLabel { font-size: 12.5px; font-weight: 700; color: #0a0a0a; }
+/* Nonprofit discount (080) */
+.npPercent { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+.npPercent input { width: 72px; }
+.discountClash { display: grid; gap: 6px; padding: 10px 12px; border-radius: 12px; background: #fd6100; color: #fff; font-size: 13px; }
+.discountClash .chip { background: #fff; color: #0a0a0a; }
+.discountClash .chipOn { background: #0a0a0a; color: #fff; }
+.discountClash .linkBtn { color: #fff; }

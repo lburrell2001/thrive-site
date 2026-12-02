@@ -996,6 +996,10 @@ function DetailsSection({ contact: c, onSave }: { contact: CrmContact; onSave: (
   const [company, setCompany] = useState(c.company ?? '');
   const [jobTitle, setJobTitle] = useState(c.job_title ?? '');
   const [billingAddress, setBillingAddress] = useState(c.billing_address ?? '');
+  const [nonprofit, setNonprofit] = useState(!!c.is_nonprofit);
+  const [ein, setEin] = useState(c.ein ?? '');
+  const [verified, setVerified] = useState(!!c.nonprofit_verified);
+  const npDirty = nonprofit !== !!c.is_nonprofit || ein !== (c.ein ?? '') || verified !== !!c.nonprofit_verified;
   const [email, setEmail] = useState(c.email ?? '');
   const [phone, setPhone] = useState(c.phone ? formatPhone(c.phone) : '');
   const [source, setSource] = useState(c.source);
@@ -1010,7 +1014,7 @@ function DetailsSection({ contact: c, onSave }: { contact: CrmContact; onSave: (
     name !== c.name || company !== (c.company ?? '') || jobTitle !== (c.job_title ?? '') || email !== (c.email ?? '') ||
     phone !== (c.phone ? formatPhone(c.phone) : '') || source !== c.source || nextTags.join(',') !== c.tags.join(',') ||
     website !== (c.website ?? '') || instagram !== (c.instagram ? `@${c.instagram}` : '') || facebook !== (c.facebook ?? '') ||
-    billingAddress !== (c.billing_address ?? '');
+    billingAddress !== (c.billing_address ?? '') || npDirty;
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -1020,6 +1024,8 @@ function DetailsSection({ contact: c, onSave }: { contact: CrmContact; onSave: (
       // Only when changed, so other details save before migration 042.
       ...(jobTitle !== (c.job_title ?? '') ? { job_title: jobTitle } : {}),
       ...(billingAddress !== (c.billing_address ?? '') ? { billing_address: billingAddress } : {}),
+      // Nonprofit (080), only when changed so other details save before the migration.
+      ...(npDirty ? { is_nonprofit: nonprofit, ein: nonprofit ? ein : '', nonprofit_verified: nonprofit && verified } : {}),
     } as Partial<CrmContact>);
     setSaving(false);
   }
@@ -1069,6 +1075,24 @@ function DetailsSection({ contact: c, onSave }: { contact: CrmContact; onSave: (
             <span className={s.miniLabel}>Tags (comma separated)</span>
             <input className={p.input} value={tags} onChange={(e) => setTags(e.target.value)} placeholder="branding, retainer" />
           </label>
+          <div style={{ gridColumn: '1 / -1', display: 'grid', gap: 6 }}>
+            <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5, fontWeight: 600 }}>
+              <input type="checkbox" checked={nonprofit} onChange={(e) => setNonprofit(e.target.checked)} />
+              Nonprofit (their estimates get the nonprofit discount)
+            </label>
+            {nonprofit && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}>
+                <label style={{ display: 'grid', gap: 2 }}>
+                  <span className={s.miniLabel}>EIN (optional)</span>
+                  <input className={p.input} value={ein} onChange={(e) => setEin(e.target.value)} placeholder="12-3456789" style={{ width: 150 }} />
+                </label>
+                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5 }}>
+                  <input type="checkbox" checked={verified} onChange={(e) => setVerified(e.target.checked)} />
+                  Verified 501(c)(3)
+                </label>
+              </div>
+            )}
+          </div>
           <label style={{ gridColumn: '1 / -1' }}>
             <span className={s.miniLabel}>Billing address (on their estimates, invoices and receipts)</span>
             <textarea className={p.input} rows={2} style={{ resize: 'vertical' }} value={billingAddress} onChange={(e) => setBillingAddress(e.target.value)} placeholder={'123 Main St\nDallas, TX 75201'} />

@@ -19,7 +19,7 @@ import w from '../crm/workspace.module.css';
 import s from './billing.module.css';
 import { apiGet, apiSend, formatDate } from '../proposals/adminApi';
 import { Toast, useToast } from '../proposals/Toast';
-import { repriceForPartner, standardNote, depositPercentFromTerms, hasRange, rangeLines, rangeText, rangeTotals, setPhaseTimelineInText, addToGroupInText, amountText, categoryTotals, formatLineMoney, groupedText, hasChoices, isMonthly, isPhased, lineBlocks, lineItemsToText, lineText, parseLineItems, phaseLines, phaseTermsNote, phasesOf, selectLines, setPhaseInText, setPhaseTermsInText, setTierInText, matrixCellText, splitTotals, tierColor, tierMatrix, tierSections, tierTotal, tiersOf, totalCents, type LineBlock, type LineItem, type LineSelection } from '@/lib/lineItems';
+import { NONPROFIT_LINE, withNonprofit, repriceForPartner, standardNote, depositPercentFromTerms, hasRange, rangeLines, rangeText, rangeTotals, setPhaseTimelineInText, addToGroupInText, amountText, categoryTotals, formatLineMoney, groupedText, hasChoices, isMonthly, isPhased, lineBlocks, lineItemsToText, lineText, parseLineItems, phaseLines, phaseTermsNote, phasesOf, selectLines, setPhaseInText, setPhaseTermsInText, setTierInText, matrixCellText, splitTotals, tierColor, tierMatrix, tierSections, tierTotal, tiersOf, totalCents, type LineBlock, type LineItem, type LineSelection } from '@/lib/lineItems';
 import { DEFAULT_PARTNER_RATES, isSocialLine, mixTotal, mixWarning, monthsBetween, monthRange, socialLines, totalPosts, type PartnerRates, type SocialConfig } from '@/lib/partnerSocial';
 import type { Estimate, EstimateStatus } from '@/lib/estimates';
 import { isScopeWork, needsWorkDescription, scopeWorkProblem } from '@/lib/scopeWork';
@@ -36,7 +36,7 @@ import { dueNow, partWord, remainingCents } from '@/lib/invoiceDeposit';
 type Mode = 'estimate' | 'invoice';
 
 interface PortalClient { id: string; full_name: string; company_name: string; billing_address?: string | null }
-interface Contact { id: string; name: string; company: string | null; email: string | null; portal_client_id: string | null; billing_address?: string | null; tags?: string[] | null }
+interface Contact { id: string; name: string; company: string | null; email: string | null; portal_client_id: string | null; billing_address?: string | null; tags?: string[] | null; is_nonprofit?: boolean | null; nonprofit_verified?: boolean | null }
 interface InvoiceRow {
   id: string; client_id: string; invoice_number: string; project_name: string; amount_cents: number;
   invoice_date: string; due_date: string; status: string; line_items?: LineItem[] | null; notes?: string | null;
@@ -78,10 +78,39 @@ interface Draft {
   partnerPricing?: boolean;
   showStandard?: boolean;
   social?: SocialConfig[];
+  /** Nonprofit discount (080): on/off, this estimate's % ('' = the default), and which discount wins when both are on. */
+  nonprofitOn?: boolean;
+  nonprofitPercent?: string;
+  discountChoice?: 'partner' | 'nonprofit' | null;
 }
 
 /** The note subcontractor pricing adds (editable). */
 const PARTNER_NOTE = 'Partner pricing. Ad spend and printing are billed separately. Payment is due per invoice regardless of end-client payment.';
+/** The note the nonprofit discount adds (editable). */
+const NONPROFIT_NOTE = 'Nonprofit pricing applied for verified 501(c)(3) organizations.';
+const addNote = (notes: string, note: string) => (notes.includes(note) ? notes : [note, notes.trim()].filter(Boolean).join('\n\n'));
+const dropNote = (notes: string, note: string) => notes.replace(note, '').replace(/^\s+/, '');
+
+/**
+ * The lines with the discounts applied (079 / 080). Subcontractor pricing puts
+ * price list lines at their partner prices; the nonprofit discount adds its
+ * line. They don't stack: with both on, the lower total wins unless one was
+ * chosen, and both totals come back for the warning.
+ */
+function withDiscounts(items: LineItem[], d: { partnerPricing?: boolean; nonprofitOn?: boolean; discountChoice?: 'partner' | 'nonprofit' | null }, percent: number) {
+  const base = items.filter((it) => !NONPROFIT_LINE.test(it.name));
+  if (d.partnerPricing && d.nonprofitOn) {
+    const partner = repriceForPartner(base, true).items;
+    const nonprofit = withNonprofit(repriceForPartner(base, false).items, percent);
+    const tP = totalCents(partner); const tN = totalCents(nonprofit);
+    const pick = d.discountChoice ?? (tN < tP ? 'nonprofit' : 'partner');
+    return { items: pick === 'partner' ? partner : nonprofit, conflict: { partner: tP, nonprofit: tN, pick, chosen: !!d.discountChoice } };
+  }
+  if (d.partnerPricing) return { items: repriceForPartner(base, true).items, conflict: null };
+  if (d.nonprofitOn) return { items: withNonprofit(repriceForPartner(base, false).items, percent), conflict: null };
+  return { items: repriceForPartner(base, false).items, conflict: null };
+}
+
 /** A client tagged as a subcontract partner gets subcontractor pricing by default. */
 const isPartnerTag = (t: string) => /subcontract\s*partner|agency\s*partner/i.test(t);
 
@@ -211,11 +240,13 @@ export default function InvoiceBuilder() {
   const [fromPhases, setFromPhases] = useState<{ estimate_id: string; estimate_number: string; phases: string[]; crm_deal_id: string | null } | null>(null);
 
   const [partnerRates, setPartnerRates] = useState<PartnerRates>(DEFAULT_PARTNER_RATES);
+  /** The nonprofit discount's default % (080, Price list → Nonprofit discount). */
+  const [npDefault, setNpDefault] = useState(15);
   /** The "Partner – Social media management" form: which option it's for, or null when closed. */
   const [socialFor, setSocialFor] = useState<{ tier: string | null } | null>(null);
   useEffect(() => {
-    apiGet<Catalog & { ready: boolean; partner_rates?: PartnerRates }>('/api/price-list')
-      .then((c) => { if (c.partner_rates) setPartnerRates(c.partner_rates); if (c.ready) setCatalog(c); })
+    apiGet<Catalog & { ready: boolean; partner_rates?: PartnerRates; nonprofit_percent?: number }>('/api/price-list')
+      .then((c) => { if (c.partner_rates) setPartnerRates(c.partner_rates); if (c.nonprofit_percent) setNpDefault(c.nonprofit_percent); if (c.ready) setCatalog(c); })
       .catch(() => { /* the builder works without the catalog */ });
   }, []);
 
@@ -252,6 +283,7 @@ export default function InvoiceBuilder() {
             dueDate: linked.valid_until ?? '', text: lineItemsToText(linked.line_items), notes: linked.notes ?? '', totalsOnly: linked.totals_only ?? false,
             estDeposit: linked.deposit_percent ? String(Number(linked.deposit_percent)) : '',
             partnerPricing: !!linked.partner_pricing, showStandard: linked.partner_show_standard !== false, social: linked.partner_social ?? [],
+            nonprofitOn: !!linked.nonprofit_discount, nonprofitPercent: linked.nonprofit_percent ? String(Number(linked.nonprofit_percent)) : '', discountChoice: linked.discount_choice ?? null,
           };
           setEditingId(linked.id);
           setDraft(next);
@@ -401,6 +433,10 @@ export default function InvoiceBuilder() {
     if (draft.mode === 'estimate' && !draft.partnerPricing && (contact?.tags ?? []).some(isPartnerTag)) {
       setPartnerPricing(true);
       show(`${name} is a subcontract partner: subcontractor pricing is on.`);
+    } else if (draft.mode === 'estimate' && !draft.nonprofitOn && contact?.is_nonprofit) {
+      // A contact marked Nonprofit (080): the nonprofit discount is on. It can still be switched off.
+      setDiscounts({ nonprofitOn: true });
+      show(`${name} is a nonprofit${contact.nonprofit_verified ? ' (verified 501(c)(3))' : ''}: the nonprofit discount is on.`);
     }
   }
 
@@ -472,6 +508,7 @@ export default function InvoiceBuilder() {
       estDeposit: est.deposit_percent ? String(Number(est.deposit_percent)) : '',
       estPlan: planOf(est.payment_plan),
       partnerPricing: !!est.partner_pricing, showStandard: est.partner_show_standard !== false, social: est.partner_social ?? [],
+      nonprofitOn: !!est.nonprofit_discount, nonprofitPercent: est.nonprofit_percent ? String(Number(est.nonprofit_percent)) : '', discountChoice: est.discount_choice ?? null,
     };
     setEditingId(est.id);
     setFromEstimateId(null);
@@ -541,6 +578,9 @@ export default function InvoiceBuilder() {
       partner_pricing: !!draft.partnerPricing,
       partner_show_standard: draft.showStandard !== false,
       partner_social: draft.social?.length ? draft.social : null,
+      nonprofit_discount: !!draft.nonprofitOn,
+      nonprofit_percent: draft.nonprofitOn && npPercent !== npDefault ? npPercent : null,
+      discount_choice: draft.partnerPricing && draft.nonprofitOn ? draft.discountChoice ?? null : null,
       // Made from a phased estimate's phases (migration 062): its deal, and the link back.
       ...(!editingId && fromPhases ? { crm_deal_id: fromPhases.crm_deal_id, from_phases: { estimate_id: fromPhases.estimate_id, phases: fromPhases.phases } } : {}),
     };
@@ -836,16 +876,34 @@ export default function InvoiceBuilder() {
    * their partner and standard prices; lines set by hand stay. On adds the
    * partner note (editable); off takes it out again if it wasn't changed.
    */
-  function setPartnerPricing(on: boolean) {
-    const parsed = parseLineItems(draft.text).items;
-    const { items: repriced, changed } = repriceForPartner(parsed, on);
-    const notes = on
-      ? (draft.notes.includes(PARTNER_NOTE) ? draft.notes : [PARTNER_NOTE, draft.notes.trim()].filter(Boolean).join('\n\n'))
-      : draft.notes.replace(PARTNER_NOTE, '').replace(/^\s+/, '');
-    // Partners see every line (the breakdown they price their proposal from), not category subtotals.
-    setDraft((d) => ({ ...d, partnerPricing: on, notes, text: changed ? lineItemsToText(repriced) : d.text, ...(on ? { totalsOnly: false } : {}) }));
-    if (changed) show(`${changed} line${changed === 1 ? '' : 's'} switched to ${on ? 'partner' : 'standard'} prices.`);
+  /** This estimate's nonprofit %: its own, else the default. */
+  const npPercent = (() => { const n = Number((draft.nonprofitPercent ?? '').replace(/[%\s]/g, '')); return n > 0 && n <= 100 ? n : npDefault; })();
+
+  /**
+   * Subcontractor pricing / the nonprofit discount changed (079 / 080): the
+   * lines are worked out again — price list lines switch between partner and
+   * standard prices (lines priced by hand stay), the nonprofit line comes and
+   * goes — and each discount's note is added or taken out.
+   */
+  function setDiscounts(patch: { partnerPricing?: boolean; nonprofitOn?: boolean; nonprofitPercent?: string; discountChoice?: 'partner' | 'nonprofit' | null }) {
+    const next = { ...draft, ...patch };
+    const pct = (() => { const n = Number((next.nonprofitPercent ?? '').replace(/[%\s]/g, '')); return n > 0 && n <= 100 ? n : npDefault; })();
+    const before = parseLineItems(draft.text).items;
+    const { items: after, conflict } = withDiscounts(before, next, pct);
+    const changed = after.length !== before.length || after.some((it, i) => it.amount_cents !== before[i]?.amount_cents || it.name !== before[i]?.name);
+    let notes = next.partnerPricing ? addNote(draft.notes, PARTNER_NOTE) : dropNote(draft.notes, PARTNER_NOTE);
+    notes = next.nonprofitOn ? addNote(notes, NONPROFIT_NOTE) : dropNote(notes, NONPROFIT_NOTE);
+    setDraft((d) => ({
+      ...d, ...patch, notes, text: changed ? lineItemsToText(after) : d.text,
+      // Partners see every line (the breakdown they price their proposal from), not category subtotals.
+      ...(patch.partnerPricing ? { totalsOnly: false } : {}),
+      ...(!(next.partnerPricing && next.nonprofitOn) ? { discountChoice: null } : {}),
+    }));
+    if (conflict && (patch.partnerPricing || patch.nonprofitOn)) {
+      show(`Both discounts are on and they don’t stack: using ${conflict.pick === 'partner' ? 'partner pricing' : 'the nonprofit discount'}, the lower total (${formatLineMoney(Math.min(conflict.partner, conflict.nonprofit))}).`);
+    }
   }
+  const setPartnerPricing = (on: boolean) => setDiscounts({ partnerPricing: on });
 
   /** "Partner – Social media management" saved: its lines replace the ones it wrote before (in that option). */
   function saveSocial(config: SocialConfig) {
@@ -863,8 +921,10 @@ export default function InvoiceBuilder() {
   }
 
   /** Adds catalog items (and anything they require): under their category headings, into the card they were added from. */
-  function insertItems(picks: Pick[], into: Group | null = target) {
+  function insertItems(picksIn: Pick[], into: Group | null = target) {
     if (!catalog) return;
+    // Hosted website services (080): the platform goes in the line's description.
+    const picks = picksIn.map((pk) => (pk.platform ? { ...pk, item: { ...pk.item, description: pk.item.description ? `${pk.platform}: ${pk.item.description}` : `On ${pk.platform}` } } : pk));
     const added: string[] = [];
     let text = draft.text;
     if (!into || isInvoice) {
@@ -1087,7 +1147,9 @@ export default function InvoiceBuilder() {
   /** "Extra page (x3)": changes the quantity of a per-unit price list item. */
   function setBlockQty(b: LineBlock, item: PriceItem, qty: number) {
     const lines = draft.text.split('\n');
-    lines[b.start] = itemLine(item, Math.max(1, Math.min(999, qty)), !!draft.partnerPricing);
+    // A hosted service keeps its platform (080) in the description.
+    const platform = b.item?.description.match(/^(Wix|Squarespace): /)?.[1];
+    lines[b.start] = itemLine(platform ? { ...item, description: `${platform}: ${item.description}` } : item, Math.max(1, Math.min(999, qty)), !!draft.partnerPricing);
     set('text', lines.join('\n'));
   }
 
@@ -1541,6 +1603,41 @@ export default function InvoiceBuilder() {
                   </span>
                   <input type="checkbox" role="switch" className={s.switch} checked={!!draft.partnerPricing} onChange={(e) => setPartnerPricing(e.target.checked)} />
                 </label>
+                <label className={s.switchRow}>
+                  <span className={s.switchText}>
+                    <strong>Nonprofit discount</strong>
+                    <small>Its own line above the total, from Thrive’s service fees only (never rush fees, ad spend, printing, subscriptions, domains or third-party costs). On by itself for contacts marked Nonprofit.</small>
+                  </span>
+                  <input type="checkbox" role="switch" className={s.switch} checked={!!draft.nonprofitOn} onChange={(e) => setDiscounts({ nonprofitOn: e.target.checked })} />
+                </label>
+                {draft.nonprofitOn && (
+                  <label className={s.npPercent}>
+                    <span>Discount</span>
+                    <input className={p.input} inputMode="decimal" value={draft.nonprofitPercent || String(npDefault)} aria-label="Nonprofit discount %"
+                      onChange={(e) => set('nonprofitPercent', e.target.value)}
+                      onBlur={(e) => setDiscounts({ nonprofitPercent: e.target.value })} />
+                    <span>%{npPercent !== npDefault ? ` (default ${npDefault}%)` : ''}</span>
+                  </label>
+                )}
+                {draft.partnerPricing && draft.nonprofitOn && (() => {
+                  const c = withDiscounts(items, draft, npPercent).conflict;
+                  if (!c) return null;
+                  return (
+                    <div className={s.discountClash} role="status">
+                      <strong>Both discounts are on, and they don’t stack.</strong>
+                      <span>Partner pricing comes to {formatLineMoney(c.partner)}; the nonprofit discount to {formatLineMoney(c.nonprofit)}. {c.chosen ? 'You chose:' : 'Using the lower one:'}</span>
+                      <div className={s.quickDates} role="radiogroup" aria-label="Which discount">
+                        {(['partner', 'nonprofit'] as const).map((k) => (
+                          <button key={k} type="button" role="radio" aria-checked={c.pick === k} className={`${s.chip} ${c.pick === k ? s.chipOn : ''}`}
+                            onClick={() => setDiscounts({ discountChoice: k })}>
+                            {k === 'partner' ? `Partner pricing · ${formatLineMoney(c.partner)}` : `Nonprofit discount · ${formatLineMoney(c.nonprofit)}`}
+                          </button>
+                        ))}
+                        {c.chosen && <button type="button" className={s.linkBtn} onClick={() => setDiscounts({ discountChoice: null })}>Use the lower one</button>}
+                      </div>
+                    </div>
+                  );
+                })()}
                 {draft.partnerPricing && (<>
                   <label className={s.switchRow}>
                     <span className={s.switchText}>

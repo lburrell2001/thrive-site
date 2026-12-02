@@ -42,6 +42,10 @@ export type Estimate = {
   partner_pricing?: boolean;
   partner_show_standard?: boolean;
   partner_social?: SocialConfig[] | null;
+  /** Migration 080: the nonprofit discount, this estimate's % (null = the default) and which discount wins with both on. */
+  nonprofit_discount?: boolean;
+  nonprofit_percent?: number | null;
+  discount_choice?: 'partner' | 'nonprofit' | null;
   created_at: string;
   updated_at: string;
 };
@@ -68,6 +72,10 @@ export const estimateSchema = z.object({
   partner_pricing: z.boolean().optional(),
   partner_show_standard: z.boolean().optional(),
   partner_social: socialConfigsSchema.nullable().optional(),
+  /** Migration 080: the nonprofit discount. */
+  nonprofit_discount: z.boolean().optional(),
+  nonprofit_percent: z.number().gt(0).max(100).nullable().optional(),
+  discount_choice: z.enum(['partner', 'nonprofit']).nullable().optional(),
   /** Migration 062: made from these phases of a phased estimate (not stored on this row). */
   from_phases: z.object({ estimate_id: z.string().uuid(), phases: z.array(z.string().trim().min(1).max(80)).min(1).max(50) }).optional(),
 });
@@ -98,14 +106,17 @@ export async function nextEstimateNumber(db: SupabaseClient): Promise<string> {
 }
 
 /** Before migration 047 (totals_only) or 064 (deposit_percent) the column isn't there: save without it. */
-const OPTIONAL_COLUMNS = ['totals_only', 'deposit_percent', 'payment_plan', 'partner_pricing', 'partner_show_standard', 'partner_social'] as const;
+const OPTIONAL_COLUMNS = ['totals_only', 'deposit_percent', 'payment_plan', 'partner_pricing', 'partner_show_standard', 'partner_social', 'nonprofit_discount', 'nonprofit_percent', 'discount_choice'] as const;
 export const missingTotalsOnly = (message: string) => OPTIONAL_COLUMNS.some((c) => message.includes(c));
 
 export function withoutTotalsOnly<T extends Record<string, unknown>>(row: T, message = ''): T {
   const copy = { ...row };
   // The partner columns (079) come together: one missing means all of them are.
+  // The partner columns (079) come together, and so do the nonprofit ones (080).
   const partner = /partner_/.test(message);
-  for (const c of OPTIONAL_COLUMNS) if (!message || message.includes(c) || (partner && c.startsWith('partner_'))) delete copy[c];
+  const nonprofit = /nonprofit_|discount_choice/.test(message);
+  const npCols = ['nonprofit_discount', 'nonprofit_percent', 'discount_choice'];
+  for (const c of OPTIONAL_COLUMNS) if (!message || message.includes(c) || (partner && c.startsWith('partner_')) || (nonprofit && npCols.includes(c))) delete copy[c];
   return copy;
 }
 

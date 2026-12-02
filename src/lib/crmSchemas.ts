@@ -45,6 +45,10 @@ const contactFields = {
   job_title: optionalText(120),
   /** Printed on their estimates, invoices and receipts (migration 072). */
   billing_address: optionalText(500),
+  /** Nonprofit (migration 080). */
+  is_nonprofit: z.boolean().optional(),
+  ein: optionalText(20),
+  nonprofit_verified: z.boolean().optional(),
   email,
   phone: optionalText(40),
   source: z.string().trim().min(1).max(60),
