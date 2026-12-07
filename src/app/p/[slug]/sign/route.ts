@@ -20,6 +20,7 @@ import { formatMoney } from '@/components/proposal/context';
 import { syncProposalEstimate } from '@/lib/proposalEstimate';
 import { afterAccept } from '@/lib/acceptedPortal';
 import { choiceTotalFor, endTotals, hasProposalRange, proposalChoices, proposalPhases, rangeLabel } from '@/lib/proposalChoices';
+import { planOf, planProblem } from '@/lib/paymentPlan';
 import { recordPhaseApproval } from '@/lib/phaseApproval';
 import { totalCents, type LineItem } from '@/lib/lineItems';
 import { offersPayOverTime, paymentChoiceSchema, recordPayOverTimeRequest } from '@/lib/payOverTime';
@@ -241,7 +242,11 @@ export async function POST(
     },
   });
 
-  const depositCents = depositCentsFor(agreedCents, renderable.depositPercent);
+  // Pay over time (migration 069): the first payment is what's due, when the plan still fits what they approved.
+  const planRow = estimateId ? (await db.from('estimates').select('payment_plan').eq('id', estimateId).maybeSingle()).data : null;
+  const plan = planOf(planRow?.payment_plan);
+  const planDue = plan && !planProblem(plan, agreedCents) ? plan : null;
+  const depositCents = planDue ? planDue[0].cents : depositCentsFor(agreedCents, renderable.depositPercent);
   const site = resolveSiteOrigin(req);
 
   // Rendering a PDF and sending two emails takes seconds. The client is
@@ -275,6 +280,7 @@ export async function POST(
       totalLabel: formatMoney(agreedCents, renderable.currency),
       depositLabel: formatMoney(depositCents, renderable.currency),
       depositPercent: renderable.depositPercent,
+      planPayments: planDue?.length ?? null,
       proposalUrl: `${site}/p/${slug}?t=${row.access_token}`,
       printUrl: `${proposalPrintUrl(site, slug, row.access_token)}&print=1`,
       portalUrl: `${site}/portal/invoices`,

@@ -19,6 +19,8 @@ export interface SigningEmailData {
   totalLabel: string;
   depositLabel: string;
   depositPercent: number;
+  /** Pay over time (migration 069): how many payments; depositLabel is then the first one. */
+  planPayments?: number | null;
   proposalUrl: string;
   printUrl: string;
   portalUrl: string;
@@ -43,7 +45,7 @@ export interface SigningEmailData {
 function clientReceipt(d: SigningEmailData) {
   return brandEmail({
     title: `Approved — ${d.proposalTitle}`,
-    preheader: d.range ? `Your receipt for ${d.proposalTitle}. Next step: the estimate with your final price.` : d.payOverTime ? `Your receipt for ${d.proposalTitle}. Next step: your payment plan.` : d.phases ? `Your receipt for ${d.proposalTitle}. Next step: the estimate for your first phase.` : `Your receipt for ${d.proposalTitle}. Next step: the ${d.depositPercent}% deposit.`,
+    preheader: d.range ? `Your receipt for ${d.proposalTitle}. Next step: the estimate with your final price.` : d.payOverTime ? `Your receipt for ${d.proposalTitle}. Next step: your payment plan.` : d.phases ? `Your receipt for ${d.proposalTitle}. Next step: the estimate for your first phase.` : `Your receipt for ${d.proposalTitle}. Next step: ${d.planPayments ? 'your first payment' : `the ${d.depositPercent}% deposit`}.`,
     eyebrow: 'Proposal approved',
     accent: 'green',
     heading: 'Thank you!',
@@ -75,10 +77,10 @@ function clientReceipt(d: SigningEmailData) {
       rows([
         { label: 'Signed by', value: d.typedName },
         { label: 'Total', value: d.totalLabel },
-        { label: `Deposit due (${d.depositPercent}%)`, value: d.depositLabel, strong: true },
+        { label: d.planPayments ? `First payment (1 of ${d.planPayments})` : `Deposit due (${d.depositPercent}%)`, value: d.depositLabel, strong: true },
       ]),
       ...(d.needsSetup
-        ? [paragraph('Next step: we’ll set up your client portal and email you there, where your deposit invoice will be waiting. Work begins as soon as it lands.')]
+        ? [paragraph('Next step: we’ll set up your client portal and email you there, where your invoice will be waiting. Work begins as soon as your first payment lands.')]
         : [paragraph('Next step: pay the deposit in your client portal. Work begins as soon as it lands.'), button(d.portalUrl, 'Pay the deposit')]),
       ]),
       links([
@@ -107,7 +109,7 @@ function agencyNotification(d: SigningEmailData) {
           : [{ label: 'Total', value: d.totalLabel }]),
         { label: 'IP address', value: d.ipAddress ?? 'not recorded' },
         { label: 'Content hash', value: d.contentHash, small: true },
-        ...(d.phases || d.range ? [] : d.payOverTime ? [{ label: 'Payment', value: 'Pay over time', strong: true }] : [{ label: 'Deposit due', value: d.depositLabel, strong: true }]),
+        ...(d.phases || d.range ? [] : d.payOverTime ? [{ label: 'Payment', value: 'Pay over time', strong: true }] : [{ label: d.planPayments ? `First payment (1 of ${d.planPayments})` : 'Deposit due', value: d.depositLabel, strong: true }]),
       ]),
       ...(d.phases ? [paragraph('Nothing has been invoiced. Make the estimate for the phase you’re starting and send it.'), button(d.phases.makeUrl, 'Make the estimate')] : []),
       ...(d.range && !d.phases ? [paragraph('Nothing has been invoiced. Make the final estimate (start from the low or high end) and send it.'), button(d.range.makeUrl, 'Make the final estimate')] : []),
@@ -241,7 +243,7 @@ export async function sendSigningEmails(data: SigningEmailData): Promise<void> {
         ? `You approved ${data.proposalTitle} on ${data.signedAt}.\n\nTotal ${data.totalLabel}\nPayment: pay over time\n\nNext step: Lauren will set up your payment plan with you, then your invoice comes to your client portal with each payment and its date. Nothing is due until then.\nRead the proposal: ${data.proposalUrl}`
         : data.phases
         ? `You approved ${data.proposalTitle} on ${data.signedAt}.\n\nPhases approved: ${data.phases.names.join(', ')}\n\nNext step: Lauren will send you the estimate for each phase you approved. Nothing is invoiced until you accept it.\nRead the proposal: ${data.proposalUrl}`
-        : `You approved ${data.proposalTitle} on ${data.signedAt}.\n\nTotal ${data.totalLabel}\nDeposit due (${data.depositPercent}%) ${data.depositLabel}\n\n${data.needsSetup ? 'Next step: we’ll set up your client portal and email you there, where your deposit invoice will be waiting.' : `Pay the deposit: ${data.portalUrl}`}\nRead the proposal: ${data.proposalUrl}`,
+        : `You approved ${data.proposalTitle} on ${data.signedAt}.\n\nTotal ${data.totalLabel}\n${data.planPayments ? `First payment (1 of ${data.planPayments})` : `Deposit due (${data.depositPercent}%)`} ${data.depositLabel}\n\n${data.needsSetup ? 'Next step: we’ll set up your client portal and email you there, where your deposit invoice will be waiting.' : `Pay the deposit: ${data.portalUrl}`}\nRead the proposal: ${data.proposalUrl}`,
       // A signed proposal is a document the client should be able to keep
       // without depending on a link staying live.
       ...(data.pdf
@@ -254,7 +256,7 @@ export async function sendSigningEmails(data: SigningEmailData): Promise<void> {
           to: notifyTo,
           subject: `Signed: ${data.proposalTitle}`,
           html: agencyNotification(data),
-          text: `${data.proposalTitle} was signed by ${data.signerName} <${data.signerEmail}> on ${data.signedAt}.\n\n${data.phases ? `Phases approved: ${data.phases.names.join(', ')}\nMake the estimate: ${data.phases.makeUrl}` : data.range ? `Price range: ${data.range.label}\nMake the final estimate: ${data.range.makeUrl}` : data.payOverTime ? `Total ${data.totalLabel}\nThey chose to pay over time. Set up the plan: ${data.payOverTime.setupUrl}` : `Total ${data.totalLabel}\nDeposit ${data.depositLabel}`}\nIP ${data.ipAddress ?? 'not recorded'}\nHash ${data.contentHash}\n\n${data.adminUrl}`,
+          text: `${data.proposalTitle} was signed by ${data.signerName} <${data.signerEmail}> on ${data.signedAt}.\n\n${data.phases ? `Phases approved: ${data.phases.names.join(', ')}\nMake the estimate: ${data.phases.makeUrl}` : data.range ? `Price range: ${data.range.label}\nMake the final estimate: ${data.range.makeUrl}` : data.payOverTime ? `Total ${data.totalLabel}\nThey chose to pay over time. Set up the plan: ${data.payOverTime.setupUrl}` : `Total ${data.totalLabel}\n${data.planPayments ? 'First payment' : 'Deposit'} ${data.depositLabel}`}\nIP ${data.ipAddress ?? 'not recorded'}\nHash ${data.contentHash}\n\n${data.adminUrl}`,
         })
       : Promise.resolve(null),
   ]);

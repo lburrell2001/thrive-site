@@ -52,7 +52,8 @@ export function ContractSign({ estimateId, token, contract, clientName }: { esti
           <div className="agreementSigned">
             <div><span>Signed by</span><strong className="agreementSignature">{signedName}</strong></div>
             <div><span>Date</span><strong>{longDay(signedAt)}</strong></div>
-            <div><span>For Thrive Creative Studios</span><strong className="agreementSignature">Lauren Burrell</strong></div>
+            {/* The name in the agreement itself: ones sent before Dec 7, 2026 say Studios. */}
+            <div><span>For {contract.body.includes('Thrive Creative Studios') ? 'Thrive Creative Studios' : 'Thrive Creative Studio'}</span><strong className="agreementSignature">Lauren Burrell</strong></div>
             <button type="button" className="proposalFooterAction agreementPrint" onClick={() => window.print()}>Print or save a copy</button>
           </div>
         ) : (
