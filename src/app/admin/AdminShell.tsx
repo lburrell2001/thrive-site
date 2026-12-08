@@ -97,7 +97,7 @@ export default function AdminShell({ children }: { children: React.ReactNode }) 
       for (const f of factors?.all ?? []) {
         if (f.status === 'unverified') await adminAuth.auth.mfa.unenroll({ factorId: f.id });
       }
-      const { data, error: enrollError } = await adminAuth.auth.mfa.enroll({ factorType: 'totp', friendlyName: `Thrive admin ${new Date().toISOString().slice(0, 10)}` });
+      const { data, error: enrollError } = await adminAuth.auth.mfa.enroll({ factorType: 'totp', issuer: 'Thrive Creative Studios', friendlyName: `Thrive admin ${new Date().toISOString().slice(0, 10)}` });
       if (enrollError || !data) { setError('Could not start authenticator setup. Try again.'); return; }
       setEnrollment({ factorId: data.id, qr: data.totp.qr_code, secret: data.totp.secret });
     })();
