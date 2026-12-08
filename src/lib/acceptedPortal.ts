@@ -72,7 +72,8 @@ export type AcceptedWaiting = {
 export async function acceptedWaiting(db: SupabaseClient): Promise<AcceptedWaiting[]> {
   const cols = 'id, estimate_number, title, client_name, total_cents, accepted_at, accepted_by, crm_contact_id, sent_to, portal_client_id, invoice_id, status, line_items';
   const query = (c: string) => db.from('estimates').select(c)
-    .not('accepted_at', 'is', null).is('invoice_id', null).neq('status', 'declined')
+    // 'invoiced' with no invoice: it was invoiced and Lauren deleted the invoice, so it isn't waiting on setup.
+    .not('accepted_at', 'is', null).is('invoice_id', null).not('status', 'in', '(declined,invoiced)')
     .order('accepted_at', { ascending: false }).limit(50);
   // Asked to pay over time (082): they wait on their plan instead (Home → "Pay over time"); before 082, without.
   let res = await query(`${cols}, pay_over_time_requested_at, payment_plan`);

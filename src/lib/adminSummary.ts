@@ -47,9 +47,17 @@ export async function buildAdminSummary(db: SupabaseClient): Promise<AdminSummar
       .order('created_at', { ascending: false }),
     db.from('crm_deals').select('stage, value_cents, stage_changed_at'),
     db.from('proposals')
-      .select('id, title, status, total_cents, currency, sent_at, first_viewed_at, proposal_clients ( name, company )')
+      .select('id, title, status, total_cents, currency, sent_at, first_viewed_at, estimate_id, proposal_clients ( name, company )')
       .in('status', ['sent', 'viewed'])
-      .order('sent_at', { ascending: true }),
+      .order('sent_at', { ascending: true })
+      // Agreed through its estimate instead (accepted or invoiced): not waiting on a signature.
+      .then(async (r) => {
+        const ids = (r.data ?? []).map((p) => p.estimate_id).filter((id): id is string => !!id);
+        if (!ids.length) return r;
+        const { data: agreed } = await db.from('estimates').select('id').in('id', ids).in('status', ['accepted', 'invoiced']);
+        const done = new Set((agreed ?? []).map((e) => e.id as string));
+        return { ...r, data: (r.data ?? []).filter((p) => !p.estimate_id || !done.has(p.estimate_id)) };
+      }),
     db.from('client_reminders')
       .select('target_id, created_at')
       .in('target_type', ['proposal', 'portal_proposal', 'invoice'])
