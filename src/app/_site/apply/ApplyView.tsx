@@ -6,7 +6,7 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
-import { ASK, INVESTMENTS, OWNED, PAGES, TIMELINES, type ApplyAnswers, type ApplyKind } from '@/lib/application';
+import { ASK, INVESTMENTS, PAGES, TIMELINES, type ApplyAnswers, type ApplyKind } from '@/lib/application';
 import { readAttribution } from '../../components/SiteTracker';
 import s from '../redesign.module.css';
 import f from '../contact/contact.module.css';
@@ -22,7 +22,6 @@ const QUESTIONS: { key: Key; options?: [string | boolean, string][]; short?: boo
   { key: 'sells' },
   { key: 'not_working' },
   { key: 'bold', options: YES_NO },
-  { key: 'owned', options: choices(OWNED) },
   { key: 'location', short: true },
   { key: 'timeline', options: choices(TIMELINES) },
   { key: 'investment', options: choices(INVESTMENTS) },

@@ -5,7 +5,6 @@ import type { Fit } from './fitScore';
 
 export const TIMELINES = { asap: 'ASAP', '1_3': '1–3 months', '3_6': '3–6 months', exploring: 'Just exploring' } as const;
 export const INVESTMENTS = { under_800: 'Under $800', '800_1250': '$800–$1,250', '1250_3500': '$1,250–$3,500', '3500_plus': '$3,500+' } as const;
-export const OWNED = { yes: 'Yes', no: 'No', unsaid: 'Prefer not to say' } as const;
 export const PAGES = { '1_5': '1–5 pages', '6_15': '6–15 pages', '16_25': '16–25 pages', store: 'Online store' } as const;
 
 /** Which free check brought them here: Website Check leads get two more questions. */
@@ -17,7 +16,6 @@ export interface ApplyAnswers {
   sells: string;
   not_working: string;
   bold: boolean;
-  owned: keyof typeof OWNED;
   location: string;
   timeline: keyof typeof TIMELINES;
   investment: keyof typeof INVESTMENTS;
@@ -33,7 +31,6 @@ export const ASK: Record<keyof ApplyAnswers, string> = {
   sells: 'What do you sell, and who buys it?',
   not_working: 'What’s not working about how your brand or website looks today?',
   bold: 'Do you want your brand to feel bold, warm and colorful rather than minimal and safe?',
-  owned: 'Is the business Black-owned or woman-owned?',
   location: 'Where are you located?',
   timeline: 'When do you want to start?',
   investment: 'What are you ready to invest?',
@@ -46,7 +43,7 @@ export function answerText(key: keyof ApplyAnswers, a: ApplyAnswers): string {
   const v = a[key];
   if (typeof v === 'boolean') return v ? 'Yes' : 'No';
   if (!v) return '';
-  const words: Record<string, Record<string, string>> = { owned: OWNED, timeline: TIMELINES, investment: INVESTMENTS, pages: PAGES };
+  const words: Record<string, Record<string, string>> = { timeline: TIMELINES, investment: INVESTMENTS, pages: PAGES };
   return words[key]?.[v] ?? v;
 }
 
@@ -78,7 +75,8 @@ export function scoreApplication(a: ApplyAnswers, kind: ApplyKind, wantsBookings
       visual: VISUAL.test(a.sells) || needsBookings ? 2 : 0,
       budget: a.investment === '1250_3500' || a.investment === '3500_plus' ? 2 : a.investment === '800_1250' ? 1 : 0,
       bold: a.bold ? 1 : 0,
-      local: a.owned === 'yes' && LOCAL.test(a.location) && !ELSEWHERE.test(a.location) ? 1 : 0,
+      // Location only: who owns the business is never asked or scored (Section 1981).
+      local: LOCAL.test(a.location) && !ELSEWHERE.test(a.location) ? 1 : 0,
     },
     capped: a.investment === 'under_800',
   };

@@ -11,7 +11,7 @@ export const FIT_SIGNALS = [
   { key: 'visual', label: 'Visual', max: 2 },
   { key: 'budget', label: 'Budget', max: 2 },
   { key: 'bold', label: 'Wants Bold', max: 1 },
-  { key: 'local', label: 'Owned + Local', max: 1 },
+  { key: 'local', label: 'Local', max: 1 },
 ] as const;
 export type FitSignal = (typeof FIT_SIGNALS)[number]['key'];
 

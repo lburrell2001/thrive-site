@@ -4,7 +4,7 @@ import { NextResponse, after } from 'next/server';
 import { Resend } from 'resend';
 import { z } from 'zod';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { ASK, INVESTMENTS, OWNED, PAGES, TIMELINES, answerText, recommendPackage, scoreApplication, type ApplyAnswers } from '@/lib/application';
+import { ASK, INVESTMENTS, PAGES, TIMELINES, answerText, recommendPackage, scoreApplication, type ApplyAnswers } from '@/lib/application';
 import { applyKind, isUuid } from '@/lib/applyRepo';
 import { brandEmail, button, panel, rows } from '@/lib/emailLayout';
 import { FIT_SIGNALS, ROUTE_LABEL, fitRoute, fitTotal, type Fit } from '@/lib/fitScore';
@@ -26,7 +26,7 @@ const schema = z.object({
   attribution: z.unknown().optional(),
   answers: z.object({
     runs_it: z.boolean(pick), story: text(), sells: text(), not_working: text(), bold: z.boolean(pick),
-    owned: z.enum(keys(OWNED), pick), location: text(200), timeline: z.enum(keys(TIMELINES), pick), investment: z.enum(keys(INVESTMENTS), pick),
+    location: text(200), timeline: z.enum(keys(TIMELINES), pick), investment: z.enum(keys(INVESTMENTS), pick),
     pages: z.enum(keys(PAGES), pick).optional(), needs_booking: z.boolean(pick).optional(),
   }),
 });

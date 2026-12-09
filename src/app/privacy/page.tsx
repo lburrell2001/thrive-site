@@ -29,8 +29,7 @@ export default function PrivacyPage() {
           <ul>
             <li>
               <strong>Inquiries.</strong> When you use our contact form, the Brand Color Check, the Website Check, or our application: your name, email, and what you tell us
-              about your business, project, budget, and timeline. The application asks whether the business is
-              Black-owned or woman-owned; you can choose not to say. If you give us your website for a Website
+              about your business, project, budget, and timeline.  If you give us your website for a Website
               Check, we look at its public homepage and run its address through Google&rsquo;s PageSpeed test.
             </li>
             <li>
