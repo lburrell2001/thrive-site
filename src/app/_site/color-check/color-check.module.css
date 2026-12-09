@@ -1,0 +1,44 @@
+/* The Brand Color Check. Phone first. Tokens come from ../redesign.module.css,
+   form fields from ../contact/contact.module.css. */
+
+.page { padding: clamp(92px, 9vw, 140px) var(--gutter) clamp(64px, 8vw, 120px); }
+.page p { margin: 0; line-height: 1.45; }
+.intro { display: grid; gap: 16px; margin-bottom: 24px; }
+.title { font-size: clamp(2.7rem, 6vw, 6.4rem); line-height: 0.95; }
+.lede { font-size: clamp(1.05rem, 1.4vw, 1.3rem); max-width: 54ch; }
+
+.panel { border-radius: var(--radius); padding: clamp(24px, 4.5vw, 64px); min-height: 360px; display: flex; flex-direction: column; justify-content: space-between; gap: 28px; }
+.details { border: 2px solid var(--ink); justify-content: flex-start; }
+.details form, .details form > div, .details label { min-width: 0; }
+.details form, .details label { grid-template-columns: minmax(0, 1fr); } /* fields never wider than a phone */
+.details input { width: 100%; box-sizing: border-box; }
+.progress { display: flex; justify-content: space-between; align-items: center; min-height: 44px; font-weight: 700; }
+.back { min-height: 44px; padding: 0 4px; border: 0; background: none; color: inherit; font: inherit; letter-spacing: inherit; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
+.back:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; }
+.ask { margin: 0; max-width: 24ch; font-weight: 700; letter-spacing: var(--track-sm); word-spacing: var(--word); font-size: clamp(1.9rem, 3.8vw, 3.8rem); line-height: 1.02; }
+.ask:focus, .result:focus { outline: none; }
+.answers { display: flex; flex-direction: column; gap: 10px; }
+.page .answer { background: #fff; color: var(--ink); }
+.page .answer:hover, .page .picked { background: var(--ink); color: #fff; box-shadow: inset 0 0 0 2px #fff; }
+.page .answer:focus-visible { outline-color: currentColor; }
+.small { font-size: 0.9rem; color: var(--muted); }
+
+.score { font-weight: 700; font-size: 1.2rem; }
+.result { font-size: clamp(2.9rem, 8vw, 8rem); }
+.resultText { font-size: clamp(1.1rem, 1.5vw, 1.4rem); max-width: 50ch; }
+.fixes, .next { padding-top: clamp(48px, 6vw, 88px); display: grid; gap: 20px; }
+.cards { display: grid; gap: 12px; }
+.card { border-radius: var(--radius); padding: 24px; display: grid; gap: 10px; align-content: start; }
+.card h3 { margin: 0; font-weight: 700; letter-spacing: var(--track-sm); font-size: 1.6rem; line-height: 1.05; }
+
+.photos { display: grid; grid-template-columns: repeat(3, 1fr); gap: clamp(8px, 1vw, 14px); margin-top: clamp(48px, 6vw, 88px); }
+.photo { position: relative; display: block; overflow: hidden; border-radius: clamp(12px, 1.6vw, 22px); aspect-ratio: 1; background: var(--ink); }
+.photo img { width: 100%; height: 100%; object-fit: cover; }
+.photo span { display: none; position: absolute; left: 10px; bottom: 10px; background: var(--ink); color: #fff; border-radius: 999px; padding: 5px 11px; font-size: 0.8rem; font-weight: 600; }
+.photo:focus-visible { outline: 3px solid #e50586; outline-offset: 3px; }
+
+@media (min-width: 720px) {
+  .answers { flex-direction: row; flex-wrap: wrap; }
+  .cards { grid-template-columns: repeat(3, 1fr); }
+  .photo span { display: block; }
+}

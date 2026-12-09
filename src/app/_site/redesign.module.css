@@ -166,11 +166,11 @@
 .menuTop { display: flex; justify-content: space-between; align-items: center; position: relative; }
 .menuLogo { position: absolute; left: 50%; transform: translateX(-50%); }
 .menuLogo img { height: clamp(26px, 2.6vw, 36px); width: auto; display: block; }
-/* Six rounded cards in the brand colours, three by two: number up top, page below. */
+/* Seven rounded cards in the brand colours, four by two (True Color is double): number up top, page below. */
 .menuGrid {
   flex: 1;
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   grid-auto-rows: minmax(clamp(130px, 22vh, 260px), 1fr);
   gap: clamp(10px, 1.2vw, 16px);
 }
@@ -187,11 +187,12 @@
   transition: transform 0.5s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.4s;
   transition-delay: calc(var(--i) * 45ms);
 }
+.menuWide { grid-column: span 2; }
 .menuOpen .menuCard { transform: none; opacity: 1; }
 .menuCard:hover, .menuCard:focus-visible { transform: translateY(-4px); outline: none; }
 .menuCard:focus-visible { box-shadow: 0 0 0 3px #fff, 0 0 0 6px var(--ink); }
 .menuNum { font-weight: 800; letter-spacing: var(--track); font-size: clamp(2.4rem, 4vw, 4.4rem); line-height: 0.8; }
-.menuLabel { font-weight: 700; letter-spacing: var(--track); word-spacing: var(--word); font-size: clamp(2rem, 4.2vw, 4.4rem); line-height: 0.9; }
+.menuLabel { font-weight: 700; letter-spacing: var(--track); word-spacing: var(--word); font-size: clamp(1.75rem, 3.8vw, 4.4rem); line-height: 0.9; }
 .menuArrow { position: absolute; right: clamp(18px, 2vw, 30px); bottom: clamp(16px, 1.8vw, 28px); font-weight: 700; font-size: clamp(1.6rem, 2.6vw, 2.6rem); line-height: 1; transition: transform 0.25s; }
 .menuCard:hover .menuArrow { transform: translateX(6px); }
 .menuFoot { display: flex; flex-wrap: wrap; gap: 8px 26px; font-weight: 600; }

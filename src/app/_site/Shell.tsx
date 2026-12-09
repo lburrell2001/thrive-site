@@ -12,13 +12,15 @@ import NewsletterSignup from '../components/NewsletterSignup';
 import { rd } from './links';
 import s from './redesign.module.css';
 
-export const MENU = [
-  { n: '01', label: 'Home', href: '/', tone: s.bMagenta },
+export const MENU: { n: string; label: string; href: string; tone: string; wide?: boolean }[] = [
+  { n: '01', label: 'Home', href: '/', tone: s.bBlack },
   { n: '02', label: 'Work', href: '/portfolio', tone: s.bOrange },
-  { n: '03', label: 'Services', href: '/services', tone: s.bBlue },
-  { n: '04', label: 'About', href: '/about', tone: s.bMint },
-  { n: '05', label: 'Journal', href: '/journal', tone: s.bPurple },
-  { n: '06', label: 'Contact', href: '/contact', tone: s.bBlack },
+  // Double width, so seven pages fill the grid's eight places.
+  { n: '03', label: 'True Color', href: '/true-color', tone: s.bMagenta, wide: true },
+  { n: '04', label: 'Services', href: '/services', tone: s.bBlue },
+  { n: '05', label: 'About', href: '/about', tone: s.bMint },
+  { n: '06', label: 'Journal', href: '/journal', tone: s.bPurple },
+  { n: '07', label: 'Contact', href: '/contact', tone: s.bOrange },
 ];
 
 export default function Shell({ children, legacy = false }: { children: React.ReactNode; legacy?: boolean }) {
@@ -70,7 +72,7 @@ export default function Shell({ children, legacy = false }: { children: React.Re
         </div>
         <nav className={s.menuGrid} aria-label="Site">
           {MENU.map((m, i) => (
-            <Link key={m.href} href={rd(m.href)} className={`${s.menuCard} ${m.tone}`} style={{ '--i': i } as React.CSSProperties} onClick={() => setMenuOpen(false)}>
+            <Link key={m.href} href={rd(m.href)} className={`${s.menuCard} ${m.tone} ${m.wide ? s.menuWide : ''}`} style={{ '--i': i } as React.CSSProperties} onClick={() => setMenuOpen(false)}>
               <span className={s.menuNum} aria-hidden>{m.n}</span>
               <span className={s.menuLabel}>{m.label}</span>
               <span className={s.menuArrow} aria-hidden>→</span>

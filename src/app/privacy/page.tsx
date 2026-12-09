@@ -28,7 +28,7 @@ export default function PrivacyPage() {
           <h2>What we collect</h2>
           <ul>
             <li>
-              <strong>Inquiries.</strong> When you use our contact form: your name, email, and what you tell us
+              <strong>Inquiries.</strong> When you use our contact form or the Brand Color Check: your name, email, and what you tell us
               about your project, budget, and timeline.
             </li>
             <li>
