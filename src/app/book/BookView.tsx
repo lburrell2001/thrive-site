@@ -4,7 +4,7 @@
 // zone), then a short form. Times come from /api/booking and are checked
 // again when the booking is made.
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import Shell from '../_site/Shell';
 import FounderNote from '../components/FounderNote';
 import PhotoStrip from '../components/PhotoStrip';
@@ -53,6 +53,8 @@ export default function BookView({ photos }: { photos: WorkPhoto[] }) {
   const [error, setError] = useState('');
   const [booked, setBooked] = useState<Booked | null>(null);
   const tz = useMemo(visitorTz, []);
+  // Sent here by a strong application (/apply).
+  const greatFit = useSyncExternalStore(() => () => {}, () => new URLSearchParams(window.location.search).get('fit') === '1', () => false);
 
   async function load() {
     try {
@@ -118,9 +120,9 @@ export default function BookView({ photos }: { photos: WorkPhoto[] }) {
     <Shell>
       <div className={s.page}>
         <div className={s.head}>
-          <h1 className={s.title}>Let&apos;s Talk It<br />Through</h1>
+          <h1 className={s.title}>{greatFit ? <>You&apos;re a great fit — pick a time.</> : <>Let&apos;s Talk It<br />Through</>}</h1>
           <p className={s.lede}>
-            {avail ? `A ${avail.duration_minutes}-minute call` : 'A short call'} to talk about what you need, answer questions, and see if we&apos;re a fit. No cost, no pressure.
+            {avail ? `A ${avail.duration_minutes}-minute call` : 'A short call'} to talk about what you need{greatFit ? ' and answer questions' : <>, answer questions, and see if we&apos;re a fit</>}. No cost, no pressure.
           </p>
           <div style={{ marginTop: 22 }}>
             <FounderNote>Founder &amp; creative director, and the person you&apos;ll talk with on the call.</FounderNote>

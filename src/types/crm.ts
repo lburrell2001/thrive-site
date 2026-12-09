@@ -1,6 +1,7 @@
 // CRM shapes shared by the /api/crm routes and the admin CRM page.
 
 import type { Fit } from '@/lib/fitScore';
+import type { SiteAudit } from '@/lib/websiteCheck';
 
 export const CRM_STAGES = ['lead', 'contacted', 'proposal', 'won', 'lost'] as const;
 export type CrmStage = (typeof CRM_STAGES)[number];
@@ -115,8 +116,6 @@ export interface CrmContact {
   /** Their fit score (migration 085; undefined before it, null = not scored). */
   fit?: Fit | null;
   fit_scored_at?: string | null;
-  /** Added since 085, so they must be scored before moving forward. */
-  fit_required?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -139,6 +138,8 @@ export interface CrmDeal {
   /** Won work that's over: off the pipeline (migration 045; undefined before it). */
   closed_at?: string | null;
   closed_reason?: string | null;
+  /** What their application points to (migration 086). Internal only. */
+  recommended_package?: string | null;
   source: string;
   created_at: string;
   updated_at: string;
@@ -233,6 +234,8 @@ export interface CrmContactDetail {
   tasks: CrmTask[];
   timeline: TimelineItem[];
   inquiries: CrmInquiry[];
+  /** Their latest Website Check (migration 086). */
+  site_check: { created_at: string; audit: SiteAudit } | null;
   proposals: CrmLinkedProposal[];
   /** The proposal recipient record to preselect when starting a proposal. */
   proposal_client_id: string | null;
@@ -254,7 +257,6 @@ export interface ProspectRow {
   prospected_at: string | null;
   created_at: string;
   fit?: Fit | null;
-  fit_required?: boolean;
   newsletter_status: CrmContact['newsletter_status'];
   /** Emails sent to them: one-to-one and to audiences. */
   emails_sent: number;

@@ -14,8 +14,7 @@ import { apiGet } from './proposals/adminApi';
 import { Toast, useToast } from './proposals/Toast';
 import { ContactDrawer } from './crm/ContactDrawer';
 import { CommandPalette } from './crm/CommandPalette';
-import { FitDialog } from './crm/FitScore';
-import { CrmContext, type CrmWorkspace, type FitTarget } from './crm/CrmContext';
+import { CrmContext, type CrmWorkspace } from './crm/CrmContext';
 import type { CrmContactRow, CrmToday } from '@/types/crm';
 
 type NavItem = { href: string; label: string; icon: IconName };
@@ -94,8 +93,6 @@ export function AdminWorkspace({ children, onSignOut }: { children: React.ReactN
   const [menuOn, setMenuOn] = useState<string | null>(null);
   const menuOpen = menuOn === pathname;
   const { toast, show } = useToast();
-  // Whoever is being scored; `required` when something was refused until they are.
-  const [scoring, setScoring] = useState<{ contact: FitTarget; required: boolean } | null>(null);
 
   const refresh = useCallback(() => setVersion((v) => v + 1), []);
 
@@ -139,23 +136,11 @@ export function AdminWorkspace({ children, onSignOut }: { children: React.ReactN
     return () => window.removeEventListener('keydown', onKey);
   }, []);
 
-  // The server refused something until a contact is scored (src/lib/fitGate.ts).
-  useEffect(() => {
-    const onNeeded = (e: Event) => {
-      const id = (e as CustomEvent<string>).detail;
-      setScoring({ contact: contacts?.find((c) => c.id === id) ?? { id }, required: true });
-    };
-    window.addEventListener('thrive:fit-required', onNeeded);
-    return () => window.removeEventListener('thrive:fit-required', onNeeded);
-  }, [contacts]);
-
   const ctx = useMemo<CrmWorkspace>(() => ({
     openContact: (id, deal = null, panel = null) => openContact(id, deal, panel),
     version,
     refresh,
     contacts,
-    scoreContact: (contact) => setScoring({ contact, required: false }),
-    fitOn: Boolean(contacts?.some((c) => c.fit !== undefined)),
     notify: show,
   }), [openContact, version, refresh, contacts, show]);
 
@@ -241,16 +226,6 @@ export function AdminWorkspace({ children, onSignOut }: { children: React.ReactN
           contacts={contacts ?? []}
           onClose={() => setPalette(false)}
           onOpenContact={(id) => { setPalette(false); openContact(id); }}
-        />
-      )}
-
-      {scoring && (
-        <FitDialog
-          key={scoring.contact.id}
-          contact={scoring.contact}
-          required={scoring.required}
-          onClose={() => setScoring(null)}
-          onSaved={() => { setScoring(null); show('Score saved.'); refresh(); }}
         />
       )}
 

@@ -335,6 +335,10 @@ export async function loadContactDetail(db: SupabaseClient, id: string): Promise
     }
   }
 
+  // Their latest Website Check; none before migration 086.
+  const { data: siteCheck } = await db.from('contact_inquiries').select('created_at, site_audit')
+    .eq('crm_contact_id', id).not('site_audit', 'is', null).order('created_at', { ascending: false }).limit(1).maybeSingle();
+
   // Website visits, once an inquiry tied a browser to this person.
   const sessionIds = (inquiries.data ?? []).map((i) => (i as { session_id?: string | null }).session_id).filter((v): v is string => Boolean(v));
   for (const v of await visitsForContact(db, sessionIds)) {
@@ -563,6 +567,7 @@ export async function loadContactDetail(db: SupabaseClient, id: string): Promise
     tasks: (tasks.data ?? []) as CrmTask[],
     timeline,
     inquiries: (inquiries.data ?? []) as CrmInquiry[],
+    site_check: siteCheck ? { created_at: siteCheck.created_at, audit: siteCheck.site_audit } : null,
     proposals: proposalRows.map(({ id: pid, crm_deal_id, title, status, total_cents, currency, updated_at }) => ({
       id: pid, crm_deal_id, title, status, total_cents, currency, updated_at,
     })),

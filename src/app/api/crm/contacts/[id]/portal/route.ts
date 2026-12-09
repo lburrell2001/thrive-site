@@ -2,7 +2,6 @@ export const runtime = 'nodejs';
 
 import { NextResponse } from 'next/server';
 import { badRequest, requireAdmin } from '@/lib/adminAuth';
-import { fitBlock } from '@/lib/fitGate';
 import { makePortalClient } from '@/lib/portalClient';
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -22,9 +21,6 @@ export async function POST(req: Request, { params }: Ctx) {
   const { data: contact } = await db.from('crm_contacts').select('portal_client_id').eq('id', id).maybeSingle();
   if (!contact) return badRequest('Contact not found', 404);
   if (contact.portal_client_id) return badRequest('This contact already has a portal account');
-
-  const blocked = await fitBlock(db, [id], 'enter');
-  if (blocked) return blocked;
 
   // Making them a client moves their open deal (the most recent one at New
   // lead or Contacted) to Quote sent. Only a paid invoice wins it (036);

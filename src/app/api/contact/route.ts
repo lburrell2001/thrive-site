@@ -10,6 +10,7 @@ import { BRAND, brandEmail, button as emailButton, links, panel, paragraph, rows
 import { attributionFor, type AttributionInput } from "@/lib/inquiryAttribution";
 import { cleanAnonId, trackConversion } from "@/lib/opinly";
 import { allow } from "@/lib/rateLimit";
+import { COLOR_CHECK } from "@/lib/websiteCheck";
 
 // The generated Database type only knows the original contact_inquiries
 // columns; the attribution columns and site_pageviews came later.
@@ -136,14 +137,16 @@ export async function POST(req: Request) {
     };
     // Columns added by later migrations (020 attribution, 024 company).
     const extras = { ...(attribution ?? {}), ...(company ? { company } : {}) };
-    let { error: dbError } = await db
+    let { data: saved, error: dbError } = await db
       .from("contact_inquiries")
-      .insert({ ...row, ...extras });
+      .insert({ ...row, ...extras })
+      .select("crm_contact_id")
+      .single();
     // The inquiry matters more than the extras: if a newer column is missing
     // (its migration not applied yet), save the inquiry without them.
     if (dbError && Object.keys(extras).length) {
       console.error("Inquiry insert with extras failed, retrying without:", dbError.message);
-      ({ error: dbError } = await db.from("contact_inquiries").insert(row));
+      ({ data: saved, error: dbError } = await db.from("contact_inquiries").insert(row).select("crm_contact_id").single());
     }
 
     if (dbError) {
@@ -153,6 +156,9 @@ export async function POST(req: Request) {
         { status: 500 }
       );
     }
+
+    // The Brand Color Check's result links to their application.
+    const apply = projectType === COLOR_CHECK && saved?.crm_contact_id ? { contact: saved.crm_contact_id as string } : {};
 
     // "Instagram", or "Google (first found via Instagram)" when they differ.
     const foundVia = attribution?.source
@@ -193,7 +199,7 @@ export async function POST(req: Request) {
       });
 
       return NextResponse.json(
-        { ok: true, emailed: false, code: "EMAIL_SKIPPED_MISSING_ENV" },
+        { ok: true, ...apply, emailed: false, code: "EMAIL_SKIPPED_MISSING_ENV" },
         { status: 200 }
       );
     }
@@ -251,14 +257,14 @@ export async function POST(req: Request) {
 
       if (emailError) {
         console.error("RESEND ERROR:", emailError, requestInfo);
-        return NextResponse.json({ ok: true, emailed: false, code: "EMAIL_FAILED" }, { status: 200 });
+        return NextResponse.json({ ok: true, ...apply, emailed: false, code: "EMAIL_FAILED" }, { status: 200 });
       }
 
-      return NextResponse.json({ ok: true, emailed: true, code: "OK" }, { status: 200 });
+      return NextResponse.json({ ok: true, ...apply, emailed: true, code: "OK" }, { status: 200 });
     } catch (emailCrash) {
       console.error("EMAIL CRASH:", emailCrash, requestInfo);
       return NextResponse.json(
-        { ok: true, emailed: false, code: "EMAIL_CRASH" },
+        { ok: true, ...apply, emailed: false, code: "EMAIL_CRASH" },
         { status: 200 }
       );
     }

@@ -7,9 +7,7 @@ import { adminHeaders } from '@/lib/adminSession';
 export class ApiError extends Error {}
 
 async function handle<T>(res: Response): Promise<T> {
-  const body = (await res.json().catch(() => ({}))) as { data?: T; error?: string; code?: string; contact_id?: string };
-  // Someone has to be scored first: AdminWorkspace opens the fit score dialog.
-  if (body.code === 'fit_required' && body.contact_id) window.dispatchEvent(new CustomEvent('thrive:fit-required', { detail: body.contact_id }));
+  const body = (await res.json().catch(() => ({}))) as { data?: T; error?: string };
   if (!res.ok || body.error) throw new ApiError(body.error ?? `Request failed (${res.status})`);
   return body.data as T;
 }

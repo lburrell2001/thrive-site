@@ -6,8 +6,6 @@
 import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
-import { fitReady } from '@/lib/fitGate';
-import { fitSchema } from '@/lib/fitScore';
 import type { ProspectRow } from '@/types/crm';
 import { facebookField, instagramField } from '@/lib/crmSchemas';
 import { readDm, type DmPlatform } from '@/lib/social';
@@ -99,9 +97,6 @@ export const addProspectsSchema = z.object({
   people: z.array(prospectInput).min(1, 'Add at least one person').max(500),
   // Where they came from ("Small Business Expo Nov 2026") and anything else.
   tags: z.array(z.string().trim().min(1).max(60)).max(10).default([]),
-  /** One person's fit score. Required for one; a pasted list is scored person by person afterwards. */
-  fit: fitSchema.optional(),
-  list: z.boolean().default(false),
 });
 
 type ProspectInput = z.infer<typeof prospectInput>;
@@ -119,7 +114,7 @@ function whoOf(p: { email: string | null; instagram: string | null; facebook: st
 
 type Found = {
   id: string; name: string; email: string | null; instagram: string | null; facebook: string | null; phone: string | null; job_title?: string | null;
-  prospect_status: string | null; newsletter_status: string | null; tags: string[] | null; fit?: unknown;
+  prospect_status: string | null; newsletter_status: string | null; tags: string[] | null;
 };
 
 /**
@@ -130,10 +125,6 @@ type Found = {
  * the tags are added, so "met at the expo" lands on everyone met there.
  */
 export async function addProspects(db: SupabaseClient, input: z.infer<typeof addProspectsSchema>): Promise<AddResult> {
-  const ready = await fitReady(db);
-  if (ready && !input.list && !input.fit) throw new Error('Score them first: answer all six fit questions');
-  const fit = ready && input.fit && input.people.length === 1 ? { fit: input.fit, fit_scored_at: new Date().toISOString() } : null;
-
   // One entry per person, even if the same one is pasted twice.
   const people: ProspectInput[] = [];
   const seen = new Set<string>();
@@ -148,7 +139,7 @@ export async function addProspects(db: SupabaseClient, input: z.infer<typeof add
   const igs = people.map((p) => p.instagram).filter((v): v is string => Boolean(v));
   const fbs = people.map((p) => p.facebook).filter((v): v is string => Boolean(v));
   const phones = new Set(people.map((p) => p.phone).filter((v): v is string => Boolean(v)));
-  const cols = `${ready ? 'fit, ' : ''}id, name, email, instagram, facebook, phone, prospect_status, newsletter_status, tags`;
+  const cols = 'id, name, email, instagram, facebook, phone, prospect_status, newsletter_status, tags';
   const lookups = await Promise.all([
     emails.length ? db.from('crm_contacts').select(cols).in('email', emails) : null,
     igs.length ? db.from('crm_contacts').select(cols).in('instagram', igs) : null,
@@ -158,7 +149,7 @@ export async function addProspects(db: SupabaseClient, input: z.infer<typeof add
   ]);
   const found = new Map<string, Found>();
   for (const r of lookups) {
-    for (const c of (r?.data ?? []) as unknown as Found[]) {
+    for (const c of (r?.data ?? []) as Found[]) {
       if (r === lookups[3] && !phones.has(normalizePhone(c.phone) ?? '')) continue;
       found.set(c.id, c);
     }
@@ -188,7 +179,6 @@ export async function addProspects(db: SupabaseClient, input: z.infer<typeof add
         facebook: p.facebook,
         phone: p.phone,
         ...(p.job_title ? { job_title: p.job_title } : {}),
-        ...(fit ?? {}),
         tags: input.tags,
         source: 'prospecting',
         prospect_status: 'prospect',
@@ -205,7 +195,6 @@ export async function addProspects(db: SupabaseClient, input: z.infer<typeof add
     if (!c.facebook && p.facebook) fill.facebook = p.facebook;
     if (!c.phone && p.phone) fill.phone = p.phone;
     if (!c.job_title && p.job_title) fill.job_title = p.job_title;
-    if (fit && !c.fit) Object.assign(fill, fit);
     if (input.tags.some((t) => !(c.tags ?? []).includes(t))) fill.tags = [...new Set([...(c.tags ?? []), ...input.tags])];
 
     let why: string;

@@ -6,9 +6,6 @@
 
 import { createContext, useContext } from 'react';
 import type { CrmContactRow } from '@/types/crm';
-import type { Fit } from '@/lib/fitScore';
-
-export interface FitTarget { id: string; name?: string | null; company?: string | null; email?: string | null; fit?: Fit | null }
 
 export interface CrmWorkspace {
   /** Open someone in the contact panel (and put them in the URL); 'client' opens on their portal work. */
@@ -17,10 +14,6 @@ export interface CrmWorkspace {
   version: number;
   refresh: () => void;
   contacts: CrmContactRow[] | null;
-  /** Open the fit score dialog for someone. */
-  scoreContact: (contact: FitTarget) => void;
-  /** Fit scores are in (migration 085). */
-  fitOn: boolean;
   notify: (message: string, tone?: 'ok' | 'error') => void;
 }
 

@@ -6,6 +6,7 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
+import { COLOR_CHECK } from '@/lib/websiteCheck';
 import type { WorkPhoto } from '@/lib/workPhotos';
 import { opinlyAnonId, opinlyIdentify } from '../../components/OpinlyPixel';
 import { readAttribution } from '../../components/SiteTracker';
@@ -23,6 +24,8 @@ export default function ColorCheckView({ photos }: { photos: WorkPhoto[] }) {
   const [step, setStep] = useState(0);
   const [answers, setAnswers] = useState<number[]>([]);
   const [form, setForm] = useState({ name: '', email: '', company: '', link: '' });
+  // Their own application, once they're in.
+  const [apply, setApply] = useState('/apply');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const head = useRef<HTMLHeadingElement>(null);
@@ -60,12 +63,14 @@ export default function ColorCheckView({ photos }: { photos: WorkPhoto[] }) {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          name: form.name, email: form.email, company: form.company, projectType: 'Brand Color Check', message,
+          name: form.name, email: form.email, company: form.company, projectType: COLOR_CHECK, message,
           pageUrl: window.location.href, referrer: document.referrer, attribution: readAttribution(), opinlyAnonId: opinlyAnonId(),
         }),
       });
       if (res.ok) {
         opinlyIdentify(form.email);
+        const data = await res.json().catch(() => ({}));
+        setApply(data?.contact ? `/apply?contact=${data.contact}` : '/apply');
         setStep(QUESTIONS.length + 1);
       } else {
         const data = await res.json().catch(() => ({}));
@@ -132,10 +137,10 @@ export default function ColorCheckView({ photos }: { photos: WorkPhoto[] }) {
           )}
           <section className={c.next}>
             <h2 className={c.ask}>Want help bringing it out?</h2>
-            <p>True Color gives you a brand refresh, a website and three months of social media.</p>
+            <p>Tell us about your business and we’ll see if we’re a match. Our signature package, True Color, gives you a brand refresh, a website and three months of social media.</p>
             <div className={c.answers}>
-              <Link href={rd('/true-color')} className={`${s.pill} ${s.pillBig}`}>See True Color</Link>
-              <Link href="/book" className={`${s.pill} ${s.pillBig} ${s.pillOutline}`}>Book a call</Link>
+              <Link href={apply} className={`${s.pill} ${s.pillBig}`}>Apply to work with us</Link>
+              <Link href={rd('/true-color')} className={`${s.pill} ${s.pillBig} ${s.pillOutline}`}>See True Color</Link>
             </div>
           </section>
         </>

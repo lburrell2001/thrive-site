@@ -31,9 +31,8 @@ import { ReviewRequestDialog } from './ReviewRequestDialog';
 import { EmailDialog } from './EmailDialog';
 import { ClientPortal } from '../clients/ClientPortal';
 import { runContactAction } from './contactActions';
-import { useCrm } from './CrmContext';
-import { FitBadge } from './FitScore';
-import { AUTO_NOS, FIT_OFFERS, FIT_SIGNALS } from '@/lib/fitScore';
+import { FitBadge, FitSection } from './FitScore';
+import { SiteScorecard } from './SiteScorecard';
 import { isRetainer, retainerProgress } from '@/lib/retainer';
 import { LogCallForm } from './LogCallForm';
 import { LogDmForm } from './LogDmForm';
@@ -109,7 +108,6 @@ export function ContactDrawer({ id, focusDealId, initialTab, onClose, onChanged,
   notify: (message: string, tone?: 'ok' | 'error') => void;
 }) {
   const router = useRouter();
-  const { scoreContact, contacts } = useCrm();
   const [detail, setDetail] = useState<CrmContactDetail | null>(null);
   const [loadError, setLoadError] = useState('');
   const [messaging, setMessaging] = useState(false);
@@ -245,9 +243,7 @@ export function ContactDrawer({ id, focusDealId, initialTab, onClose, onChanged,
     open_deals: detail.deals.filter((d) => ['lead', 'contacted', 'proposal'].includes(d.stage)).length,
     prospect_status: c.prospect_status,
   }) : null;
-  // The list refetches after every change, so a score just saved is here first.
-  const row = contacts?.find((x) => x.id === id);
-  const fit = row?.fit ?? c?.fit;
+  const fit = c?.fit;
   const sent = detail?.timeline.filter((t) => t.kind === 'prospect' || t.kind === 'newsletter') ?? [];
   const replies = detail?.timeline.filter((t) => t.kind === 'reply') ?? [];
 
@@ -272,7 +268,7 @@ export function ContactDrawer({ id, focusDealId, initialTab, onClose, onChanged,
                     <h2 id="crm-drawer-title" className={s.drawerTitle}>
                       {c.name || c.company || c.email || (c.instagram ? `@${c.instagram}` : 'Unnamed')}
                       {stage && <span className={`${w.pill} ${w[`pill${LIFECYCLE_LABEL[stage]}` as 'pillLead']}`} style={{ marginLeft: 10, verticalAlign: 'middle' }}><span className={w.pillDot} />{LIFECYCLE_LABEL[stage]}</span>}
-                      {fit !== undefined && <span style={{ marginLeft: 6, verticalAlign: 'middle' }}><FitBadge fit={fit} onClick={() => scoreContact({ ...c, fit })} /></span>}
+                      {fit && <span style={{ marginLeft: 6, verticalAlign: 'middle' }}><FitBadge fit={fit} /></span>}
                     </h2>
                     <p className={s.drawerSub}>
                       {[c.job_title && c.company ? `${c.job_title} at ${c.company}` : c.job_title || c.company, c.email, c.phone && formatPhone(c.phone)].filter(Boolean).join(' · ') || 'No contact details yet'}
@@ -355,24 +351,8 @@ export function ContactDrawer({ id, focusDealId, initialTab, onClose, onChanged,
             <div className={s.drawerBody}>
               {tab === 'overview' && (
                 <>
-                  {fit !== undefined && (fit || stage !== 'contact') && (
-                    <section className={s.section}>
-                      <div className={s.sectionHead}>
-                        <h3 className={s.sectionTitle}>Fit Score</h3>
-                        <button type="button" className={`${p.btn} ${p.btnSmall} ${fit ? '' : p.btnPrimary}`} onClick={() => scoreContact({ ...c, fit })}>{fit ? 'Change Score' : 'Score Them'}</button>
-                      </div>
-                      {fit ? (
-                        <p style={{ margin: 0, fontSize: 13.5, lineHeight: 1.6 }}>
-                          {FIT_SIGNALS.map((x) => `${x.label} ${fit.scores[x.key]}${fit.guesses.includes(x.key) ? '?' : ''}/${x.max}`).join(' · ')}
-                          {fit.auto_no.length > 0 && <><br /><strong>Automatic no:</strong> {AUTO_NOS.filter((x) => fit.auto_no.includes(x.key)).map((x) => x.label).join('; ')}</>}
-                          {fit.offer && <><br /><strong>Best fit:</strong> {FIT_OFFERS.find((x) => x.key === fit.offer)?.label}</>}
-                          {fit.note && <><br />{fit.note}</>}
-                        </p>
-                      ) : (
-                        <p style={{ margin: 0, fontSize: 13.5 }}>{c.fit_required ? 'Not scored yet. They can’t move forward until they are.' : 'Not scored yet.'}</p>
-                      )}
-                    </section>
-                  )}
+                  {detail.site_check && <SiteScorecard contactId={id} check={detail.site_check} onChange={reload} notify={notify} />}
+                  {fit !== undefined && (fit || stage !== 'contact') && <FitSection contactId={id} fit={fit} notify={notify} />}
                   {stage === 'prospect' && (
                     <section className={s.section}>
                       <p className={s.prospectNote}>
@@ -587,6 +567,7 @@ function DealsSection({ contactId, detail, focusDealId, onStartProposal, onOpenC
                 <ValueField key={deal.value_cents ?? 'none'} cents={deal.value_cents} onSave={(value_cents) => onSave(deal.id, { value_cents }, 'Value saved.')} />
               )}
             </div>
+            {deal.recommended_package && <p className={s.eventMeta} style={{ margin: '8px 0 0' }}><strong>Recommended:</strong> {deal.recommended_package} (from their application)</p>}
             <DealBilling key={deal.id} deal={deal} onSave={(patch, ok) => onSave(deal.id, patch, ok)} />
             {deal.stage === 'lost' && deal.closed_at && (
               <p className={s.eventMeta} style={{ marginTop: 8 }}>

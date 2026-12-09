@@ -19,8 +19,8 @@ import { runContactAction, type ContactAction } from '../contactActions';
 import { NewPrintCampaign } from '../campaigns/NewPrintCampaign';
 import { PIECE_LABEL } from '../campaigns/shared';
 import type { CampaignRow } from '@/lib/marketing';
-import { FitBadge, FitForm } from '../FitScore';
-import { ROUTE_LABEL, emptyFit, fitComplete, fitRoute, fitTotal, type FitRoute } from '@/lib/fitScore';
+import { FitBadge } from '../FitScore';
+import { ROUTE_LABEL, fitRoute, fitTotal, type FitRoute } from '@/lib/fitScore';
 import { avatarColor, initials, timeAgo } from '../shared';
 import { formatPhone, normalizePhone } from '@/lib/phone';
 import type { ProspectRow } from '@/types/crm';
@@ -37,7 +37,7 @@ const urlParam = (key: string) => (typeof window === 'undefined' ? null : new UR
 
 export default function ProspectsPage() {
   const router = useRouter();
-  const { openContact, version, refresh, notify, scoreContact } = useCrm();
+  const { openContact, version, refresh, notify } = useCrm();
   const [rows, setRows] = useState<ProspectRow[] | null>(null);
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
@@ -109,7 +109,6 @@ export default function ProspectsPage() {
           </p>
         </div>
         <div className={w.headActions}>
-          {unscored.length > 0 && <button type="button" className={p.btn} onClick={() => scoreContact(unscored[0])}>Score next ({unscored.length} left)</button>}
           <button type="button" className={`${p.btn} ${p.btnPrimary}`} onClick={() => setAdding(true)}>Add prospects</button>
         </div>
       </div>
@@ -178,17 +177,15 @@ export default function ProspectsPage() {
                 </span>
               </span>
             </span>
-            <span className={w.hideSmall}>{r.fit !== undefined && <FitBadge fit={r.fit} onClick={() => scoreContact(r)} />}</span>
+            <span className={w.hideSmall}>{r.fit !== undefined && <FitBadge fit={r.fit} />}</span>
             <span className={`${w.chips} ${w.hideSmall}`}>{r.tags.slice(0, 3).map((t) => <span key={t} className={`${w.pill} ${w.pillMuted}`}>{t}</span>)}</span>
             <span className={`${w.hideSmall} ${w.muted}`} title={r.last_subject ?? undefined}>
               <LastReachedOut r={r} />
             </span>
             <span style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
-              {r.fit === null && r.fit_required ? <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={(e) => { e.stopPropagation(); scoreContact(r); }}>Score first</button> : <>
               {r.email && <button type="button" className={`${p.btn} ${p.btnSmall}`} disabled={r.newsletter_status === 'unsubscribed'} onClick={(e) => { e.stopPropagation(); setEmailing(r.id); }}>✉ Email</button>}
               {r.phone && <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={(e) => { e.stopPropagation(); setTexting(r); }}>✆ Text</button>}
               {(r.instagram || r.facebook) && <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={(e) => { e.stopPropagation(); setDming(r); }}>💬 DM</button>}
-              </>}
             </span>
           </div>
         ))}
@@ -206,7 +203,7 @@ export default function ProspectsPage() {
         </div>
       )}
 
-      {adding && <AddProspects onClose={() => setAdding(false)} onAdded={(list) => { setAdding(false); if (list) setFit('unscored'); refresh(); }} existingTags={tags} />}
+      {adding && <AddProspects onClose={() => setAdding(false)} onAdded={() => { setAdding(false); refresh(); }} existingTags={tags} />}
       {toPrint && (
         <AddToPrint
           contactIds={[...picked]}
@@ -314,11 +311,9 @@ function parsePeople(text: string): { people: Person[]; skipped: number } {
   return { people, skipped };
 }
 
-function AddProspects({ onClose, onAdded, existingTags }: { onClose: () => void; onAdded: (list?: boolean) => void; existingTags: string[] }) {
-  const { notify, fitOn } = useCrm();
+function AddProspects({ onClose, onAdded, existingTags }: { onClose: () => void; onAdded: () => void; existingTags: string[] }) {
+  const { notify } = useCrm();
   const [mode, setMode] = useState<'one' | 'paste'>('one');
-  const [fit, setFit] = useState(emptyFit);
-  const needsFit = fitOn && mode === 'one';
   const blank: Person = { name: '', email: '', company: '', job_title: '', website: '', instagram: '', facebook: '', phone: '' };
   const [one, setOne] = useState<Person>(blank);
   const [paste, setPaste] = useState('');
@@ -341,7 +336,6 @@ function AddProspects({ onClose, onAdded, existingTags }: { onClose: () => void;
 
   async function submit(e: React.FormEvent, next = false) {
     e.preventDefault();
-    if (needsFit && !fitComplete(fit)) { setError('Answer all six fit questions'); return; }
     setBusy(true); setError('');
     localStorage.setItem(LAST_TAGS_KEY, tagList.join(', '));
     try {
@@ -357,20 +351,17 @@ function AddProspects({ onClose, onAdded, existingTags }: { onClose: () => void;
           phone: x.phone?.trim() || undefined,
         })),
         tags: tagList,
-        ...(needsFit ? { fit } : {}),
-        list: mode === 'paste',
       });
       const where = tagList.length ? ` · ${tagList.join(', ')}` : '';
       if (next) {
         // Ready for the next card: same tags, empty fields.
         setAddedSoFar((n) => n + r.added + r.existing.length);
         setOne(blank);
-        setFit(emptyFit());
         setBusy(false);
         notify(r.existing.length ? `${r.existing[0].name}: ${r.existing[0].why}${where}` : `Added${where}.`);
         document.getElementById('prospect-name')?.focus();
       } else if (r.existing.length) { setResult(r); setBusy(false); notify(`${r.added} added.`); }
-      else { notify(`${r.added} ${r.added === 1 ? 'prospect' : 'prospects'} added${where}.`); onAdded(fitOn && mode === 'paste'); }
+      else { notify(`${r.added} ${r.added === 1 ? 'prospect' : 'prospects'} added${where}.`); onAdded(); }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not add');
       setBusy(false);
@@ -388,7 +379,7 @@ function AddProspects({ onClose, onAdded, existingTags }: { onClose: () => void;
             <ul style={{ fontSize: 13, lineHeight: 1.6, paddingLeft: 18, maxHeight: 240, overflowY: 'auto' }}>
               {result.existing.map((x) => <li key={x.who}><strong>{x.name}</strong> — {x.why}</li>)}
             </ul>
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}><button type="button" className={`${p.btn} ${p.btnPrimary}`} onClick={() => onAdded(fitOn && mode === 'paste')}>Done</button></div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}><button type="button" className={`${p.btn} ${p.btnPrimary}`} onClick={() => onAdded()}>Done</button></div>
           </>
         ) : (
           <>
@@ -419,12 +410,6 @@ function AddProspects({ onClose, onAdded, existingTags }: { onClose: () => void;
                 <label><span className={p.label}>Instagram</span><input className={p.input} value={one.instagram} onChange={(e) => setOne({ ...one, instagram: e.target.value })} placeholder="@bloombakery" /></label>
                 <label><span className={p.label}>Facebook</span><input className={p.input} value={one.facebook} onChange={(e) => setOne({ ...one, facebook: e.target.value })} placeholder="facebook.com/bloombakery" /></label>
                 <p className={w.muted} style={{ gridColumn: '1 / -1', fontSize: 12.5, margin: 0 }}>An email, phone, Instagram or Facebook: whichever you’ll reach them on.</p>
-                {needsFit && (
-                  <div style={{ gridColumn: '1 / -1', marginTop: 8 }}>
-                    <h3 style={{ margin: '0 0 12px', fontSize: 17, fontWeight: 700 }}>Are They a Fit?</h3>
-                    <FitForm value={fit} onChange={setFit} />
-                  </div>
-                )}
               </div>
             ) : (
               <>
@@ -432,7 +417,6 @@ function AddProspects({ onClose, onAdded, existingTags }: { onClose: () => void;
                   placeholder={'Paste rows from a spreadsheet, or one per line:\nMaya Lin, maya@bloombakery.com, Bloom Bakery, bloombakery.com\nSam Ortiz\tsam@ortizroofing.com\tOrtiz Roofing\nJo Park, Glow Studio, @glowstudiodallas\nAna Ruiz, Ruiz Tacos, facebook.com/ruiztacos'} autoFocus />
                 <p className={w.muted} style={{ fontSize: 12.5, margin: '6px 0 0' }}>
                   {paste.trim() ? `${parsed.people.length} ${parsed.people.length === 1 ? 'person' : 'people'} found${parsed.skipped ? ` · ${parsed.skipped} line${parsed.skipped === 1 ? '' : 's'} without an email, phone, @handle or Facebook link skipped` : ''}.` : 'Each row needs an email, a phone number, an @handle, or an Instagram or Facebook link; name, company and website are picked up around it.'}
-                  {fitOn && ' You’ll score each of them next; until then they can’t be emailed one to one or moved to Leads.'}
                 </p>
               </>
             )}

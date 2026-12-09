@@ -1,5 +1,3 @@
-import { fitReady } from '@/lib/fitGate';
-import { fitSchema, type Fit } from '@/lib/fitScore';
 import { NextRequest, NextResponse, after } from 'next/server';
 import { projectChecklistFromInvoice } from '@/lib/projectWork';
 import { needsWelcome, welcomeDoneAt } from '@/lib/portalWelcome';
@@ -324,23 +322,11 @@ export async function POST(req: NextRequest) {
 
       case 'create_client': {
         const { email, full_name, company_name } = params as Record<string, string>;
-        // A new client is scored first (085), unless their contact already is.
-        let fit: Fit | null = null;
-        if (await fitReady(admin)) {
-          const { data: known } = await admin.from('crm_contacts').select('fit').eq('email', String(email ?? '').trim().toLowerCase()).not('fit', 'is', null).limit(1);
-          if (!known?.length) {
-            const parsedFit = fitSchema.safeParse((params as { fit?: unknown }).fit);
-            if (!parsedFit.success) return err('Score them first: answer all six fit questions');
-            fit = parsedFit.data;
-          }
-        }
         const initials = (full_name ?? email).split(' ').map((w: string) => w[0]).join('').slice(0, 2).toUpperCase();
         const { data: newUser, error: createErr } = await admin.auth.admin.createUser({ email, email_confirm: true, user_metadata: { portal_welcome: 'pending' } });
         if (createErr) return err(createErr.message);
         const { error: insertErr } = await admin.from('portal_clients').insert({ id: newUser.user.id, full_name, company_name, initials, role: 'client' });
         if (insertErr) return err(insertErr.message);
-        // The insert trigger made or linked their contact.
-        if (fit) await admin.from('crm_contacts').update({ fit, fit_scored_at: new Date().toISOString() }).eq('portal_client_id', newUser.user.id);
         return NextResponse.json({ ok: true, data: { id: newUser.user.id } });
       }
 

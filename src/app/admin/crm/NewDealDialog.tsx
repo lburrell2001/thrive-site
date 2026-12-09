@@ -11,9 +11,6 @@ import s from './crm.module.css';
 import { apiSend, formatMoneyCents } from '../proposals/adminApi';
 import { CRM_STAGES, STAGE_LABEL, type CrmContact, type CrmContactRow, type CrmDeal, type CrmStage } from '@/types/crm';
 import { parseDollars } from './shared';
-import { FitForm } from './FitScore';
-import { useCrm } from './CrmContext';
-import { emptyFit, fitComplete } from '@/lib/fitScore';
 
 export function NewDealDialog({ contacts, presetContactId, onClose, onCreated }: {
   contacts: CrmContactRow[];
@@ -33,10 +30,6 @@ export function NewDealDialog({ contacts, presetContactId, onClose, onCreated }:
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [source, setSource] = useState('referral');
-
-  // Someone new is scored as they're added; an existing contact who isn't gets the dialog.
-  const { fitOn } = useCrm();
-  const [fit, setFit] = useState(emptyFit);
 
   const [title, setTitle] = useState('');
   const [stage, setStage] = useState<CrmStage>('lead');
@@ -74,8 +67,6 @@ export function NewDealDialog({ contacts, presetContactId, onClose, onCreated }:
     if (retainer && value_cents === null) { setError('Enter the monthly price'); return; }
     if (mode === 'existing' && !contactId) { setError('Choose who the deal is with'); return; }
     if (addToClients && mode === 'new' && !preset && !email.trim()) { setError('Add their email (it’s their portal login), or turn off Add to Clients'); return; }
-    const needsFit = fitOn && mode === 'new';
-    if (needsFit && !fitComplete(fit)) { setError('Answer all six fit questions'); return; }
     setSaving(true); setError('');
     const deal = retainer
       ? { title: title.trim(), stage, monthly_cents: value_cents, term_months: term }
@@ -87,7 +78,7 @@ export function NewDealDialog({ contacts, presetContactId, onClose, onCreated }:
         made = { contactId, dealId: created.id };
       } else {
         const created = await apiSend<{ contact: CrmContact; deal_id: string | null }>('/api/crm/contacts', 'POST', {
-          name, company, job_title: jobTitle.trim() || undefined, email, phone, source: source.trim() || 'manual', deal, ...(needsFit ? { fit } : {}),
+          name, company, job_title: jobTitle.trim() || undefined, email, phone, source: source.trim() || 'manual', deal,
         });
         made = { contactId: created.contact.id, dealId: created.deal_id };
       }
@@ -212,13 +203,6 @@ export function NewDealDialog({ contacts, presetContactId, onClose, onCreated }:
             <small>Gives them a portal login (nothing is sent to them) and a project named after this deal.</small>
           </span>
         </label>
-
-        {fitOn && !preset && mode === 'new' && !doneWith && (
-          <div style={{ marginTop: 18 }}>
-            <h3 className={s.sectionTitle} style={{ marginBottom: 12 }}>Are They a Fit?</h3>
-            <FitForm value={fit} onChange={setFit} />
-          </div>
-        )}
 
         {error && <p className={s.error}>{error}</p>}
         <div className={s.modalActions}>

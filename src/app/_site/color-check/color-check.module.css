@@ -42,3 +42,10 @@
   .cards { grid-template-columns: repeat(3, 1fr); }
   .photo span { display: block; }
 }
+
+/* Website Check and the application */
+.stack { display: grid; gap: 8px; align-content: start; }
+.tick { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: 0.92rem; cursor: pointer; }
+.page .tick input { width: 20px; height: 20px; flex: none; accent-color: #e50586; }
+.apply { gap: 30px; }
+.apply legend, .apply label > span { font-size: 1.05rem; line-height: 1.3; }
