@@ -18,6 +18,7 @@ import { brandEmail, button as emailButton, paragraph, rows, signoff } from '@/l
 import { z } from 'zod';
 import { attributionFor, type AttributionInput } from '@/lib/inquiryAttribution';
 import { SERVICE_SEO, type ServiceSlug } from '@/lib/serviceSeo';
+import { advanceLead } from '@/lib/leadPipeline';
 import { textAgency } from '@/lib/sms';
 import { calendarBusy, type CalendarBusy } from '@/lib/calendarEvents';
 import { liveBusy } from '@/lib/outlookCalendar';
@@ -286,6 +287,8 @@ export async function createBooking(
     crm_deal_id: inq?.crm_deal_id ?? null,
     crm_task_id: taskId,
   }).eq('id', booking.id);
+
+  await advanceLead(db, inq?.crm_deal_id, 'call');
 
   // On the Outlook calendar chosen in Settings → Booking (hello@'s), so it's there with everything else.
   await addBookingToCalendar(db, { ...booking, crm_contact_id: inq?.crm_contact_id ?? null }, settings);

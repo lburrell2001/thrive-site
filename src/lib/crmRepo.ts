@@ -27,6 +27,7 @@ import {
 import { formatPhone } from '@/lib/phone';
 import { callSummary, readCall } from '@/lib/calls';
 import { dmSummary, readDm } from '@/lib/social';
+import { leadFacts } from '@/lib/leadFacts';
 import { visitsForContact } from '@/lib/siteVisitors';
 import { contactMeetings, loadMeetings } from '@/lib/calendarEvents';
 
@@ -335,6 +336,8 @@ export async function loadContactDetail(db: SupabaseClient, id: string): Promise
     }
   }
 
+  const facts = await leadFacts(db, id);
+
   // Their latest Website Check; none before migration 086.
   const { data: siteCheck } = await db.from('contact_inquiries').select('created_at, site_audit')
     .eq('crm_contact_id', id).not('site_audit', 'is', null).order('created_at', { ascending: false }).limit(1).maybeSingle();
@@ -567,6 +570,7 @@ export async function loadContactDetail(db: SupabaseClient, id: string): Promise
     tasks: (tasks.data ?? []) as CrmTask[],
     timeline,
     inquiries: (inquiries.data ?? []) as CrmInquiry[],
+    lead: facts.get(id) ?? null,
     site_check: siteCheck ? { created_at: siteCheck.created_at, audit: siteCheck.site_audit } : null,
     proposals: proposalRows.map(({ id: pid, crm_deal_id, title, status, total_cents, currency, updated_at }) => ({
       id: pid, crm_deal_id, title, status, total_cents, currency, updated_at,
@@ -628,7 +632,7 @@ export async function loadToday(db: SupabaseClient): Promise<CrmToday> {
       id: i.id, contact_id: i.crm_contact_id as string, name: i.name || 'Someone', project_type: i.project_type, created_at: i.created_at,
     })),
     quiet: board
-      .filter((d) => isOpen(d.stage) && Date.parse(d.last_touch_at) < cutoff)
+      .filter((d) => isOpen(d.stage) && d.lead_stage !== 'nurture' && Date.parse(d.last_touch_at) < cutoff)
       .sort((a, b) => a.last_touch_at.localeCompare(b.last_touch_at))
       .slice(0, 12)
       .map((d) => ({ id: d.id, contact_id: d.contact_id, title: d.title, name: d.contact.name || d.contact.email || 'Unnamed', stage: d.stage, last_touch_at: d.last_touch_at })),

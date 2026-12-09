@@ -9,6 +9,7 @@ import { applyKind, isUuid } from '@/lib/applyRepo';
 import { brandEmail, button, panel, rows } from '@/lib/emailLayout';
 import { FIT_SIGNALS, ROUTE_LABEL, fitRoute, fitTotal, type Fit } from '@/lib/fitScore';
 import { attributionFor, type AttributionInput } from '@/lib/inquiryAttribution';
+import { advanceLead } from '@/lib/leadPipeline';
 import { allow } from '@/lib/rateLimit';
 import { SITE_URL } from '@/lib/seo';
 import { supabaseService } from '@/lib/supabaseService';
@@ -96,6 +97,8 @@ export async function POST(req: Request) {
     const { error: pkgError } = await db.from('crm_deals').update({ recommended_package: pkg }).eq('id', inquiry.crm_deal_id);
     if (pkgError) console.error('[apply] package not saved', pkgError.message);
   }
+
+  await advanceLead(db, inquiry.crm_deal_id, 'applied');
 
   const name = who?.name || parsed.data.name || who?.company || 'Someone';
   after(async () => {

@@ -1,6 +1,7 @@
 // CRM shapes shared by the /api/crm routes and the admin CRM page.
 
 import type { Fit } from '@/lib/fitScore';
+import type { LeadStage, Magnet } from '@/lib/leadStages';
 import type { SiteAudit } from '@/lib/websiteCheck';
 
 export const CRM_STAGES = ['lead', 'contacted', 'proposal', 'won', 'lost'] as const;
@@ -116,6 +117,9 @@ export interface CrmContact {
   /** Their fit score (migration 085; undefined before it, null = not scored). */
   fit?: Fit | null;
   fit_scored_at?: string | null;
+  /** Lauren's notes on them, and the last time she pressed Log Contact (migration 087). */
+  notes?: string | null;
+  last_contacted_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -140,6 +144,10 @@ export interface CrmDeal {
   closed_reason?: string | null;
   /** What their application points to (migration 086). Internal only. */
   recommended_package?: string | null;
+  /** The board's column, every move into one, and when their free check went out (migration 087). */
+  lead_stage?: LeadStage;
+  lead_stage_log?: { to: LeadStage; at: string }[];
+  check_sent_at?: string | null;
   source: string;
   created_at: string;
   updated_at: string;
@@ -235,6 +243,7 @@ export interface CrmContactDetail {
   timeline: TimelineItem[];
   inquiries: CrmInquiry[];
   /** Their latest Website Check (migration 086). */
+  lead: { magnet: Magnet | null; heard: string | null; site: string | null; last_contact_at: string | null } | null;
   site_check: { created_at: string; audit: SiteAudit } | null;
   proposals: CrmLinkedProposal[];
   /** The proposal recipient record to preselect when starting a proposal. */

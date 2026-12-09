@@ -32,6 +32,7 @@ import { EmailDialog } from './EmailDialog';
 import { ClientPortal } from '../clients/ClientPortal';
 import { runContactAction } from './contactActions';
 import { FitBadge, FitSection } from './FitScore';
+import { LeadSection } from './LeadSection';
 import { SiteScorecard } from './SiteScorecard';
 import { isRetainer, retainerProgress } from '@/lib/retainer';
 import { LogCallForm } from './LogCallForm';
@@ -351,6 +352,7 @@ export function ContactDrawer({ id, focusDealId, initialTab, onClose, onChanged,
             <div className={s.drawerBody}>
               {tab === 'overview' && (
                 <>
+                  {detail.deals.length > 0 && <LeadSection key={c.id} detail={detail} focusDealId={focusDealId ?? null} onChange={async () => { await reload(); onChanged(); }} notify={notify} />}
                   {detail.site_check && <SiteScorecard contactId={id} check={detail.site_check} onChange={reload} notify={notify} />}
                   {fit !== undefined && (fit || stage !== 'contact') && <FitSection contactId={id} fit={fit} notify={notify} />}
                   {stage === 'prospect' && (
