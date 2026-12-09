@@ -152,15 +152,14 @@ export default function BookView({ photos }: { photos: WorkPhoto[] }) {
           <div className={s.layout}>
             <section className={s.panel} aria-labelledby="pick-time">
               <h2 id="pick-time" className={s.step}>1. Pick a time</h2>
-              <div className={s.days} role="listbox" aria-label="Day">
+              <div className={s.days} role="group" aria-label="Day">
                 {avail.days.map((d) => {
                   const l = dayLabel(d.date);
                   return (
                     <button
                       key={d.date}
                       type="button"
-                      role="option"
-                      aria-selected={d.date === date}
+                      aria-pressed={d.date === date}
                       className={`${s.day} ${d.date === date ? s.dayOn : ''}`}
                       onClick={() => { setDate(d.date); setSlot(null); }}
                     >
@@ -174,13 +173,12 @@ export default function BookView({ photos }: { photos: WorkPhoto[] }) {
               {day && (
                 <>
                   <p className={s.dayHeading}>{dayLabel(day.date).long}</p>
-                  <div className={s.slots} role="listbox" aria-label="Time">
+                  <div className={s.slots} role="group" aria-label="Time">
                     {day.slots.map((iso) => (
                       <button
                         key={iso}
                         type="button"
-                        role="option"
-                        aria-selected={iso === slot}
+                          aria-pressed={iso === slot}
                         className={`${s.slot} ${iso === slot ? s.slotOn : ''}`}
                         onClick={() => setSlot(iso)}
                       >
@@ -215,6 +213,7 @@ export default function BookView({ photos }: { photos: WorkPhoto[] }) {
                   <label className={s.field}><span>Anything to share before the call? (optional)</span><textarea rows={3} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} maxLength={2000} /></label>
                   {/* Honeypot for bots; hidden from people and screen readers. */}
                   <input className={s.hp} tabIndex={-1} autoComplete="off" aria-hidden="true" value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} />
+                  <p className={s.tzNote}>We’ll use this to set up and prepare for your call. Read our <a href="/privacy">Privacy Policy</a>.</p>
                   {error && <p className={s.error} role="alert">{error}</p>}
                   <button type="submit" className={s.submit} disabled={sending}>{sending ? 'Booking…' : 'Book the call'}</button>
                   <p className={s.tzNote}>{avail.meeting_note}</p>

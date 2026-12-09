@@ -21,7 +21,7 @@ a:active > .art { box-shadow: 0 0 0 2px #000; }
 .edge { fill: none; stroke: #000; stroke-width: 1.5; }
 .text { font-family: var(--font-bungee), sans-serif; }
 
-.pink   .band { stroke: #e50586; } .pink   .text { fill: #fff; }
+.pink   .band { stroke: #e30585; } .pink   .text { fill: #fff; }
 .green  .band { stroke: #0cf574; } .green  .text { fill: #000; }
 .orange .band { stroke: #fd6100; } .orange .text { fill: #000; }
 .blue   .band { stroke: #3b43af; } .blue   .text { fill: #fff; }

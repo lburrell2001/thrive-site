@@ -22,6 +22,9 @@ const nextConfig: NextConfig = {
   },
   async redirects() {
     return [
+      { source: "/work/burrell-group", destination: "/work/the-burrell-group", permanent: true },
+      { source: "/work/curl-co", destination: "/work/curl-and-co", permanent: true },
+      { source: "/work/st-john", destination: "/portfolio", permanent: true },
       // One canonical host. Vercel's domain settings already 308 www to the
       // apex before requests reach the app; this is the backup if that is
       // ever removed. It only goes www → apex, so it can't loop.

@@ -76,7 +76,7 @@ export default function WebsiteCheckView({ photos }: { photos: WorkPhoto[] }) {
           </fieldset>
           <label className={f.field}><span>How did you find us? (optional)</span><input list="heard" maxLength={200} value={v.heard} onChange={set('heard')} placeholder="Instagram, a friend, Google…" /></label>
           <datalist id="heard">{HEARD.map((h) => <option key={h} value={h} />)}</datalist>
-          <p className={c.small}>We’ll run your site through Google’s speed test and email you what we find. Read our <Link href="/privacy">privacy policy</Link>.</p>
+          <p className={c.small}>We’ll run your site through Google’s speed test and email you what we find. Please only send a site you own or run. Read our <Link href="/privacy">Privacy Policy</Link>.</p>
           {error && <p className={f.error} role="alert">{error}</p>}
           <button type="submit" className={`${s.pill} ${s.pillBig} ${f.submit}`} disabled={sending}>{sending ? 'Sending…' : 'Get my Website Check'}</button>
         </form>

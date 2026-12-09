@@ -35,7 +35,7 @@
 .photo { position: relative; display: block; overflow: hidden; border-radius: clamp(12px, 1.6vw, 22px); aspect-ratio: 1; background: var(--ink); }
 .photo img { width: 100%; height: 100%; object-fit: cover; }
 .photo span { display: none; position: absolute; left: 10px; bottom: 10px; background: var(--ink); color: #fff; border-radius: 999px; padding: 5px 11px; font-size: 0.8rem; font-weight: 600; }
-.photo:focus-visible { outline: 3px solid #e50586; outline-offset: 3px; }
+.photo:focus-visible { outline: 3px solid #e30585; outline-offset: 3px; }
 
 @media (min-width: 720px) {
   .answers { flex-direction: row; flex-wrap: wrap; }
@@ -46,6 +46,6 @@
 /* Website Check and the application */
 .stack { display: grid; gap: 8px; align-content: start; }
 .tick { display: flex; align-items: center; gap: 8px; min-height: 32px; font-size: 0.92rem; cursor: pointer; }
-.page .tick input { width: 20px; height: 20px; flex: none; accent-color: #e50586; }
+.page .tick input { width: 20px; height: 20px; flex: none; accent-color: #e30585; }
 .apply { gap: 30px; }
 .apply legend, .apply label > span { font-size: 1.05rem; line-height: 1.3; }

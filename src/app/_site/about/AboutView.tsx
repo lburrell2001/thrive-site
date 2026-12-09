@@ -14,7 +14,7 @@ import a from './about.module.css';
 
 const STATS = [
   { num: '100%', label: 'Black-Owned & Led', tone: s.bMagenta },
-  { num: '5+', label: 'Core Services', tone: s.bOrange },
+  { num: '4', label: 'Core Services', tone: s.bOrange },
   { num: 'Open', label: 'Taking Clients', tone: s.bMint },
   { num: 'Dallas', label: 'Based in TX', tone: s.bBlue },
 ];

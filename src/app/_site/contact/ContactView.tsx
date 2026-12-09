@@ -147,8 +147,9 @@ export default function ContactView({ titles, photos }: { titles: Record<string,
                 <span>Tell us about it</span>
                 <textarea name="description" required rows={5} value={form.description} onChange={set('description')} placeholder="What you’re building, what’s not working, and when you’d like to launch." />
               </label>
+              <p className={c.consent}>We’ll use this to reply and follow up about your project. Read our <Link href="/privacy">Privacy Policy</Link>.</p>
               {error && <p className={c.error} role="alert">{error}</p>}
-              <button type="submit" className={`${s.pill} ${s.pillBig} ${c.submit}`} disabled={sending}>{sending ? 'Sending…' : 'Send it'}</button>
+              <button type="submit" className={`${s.pill} ${s.pillBig} ${c.submit}`} disabled={sending}>{sending ? 'Sending…' : 'Send my message'}</button>
             </form>
           )}
         </div>

@@ -8,22 +8,22 @@
 .starRow { display: flex; align-items: center; gap: 4px; }
 .star { font-size: 32px; line-height: 1; color: rgba(20, 20, 20, 0.18); cursor: pointer; padding: 2px; transition: color 0.1s, transform 0.1s; }
 .star:hover { transform: scale(1.08); }
-.starOn { color: #e50586; }
-.star:focus-within { outline: 3px solid #e50586; outline-offset: 2px; border-radius: 6px; }
+.starOn { color: #e30585; }
+.star:focus-within { outline: 3px solid #e30585; outline-offset: 2px; border-radius: 6px; }
 .ratingLabel { margin-left: 10px; font-weight: 700; }
 .field { display: grid; gap: 6px; }
 .label { padding: 0; margin-bottom: 6px; font-weight: 600; font-size: 0.92rem; }
 .input { width: 100%; box-sizing: border-box; border: 2px solid var(--ink, #141414); border-radius: 14px; padding: 12px 14px; font: inherit; font-weight: 500; font-size: 1rem; color: var(--ink, #141414); background: #fff; resize: vertical; }
-.input:focus { outline: none; border-color: #e50586; box-shadow: 0 0 0 3px rgba(229, 5, 134, 0.18); }
+.input:focus { outline: 2px solid #141414; outline-offset: 2px; border-color: #e30585; box-shadow: 0 0 0 3px rgba(229, 5, 134, 0.18); }
 .row { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .consent { display: flex; gap: 10px; align-items: flex-start; font-size: 0.92rem; line-height: 1.5; color: #333; }
-.consent input { width: 18px; height: 18px; margin-top: 2px; accent-color: #e50586; flex-shrink: 0; }
+.consent input { width: 18px; height: 18px; margin-top: 2px; accent-color: #e30585; flex-shrink: 0; }
 .error { margin: 0; color: #b42318; font-weight: 600; }
 .submit, .google { justify-self: start; display: inline-block; border: none; border-radius: 999px; padding: 0.95em 1.7em; font: inherit; font-weight: 600; cursor: pointer; text-decoration: none; transition: background 0.2s; }
 .submit { background: var(--ink, #141414); color: #fff; }
-.submit:hover { background: #e50586; }
+.submit:hover { background: #e30585; }
 .submit:disabled { opacity: 0.6; cursor: wait; }
-.google { background: #e50586; color: #fff; }
+.google { background: #e30585; color: #fff; }
 .google:hover { background: var(--ink, #141414); }
 .thanksTitle { margin: 0 0 10px; font-weight: 700; letter-spacing: var(--track-sm, -0.065em); font-size: 1.6rem; }
 .srOnly { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

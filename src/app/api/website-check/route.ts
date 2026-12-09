@@ -53,7 +53,7 @@ export async function POST(req: Request) {
   const attribution = await attributionFor(db, f.attribution as AttributionInput | undefined, req.headers.get('host'));
   const row = {
     name: f.name, email: f.email, company: f.company, project_type: WEBSITE_CHECK, message, status: 'new',
-    user_agent: req.headers.get('user-agent'), referrer: f.referrer || null, page_url: f.pageUrl || null, ...(attribution ?? {}),
+    referrer: f.referrer || null, page_url: f.pageUrl || null, ...(attribution ?? {}),
   };
   const insert = (r: Record<string, unknown>) => db.from('contact_inquiries').insert(r).select('id, crm_contact_id').single();
   let { data: saved, error } = await insert({ ...row, site_audit: audit });

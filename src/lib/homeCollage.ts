@@ -13,11 +13,12 @@
 // /share-image); null = the Classic Rollers Car Club site. `quotes` are the
 // three cards under "Beyond clients. Trusted partners.": each is a client's
 // approved review (reviews table, consent to publish) or one typed in admin;
-// unset = the three quotes the site launched with. Only case-study
+// unset = none. Only case-study
 // images can be chosen, so every photo is real client work with real alt
 // text. Older saves (a plain array of seven picks, then `tiles` with named
 // sizes) still read: they're packed into a desktop layout and a phone one made from it.
 
+import { workTitle } from './conceptWork';
 import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { CASE_STUDIES, type CaseImage, type CaseStudy } from '@/app/work/caseStudies';
@@ -52,12 +53,6 @@ export type QuoteSlot = { kind: 'review'; id: string } | { kind: 'custom'; text:
 export type HomeQuote = { text: string; who: string; service?: string | null };
 export const QUOTE_SERVICES: Record<string, string> = { 'brand-design': 'Brand & Graphic Design', 'digital-design': 'Web Design & Development', 'social-media': 'Social Media', photography: 'Photography' };
 export const QUOTE_COUNT = 3;
-/** The quotes the homepage launched with (kept as the defaults). */
-export const DEFAULT_QUOTES: QuoteSlot[] = [
-  { kind: 'custom', text: 'Thrive completely transformed how our brand shows up. The energy, the vision, the execution — nothing short of exceptional.', who: 'DJ Mastamind' },
-  { kind: 'custom', text: 'Working with Thrive felt like working with people who actually understood our community.', who: 'Classic Rollers' },
-  { kind: 'custom', text: 'The work they did set us apart immediately. Bold, intentional, and exactly right.', who: 'The Burrell Group' },
-];
 
 function parseQuotes(v: unknown): QuoteSlot[] {
   const list = Array.isArray(v) ? v : [];
@@ -71,7 +66,7 @@ function parseQuotes(v: unknown): QuoteSlot[] {
         contact_id: uuid(q.contact_id), service: typeof q.service === 'string' && QUOTE_SERVICES[q.service] ? q.service : null, review_id: uuid(q.review_id),
       };
     }
-    return DEFAULT_QUOTES[i];
+    return { kind: 'custom', text: '', who: '' };
   });
 }
 export type HomePhotos = { collage: Record<Layout, CollageTile[]>; fan: string[]; inline: string[]; quotes?: HomeQuote[] };
@@ -118,7 +113,7 @@ function tileFor(pick: PlacedPick): CollageTile | null {
   const found = imageFor(pick);
   if (!found) return null;
   const { cs, im } = found;
-  return { slug: cs.slug, src: im.src, url: caseImageUrl(im.src, 1400), alt: im.alt, title: cs.client, href: `/work/${cs.slug}`, col: pick.col, row: pick.row, w: pick.w, h: pick.h };
+  return { slug: cs.slug, src: im.src, url: caseImageUrl(im.src, 1400), alt: im.alt, title: workTitle(cs.slug, cs.client), href: `/work/${cs.slug}`, col: pick.col, row: pick.row, w: pick.w, h: pick.h };
 }
 
 /** Until something is chosen: one image per project, in this order. */
@@ -224,19 +219,18 @@ export async function loadHomePhotos(db: SupabaseClient | null): Promise<HomePho
 export async function quotableReviews(db: SupabaseClient | null): Promise<{ id: string; text: string; who: string; rating: number | null; service: string | null }[]> {
   if (!db) return [];
   const { data } = await db.from('reviews').select('id, display_name, display_role, rating, body, service_slug')
-    .eq('status', 'approved').eq('consent_publish', true).not('body', 'is', null).order('approved_at', { ascending: false });
+    .eq('status', 'approved').eq('consent_publish', true).not('crm_contact_id', 'is', null).not('body', 'is', null).order('approved_at', { ascending: false });
   return (data ?? []).map((r) => ({ id: r.id, text: r.body as string, who: [r.display_name, r.display_role].filter(Boolean).join(', ') || 'A Thrive client', rating: r.rating, service: r.service_slug ?? null }));
 }
 
-/** The three homepage quotes; a review that's no longer approved falls back to the default in its place. */
+/** The homepage quotes. Only ones from a client on file are shown: see reviewsForService() in reviews.ts. */
 export async function homeQuotes(db: SupabaseClient | null, config: HomeConfig): Promise<HomeQuote[]> {
   const reviews = config.quotes.some((q) => q.kind === 'review') ? await quotableReviews(db).catch(() => []) : [];
   const svc = (slug: string | null | undefined) => (slug ? QUOTE_SERVICES[slug] ?? null : null);
-  return config.quotes.map((q, i) => {
-    if (q.kind === 'custom') return { text: q.text, who: q.who, service: svc(q.service) };
+  return config.quotes.flatMap((q) => {
+    if (q.kind === 'custom') return q.text && q.contact_id ? [{ text: q.text, who: q.who, service: svc(q.service) }] : [];
     const r = reviews.find((x) => x.id === q.id);
-    const d = DEFAULT_QUOTES[i] as Extract<QuoteSlot, { kind: 'custom' }>;
-    return r ? { text: r.text, who: r.who, service: svc(r.service) } : { text: d.text, who: d.who };
+    return r ? [{ text: r.text, who: r.who, service: svc(r.service) }] : [];
   });
 }
 
@@ -247,7 +241,7 @@ export function stripPhotos(config: HomeConfig, page: StripPage): WorkPhoto[] {
     const found = imageFor(pk);
     if (!found) return auto[i % auto.length];
     const { cs, im } = found;
-    return { src: caseImageUrl(im.src, 900), alt: im.alt, caption: cs.client, href: `/work/${cs.slug}` };
+    return { src: caseImageUrl(im.src, 900), alt: im.alt, caption: workTitle(cs.slug, cs.client), href: `/work/${cs.slug}` };
   });
 }
 

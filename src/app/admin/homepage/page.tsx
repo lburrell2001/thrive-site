@@ -288,6 +288,7 @@ export default function HomepageAdmin() {
                     <option value="">Attach to a client (optional)</option>
                     {(contacts ?? []).filter((c) => c.name || c.company).map((c) => <option key={c.id} value={c.id}>{[c.name, c.company].filter(Boolean).join(' · ')}</option>)}
                   </select>
+                  {q.text.trim() && !q.contact_id && <p style={{ margin: 0, fontSize: 13 }}>Not on the site yet: choose the client who said it.</p>}
                   <select className={p.select} value={q.service ?? ''} aria-label={`Service for quote ${i + 1}`} onChange={(e) => setQuote({ ...q, service: e.target.value || null })}>
                     <option value="">Tag a service (optional)</option>
                     {SERVICES.map(([slug, name]) => <option key={slug} value={slug}>{name}</option>)}
@@ -299,7 +300,7 @@ export default function HomepageAdmin() {
                   )}
                 </>) : (
                   <blockquote className={s.quotePreview} style={{ background: colour.bg, color: colour.fg }}>
-                    {review ? <>“{review.text}”<cite>{review.who}</cite></> : 'That review isn’t approved any more, so the original quote shows here.'}
+                    {review ? <>“{review.text}”<cite>{review.who}</cite></> : 'That review isn’t approved or isn’t linked to a client, so it isn’t on the site.'}
                   </blockquote>
                 )}
               </div>

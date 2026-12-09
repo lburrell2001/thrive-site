@@ -12,6 +12,7 @@ import Shell from "../../_site/Shell";
 import ProjectView from "../../_site/work/ProjectView";
 import PhotoView from "../../_site/work/PhotoView";
 import { CASE_STUDIES, type CaseImage } from "../caseStudies";
+import { isConcept } from "@/lib/conceptWork";
 import { loadCaseStudy } from "@/lib/caseStudyStore";
 
 // Always read fresh project data from Supabase so admin-added projects appear immediately.
@@ -32,162 +33,8 @@ type ProjectData = {
   next: string;
 };
 
-const PROJECTS: ProjectData[] = [
-  {
-    slug: "brewhaus",
-    name: "Brewhaus",
-    category: "Branding",
-    services: "Brand Identity, Visual Design",
-    description:
-      "A bold rebrand for a bold brand. Brewhaus needed a visual identity that stood out on shelves and screens alike. We built a system rooted in craft, character, and culture — one that commands attention from the first glance.",
-    stats: [
-      { value: "Full", label: "Brand Identity" },
-      { value: "New", label: "Visual System" },
-      { value: "100%", label: "Custom Design" },
-    ],
-    deliverables: ["Logo Suite", "Color System", "Brand Guidelines", "Print Collateral"],
-    quote: "Thrive gave us a brand that finally matched the quality of our product.",
-    quoteAuthor: "Brewhaus",
-    next: "burrell-group",
-  },
-  {
-    slug: "burrell-group",
-    name: "The Burrell Group",
-    category: "Website Redesign",
-    services: "Web Design & Development, Brand Identity",
-    description:
-      "The Burrell Group needed an identity and web presence as authoritative and forward-thinking as the work they do. We created a brand system and website built on confidence, clarity, and culture — one that immediately positions them as leaders in their space.",
-    stats: [
-      { value: "Full", label: "Website Redesign" },
-      { value: "New", label: "Brand System" },
-      { value: "100%", label: "Custom Build" },
-    ],
-    deliverables: ["Web Design & Development", "Logo Suite", "Color System", "Brand Guidelines"],
-    quote: "The work they did set us apart immediately. Bold, intentional, and exactly right.",
-    quoteAuthor: "The Burrell Group",
-    next: "curl-co",
-  },
-  {
-    slug: "curl-co",
-    name: "Curl & Co",
-    category: "Branding",
-    services: "Brand Identity, Social Media",
-    description:
-      "Curl & Co came to us with a great product and a brand that was not telling the full story. We rebuilt their visual identity from the ground up — celebrating texture, personality, and the community they serve.",
-    stats: [
-      { value: "Full", label: "Brand Identity" },
-      { value: "New", label: "Social Presence" },
-      { value: "100%", label: "Custom Design" },
-    ],
-    deliverables: ["Logo Suite", "Color System", "Social Templates", "Brand Guidelines"],
-    quote: "Thrive understood our community and built a brand that speaks directly to them.",
-    quoteAuthor: "Curl & Co",
-    next: "dj-mastamind",
-  },
-  {
-    slug: "dj-mastamind",
-    name: "DJ Mastamind",
-    category: "Branding",
-    services: "Brand Identity, Social Media",
-    description:
-      "DJ Mastamind came to Thrive needing a full brand overhaul — from a dated visual identity to a social media presence that actually matched his energy and reach. We built something bold, intentional, and impossible to scroll past. The result was a complete brand system that tripled engagement in the first 60 days.",
-    stats: [
-      { value: "3x", label: "Engagement Increase" },
-      { value: "60", label: "Days to Results" },
-      { value: "100%", label: "Brand Refresh" },
-    ],
-    deliverables: ["Logo Suite", "Color System", "Social Templates", "Content Strategy"],
-    quote:
-      "Thrive completely transformed how my brand shows up. The energy, the vision, the execution — nothing short of exceptional.",
-    quoteAuthor: "DJ Mastamind",
-    next: "safespace",
-  },
-  {
-    slug: "safespace",
-    name: "Safespace",
-    category: "Branding & UX Design",
-    services: "Brand Identity, UX Design",
-    description:
-      "Safespace needed a brand and digital experience that felt as welcoming and accessible as their mission. We built a visual identity and UX system that puts community first — intuitive, human-centered, and deeply intentional.",
-    stats: [
-      { value: "Full", label: "Brand Identity" },
-      { value: "New", label: "UX System" },
-      { value: "100%", label: "Custom Design" },
-    ],
-    deliverables: ["Logo Suite", "Brand Guidelines", "UX Design", "Prototype"],
-    quote: "The team at Thrive got our mission immediately and translated it into something beautiful.",
-    quoteAuthor: "Safespace",
-    next: "soulcheck",
-  },
-  {
-    slug: "soulcheck",
-    name: "Soul Check",
-    category: "UX Design",
-    services: "UX Design, Digital Design",
-    description:
-      "A digital platform built for connection and accountability. Soul Check needed a clean, modern interface that made the experience seamless from day one — easy to navigate, impossible to put down.",
-    stats: [
-      { value: "Full", label: "UX Overhaul" },
-      { value: "New", label: "Design System" },
-      { value: "100%", label: "Custom UI" },
-    ],
-    deliverables: ["UX Design", "UI Design", "Design System", "Prototype"],
-    quote: "Thrive delivered a product that our users immediately loved. Clean, intuitive, and on brand.",
-    quoteAuthor: "Soul Check",
-    next: "squeeze-shop",
-  },
-  {
-    slug: "squeeze-shop",
-    name: "Squeeze Shop",
-    category: "Branding",
-    services: "Brand Identity, Social Media",
-    description:
-      "Fresh, fun, and unforgettable — exactly what Squeeze Shop needed. We built a brand identity as vibrant as their product line, with a visual system designed to pop on shelves and screens alike.",
-    stats: [
-      { value: "Full", label: "Brand Identity" },
-      { value: "New", label: "Visual System" },
-      { value: "100%", label: "Custom Design" },
-    ],
-    deliverables: ["Logo Suite", "Color System", "Packaging Design", "Social Templates"],
-    quote: "Our customers notice the difference. Thrive gave us a brand with real personality.",
-    quoteAuthor: "Squeeze Shop",
-    next: "st-john",
-  },
-  {
-    slug: "st-john",
-    name: "St. John",
-    category: "Web Design & Development",
-    services: "Web Design & Development, Photography",
-    description:
-      "A refined web presence for a refined brand. St. John needed a digital home that matched the elegance and intentionality of everything they stand for — clean, elevated, and built to convert.",
-    stats: [
-      { value: "Full", label: "Web Design & Development" },
-      { value: "New", label: "Visual Direction" },
-      { value: "100%", label: "Custom Build" },
-    ],
-    deliverables: ["Web Design & Development", "Photography Direction", "Brand Styling", "Launch Assets"],
-    quote: "Thrive built us something we are genuinely proud to send people to.",
-    quoteAuthor: "St. John",
-    next: "tckt",
-  },
-  {
-    slug: "tckt",
-    name: "TCKT",
-    category: "UX Design",
-    services: "UX Design, Digital Design",
-    description:
-      "TCKT needed a platform that was as seamless as the experiences they help create. We delivered clean UI, smart UX, and a design system built to scale — making every interaction feel effortless.",
-    stats: [
-      { value: "Full", label: "UX Design" },
-      { value: "New", label: "Design System" },
-      { value: "100%", label: "Custom UI" },
-    ],
-    deliverables: ["UX Design", "UI Design", "Design System", "Developer Handoff"],
-    quote: "The UX work Thrive did completely changed how our users experience the platform.",
-    quoteAuthor: "TCKT",
-    next: "brewhaus",
-  },
-];
+// Emptied 2026-12: it held placeholder quotes and numbers, which must never show.
+const PROJECTS: ProjectData[] = [];
 
 const PROJECTS_BY_SLUG = Object.fromEntries(PROJECTS.map((p) => [p.slug, p]));
 
@@ -221,7 +68,7 @@ const NEXT_CSS = `
   .wp-next-btn {
     font-family: var(--font-bungee, 'Bungee', sans-serif);
     font-size: 16px;
-    background: #e50586;
+    background: #e30585;
     color: #fff;
     padding: 14px 32px;
     border-radius: 8px;
@@ -235,7 +82,7 @@ const NEXT_CSS = `
   @media (max-width: 767px) { .wp-next { padding: 78px 24px; } }
 `;
 
-const ACCENT_COLORS = ["#e50586", "#fd6100", "#0cf574", "#1e3ade"];
+const ACCENT_COLORS = ["#e30585", "#fd6100", "#0cf574", "#1e3ade"];
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -284,10 +131,11 @@ export async function generateMetadata({
   const title = project?.title ?? staticData?.name ?? slug;
   const cs = await loadCaseStudy(slug);
   const seo = cs?.seo;
-  const metaDescription =
+  const about =
     seo?.description ??
     (cs?.lede || undefined) ??
     project?.overview ?? project?.tagline ?? staticData?.description ?? `${title} — a project by Thrive Creative Studios.`;
+  const metaDescription = isConcept(slug) ? `Concept project: ${about}` : about;
   const coverSrc = projectCoverOg(slug);
 
   return {
@@ -364,7 +212,7 @@ export default async function ProjectSlugPage({
   const reel = await loadReelProjects();
   const here = reel.findIndex((p) => p.slug === slug);
   const nextProject = reel.length > 1 ? reel[(here + 1) % reel.length] : null;
-  const nextSlug = nextProject?.slug ?? pdata?.next ?? PROJECTS[0].slug;
+  const nextSlug = nextProject?.slug ?? pdata?.next ?? slug;
   const nextTitle = nextProject?.title ?? PROJECTS_BY_SLUG[nextSlug]?.name ?? nextSlug;
   const nextCategory = nextProject?.category ?? PROJECTS_BY_SLUG[nextSlug]?.category ?? "";
 
@@ -517,7 +365,7 @@ export default async function ProjectSlugPage({
         .wp-hero-back:hover { opacity: 0.85; }
         .wp-hero-cat {
           display: inline-block;
-          background: #e50586;
+          background: #e30585;
           color: #fff;
           font-family: var(--font-bungee, 'Bungee', sans-serif);
           font-size: 11px;
@@ -538,7 +386,7 @@ export default async function ProjectSlugPage({
         .wp-hero-services {
           font-family: var(--font-bungee, 'Bungee', sans-serif);
           font-size: clamp(16px, 2vw, 22px);
-          color: #e50586;
+          color: #e30585;
           margin: 0 0 24px;
           letter-spacing: 0em;
         }
@@ -550,7 +398,7 @@ export default async function ProjectSlugPage({
         .wp-hero-year-bar {
           width: 2px;
           height: 32px;
-          background: #e50586;
+          background: #e30585;
           flex-shrink: 0;
         }
         .wp-hero-year-label {
@@ -619,7 +467,7 @@ export default async function ProjectSlugPage({
         .wp-overview-accent {
           width: 4px;
           height: 48px;
-          background: #e50586;
+          background: #e30585;
           border-radius: 2px;
           margin-bottom: 28px;
         }
@@ -649,7 +497,7 @@ export default async function ProjectSlugPage({
         .wp-stat-value {
           font-family: var(--font-bungee, 'Bungee', sans-serif);
           font-size: 30px;
-          color: #e50586;
+          color: #e30585;
           letter-spacing: 0em;
           line-height: 1;
         }
@@ -776,7 +624,7 @@ export default async function ProjectSlugPage({
         .wp-testi-bar {
           width: 6px;
           min-height: 80px;
-          background: #e50586;
+          background: #e30585;
           border-radius: 3px;
           flex-shrink: 0;
           margin-top: 4px;
@@ -795,7 +643,7 @@ export default async function ProjectSlugPage({
         .wp-testi-attr {
           font-family: var(--font-bai, 'Bai Jamjuree', sans-serif);
           font-size: 14px;
-          color: #e50586;
+          color: #e30585;
           font-weight: 600;
           letter-spacing: 1px;
           text-transform: uppercase;
@@ -991,7 +839,7 @@ export default async function ProjectSlugPage({
           <div className="wp-more-pills">
             {moreWork.map((p, i) => {
               const colors = [
-                { bg: "#e50586", color: "#fff" },
+                { bg: "#e30585", color: "#fff" },
                 { bg: "#fd6100", color: "#000" },
                 { bg: "#0cf574", color: "#000" },
               ];

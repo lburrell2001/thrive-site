@@ -2,7 +2,7 @@
 
 .hero { padding: clamp(110px, 12vw, 170px) var(--gutter) clamp(30px, 4vw, 56px); }
 .title { font-size: clamp(3rem, 7.6vw, 8.4rem); line-height: 0.9; max-width: 14ch; }
-.accent { color: #e50586; }
+.accent { color: #e30585; }
 .lede { max-width: 58ch; margin-top: clamp(16px, 2vw, 26px); font-size: clamp(1.1rem, 1.6vw, 1.5rem); }
 .jumps { display: flex; flex-wrap: wrap; gap: 8px; margin-top: clamp(22px, 3vw, 38px); }
 .jump { gap: 8px; font-size: 0.95rem; }

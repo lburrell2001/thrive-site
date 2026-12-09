@@ -23,7 +23,7 @@
 .photo { position: relative; display: block; overflow: hidden; border-radius: clamp(14px, 1.6vw, 22px); aspect-ratio: 1; background: var(--ink); }
 .photo img { width: 100%; height: 100%; object-fit: cover; transition: transform 0.6s cubic-bezier(0.2, 0.8, 0.2, 1); }
 .photo:hover img { transform: scale(1.05); }
-.photo:focus-visible { outline: 3px solid #e50586; outline-offset: 3px; }
+.photo:focus-visible { outline: 3px solid #e30585; outline-offset: 3px; }
 .tag { position: absolute; left: 10px; bottom: 10px; max-width: calc(100% - 20px); background: var(--ink); color: #fff; border-radius: 999px; padding: 5px 11px; font-size: 0.78rem; font-weight: 600; }
 
 /* Who it's for */
@@ -46,7 +46,7 @@
 .prices { display: grid; gap: 12px; margin-top: 24px; }
 .price { border-radius: var(--radius); padding: clamp(24px, 3vw, 44px); background: #fff; border: 2px solid var(--ink); }
 /* The spots sticker sits at the bottom of the founding card. */
-.founding { background: #e50586; border-color: #e50586; }
+.founding { background: #e30585; border-color: #e30585; }
 .founding .payments li { border-color: rgba(255, 255, 255, 0.5); }
 .page .amount { margin: 12px 0 14px; font-weight: 700; letter-spacing: var(--track); font-size: clamp(3.6rem, 7vw, 6.6rem); line-height: 0.9; }
 .or { margin: 26px 0 6px; font-size: 1.05rem; font-weight: 700; }
@@ -70,3 +70,5 @@
   .cards { grid-template-columns: repeat(4, 1fr); }
   .card { min-height: 320px; }
 }
+
+.fine { margin: clamp(24px, 3vw, 40px) 0 0; font-size: 0.95rem; }

@@ -84,7 +84,7 @@
 .priceValue { font-weight: 800; letter-spacing: var(--track); font-size: clamp(2.2rem, 3.2vw, 3.4rem); line-height: 0.95; margin: 6px 0 8px; white-space: nowrap; }
 .priceSmall { font-size: 0.4em; font-weight: 700; letter-spacing: var(--track-sm); }
 .priceWords { display: inline-block; white-space: normal; font-size: 0.62em; line-height: 1; letter-spacing: var(--track-sm); word-spacing: 0.14em; }
-.scope { margin: 0; font-size: 0.9rem; opacity: 0.9; }
+.scope { margin: 0; font-size: 0.9rem; }
 .items { list-style: none; margin: 0; padding: clamp(18px, 2vw, 26px); display: grid; gap: 10px; align-content: start; font-size: 0.93rem; line-height: 1.4; }
 .items li { padding-left: 22px; position: relative; }
 .items li::before { content: ''; position: absolute; left: 0; top: 0.45em; width: 10px; height: 10px; border-radius: 3px; background: var(--ink); }
@@ -147,11 +147,11 @@
   font-size: clamp(1.1rem, 1.6vw, 1.5rem);
 }
 .faq summary::-webkit-details-marker { display: none; }
-.faq summary:focus-visible { outline: 3px solid #e50586; outline-offset: 4px; }
+.faq summary:focus-visible { outline: 3px solid #e30585; outline-offset: 4px; }
 .faqIcon { flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--ink); position: relative; transition: background 0.2s, transform 0.25s; }
 .faqIcon::before, .faqIcon::after { content: ''; position: absolute; left: 50%; top: 50%; width: 14px; height: 2.5px; background: #fff; border-radius: 2px; transform: translate(-50%, -50%); }
 .faqIcon::after { transform: translate(-50%, -50%) rotate(90deg); transition: transform 0.25s; }
-.faq[open] .faqIcon { background: #e50586; }
+.faq[open] .faqIcon { background: #e30585; }
 .faq[open] .faqIcon::after { transform: translate(-50%, -50%) rotate(0deg); }
 .faq p { margin: 0 0 clamp(18px, 2vw, 26px); max-width: 70ch; font-size: 1.02rem; line-height: 1.6; }
 

@@ -50,8 +50,7 @@ function link(visitor: Visitor) {
 const enabled = () => Boolean(process.env.OPINLY_API_KEY);
 
 /**
- * Record a conversion server-side, attributed to the visitor by anonymous ID
- * and/or email (Opinly stores only a hash of the email). `externalEventId`
+ * Record a conversion server-side, for a visitor who agreed to analytics (Opinly stores only a hash of the email). `externalEventId`
  * makes retries safe. Never throws: analytics must not break a form or a
  * payment, so call it from `after()`.
  */
@@ -61,7 +60,9 @@ export async function trackConversion(
   properties: Record<string, unknown>,
   externalEventId: string,
 ): Promise<void> {
-  if (!enabled() || (!visitor.anonId && !visitor.email)) return;
+  // The anonymous ID only exists if they said yes to analytics, so it's the
+  // proof of consent: without it, nothing (their email included) is sent.
+  if (!enabled() || !visitor.anonId) return;
   try {
     await events().track(event, properties, { externalEventId, ...link(visitor) });
   } catch (error) {
@@ -71,7 +72,8 @@ export async function trackConversion(
 
 /** A paid invoice, as revenue in dollars. Deduped on the invoice id. */
 export async function trackPurchase(orderId: string, cents: number, currency: string, visitor: Visitor): Promise<void> {
-  if (!enabled() || cents <= 0) return;
+  // See trackConversion. Stripe payments carry no anonymous ID, so today none are sent.
+  if (!enabled() || cents <= 0 || !visitor.anonId) return;
   try {
     await events().trackPurchase({ orderId, value: cents / 100, currency: currency.toUpperCase(), ...link(visitor) });
   } catch (error) {

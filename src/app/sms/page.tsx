@@ -17,7 +17,7 @@ export const metadata: Metadata = buildPageMetadata({
 export default function SmsTermsPage() {
   return (
     <Shell>
-      <main className={s.page}>
+      <div className={s.page}>
         <div className={s.inner}>
           <h1 className={s.title}>Text Message Terms</h1>
           <p className={s.updated}>Last updated September 17, 2026</p>
@@ -115,7 +115,7 @@ export default function SmsTermsPage() {
             <a href={`mailto:${SMS_SUPPORT_EMAIL}`}>{SMS_SUPPORT_EMAIL}</a>
           </p>
         </div>
-      </main>
+      </div>
     </Shell>
   );
 }

@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { caseImageUrl, projectCoverSrcSet, projectCoverThumb } from '@/lib/storage';
 import type { CaseImage, CaseShowcase, CaseStudy } from '../../work/caseStudies';
+import { conceptNote, isConcept } from '@/lib/conceptWork';
 import CtaBand from '../CtaBand';
 import Growth from './Growth';
 import { rd } from '../links';
@@ -117,8 +118,12 @@ export default function ProjectView({ cs, title, next }: {
       {/* ── Hero ── */}
       <section className={p.hero}>
         <h1 className={`${s.display} ${p.title}`}>{cs.client}</h1>
+        {isConcept(cs.slug) && <span className={`${p.conceptTag} ${s.bMint}`}>Concept</span>}
         <div className={p.heroRow}>
-          <p className={p.headline}>{cs.headline}</p>
+          <div>
+            <p className={p.headline}>{cs.headline}</p>
+            {isConcept(cs.slug) && <p className={p.concept}>{conceptNote(cs.slug)}</p>}
+          </div>
           <div>
             <p className={`${s.leadText} ${p.lede}`}>{cs.lede}</p>
             <div className={p.actions}>

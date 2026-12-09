@@ -56,7 +56,8 @@ export default function NewsletterSignup({ className }: { className?: string }) 
         style={{ position: 'absolute', left: -10000, width: 1, height: 1, opacity: 0 }}
       />
       <button type="submit" disabled={state === 'sending'}>{state === 'sending' ? 'Sending…' : 'Subscribe'}</button>
-      {error && <p role="alert" style={{ flexBasis: '100%', margin: '6px 0 0', fontSize: 13, color: '#b00020' }}>{error}</p>}
+      <p style={{ flexBasis: '100%', margin: '6px 0 0', fontSize: 13, lineHeight: 1.5 }}>Studio news by email. Unsubscribe any time. <a href="/privacy" style={{ color: 'inherit', textDecoration: 'underline', textUnderlineOffset: 3 }}>Privacy Policy</a></p>
+      {error && <p role="alert" style={{ flexBasis: '100%', margin: '6px 0 0', fontSize: 13, color: 'inherit', fontWeight: 700 }}>{error}</p>}
     </form>
   );
 }

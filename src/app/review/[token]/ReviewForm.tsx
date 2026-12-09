@@ -18,7 +18,7 @@ export default function ReviewForm({ token, defaultName, googleReviewUrl }: {
   const [body, setBody] = useState('');
   const [name, setName] = useState(defaultName);
   const [role, setRole] = useState('');
-  const [consent, setConsent] = useState(true);
+  const [consent, setConsent] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);

@@ -31,6 +31,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${SITE_URL}/journal`,                     lastModified: now, changeFrequency: "weekly",  priority: 0.8  },
     { url: `${SITE_URL}/book`,                        lastModified: now, changeFrequency: "monthly", priority: 0.7  },
     { url: `${SITE_URL}/privacy`,                     lastModified: now, changeFrequency: "yearly",  priority: 0.3  },
+    { url: `${SITE_URL}/terms`, lastModified: now, changeFrequency: "yearly", priority: 0.3 },
+    { url: `${SITE_URL}/cookies`, lastModified: now, changeFrequency: "yearly", priority: 0.3 },
+    { url: `${SITE_URL}/refunds`, lastModified: now, changeFrequency: "yearly", priority: 0.3 },
+    { url: `${SITE_URL}/accessibility`, lastModified: now, changeFrequency: "yearly", priority: 0.3 },
     { url: `${SITE_URL}/sms`,                         lastModified: now, changeFrequency: "yearly",  priority: 0.3  },
   ];
 

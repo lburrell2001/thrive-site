@@ -7,7 +7,7 @@ import s from "./CaseStudy.module.css";
 // section past the header is optional; the sticky menu lists only the ones a
 // project has, numbered in order, so a long story stays easy to follow.
 
-const ACCENTS = ["#e50586", "#3b43af", "#ea6b2c", "#861dc5"];
+const ACCENTS = ["#e30585", "#3b43af", "#ea6b2c", "#861dc5"];
 
 function Media({ img, width, priority }: { img: CaseImage; width?: number; priority?: boolean }) {
   const url = caseImageUrl(img.src, width);

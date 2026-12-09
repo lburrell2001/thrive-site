@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { supabase } from "@/lib/supabaseServer";
+import { workTitle } from "@/lib/conceptWork";
 import { buildPageMetadata } from "@/lib/seo";
 import Shell from "../_site/Shell";
 import WorkIndex, { type WorkCaseStudy } from "../_site/work/WorkIndex";
@@ -39,9 +40,9 @@ export default async function PortfolioPage() {
   return (
     <Shell>
       <WorkIndex
-        projects={projects.map(({ id, title, slug, category, tagline }) => ({ id, title, slug, category, tagline }))}
+        projects={projects.map(({ id, title, slug, category, tagline }) => ({ id, title: workTitle(slug, title), slug, category, tagline }))}
         caseStudy={caseStudy && ({
-          title: caseStudy.title, slug: caseStudy.slug, category: caseStudy.category,
+          title: workTitle(caseStudy.slug, caseStudy.title), slug: caseStudy.slug, category: caseStudy.category,
           problem: caseStudy.problem!, solution: caseStudy.solution!, results: caseStudy.results!,
         } satisfies WorkCaseStudy)}
       />

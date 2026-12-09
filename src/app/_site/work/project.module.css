@@ -20,7 +20,7 @@
 /* At a glance */
 .meta { display: grid; grid-template-columns: repeat(var(--cols), 1fr); gap: clamp(10px, 1.2vw, 16px); margin: clamp(14px, 1.6vw, 22px) var(--gutter) 0; }
 .metaItem { border-radius: 16px; padding: clamp(16px, 1.6vw, 22px); }
-.metaItem dt { font-size: 0.82rem; font-weight: 600; opacity: 0.85; }
+.metaItem dt { font-size: 0.82rem; font-weight: 600; }
 .metaItem dd { margin: 4px 0 0; font-weight: 700; letter-spacing: var(--track-sm); font-size: clamp(1rem, 1.3vw, 1.25rem); line-height: 1.15; }
 
 /* Overview */
@@ -55,7 +55,7 @@
 .browser { border-radius: 14px; overflow: hidden; border: 2px solid var(--ink); background: #fff; }
 .browserBar { display: flex; align-items: center; gap: 6px; padding: 10px 14px; background: var(--ink); color: #fff; }
 .browserBar span { width: 10px; height: 10px; border-radius: 50%; background: #fff; opacity: 0.6; }
-.browserBar span:nth-child(1) { background: #e50586; opacity: 1; }
+.browserBar span:nth-child(1) { background: #e30585; opacity: 1; }
 .browserBar span:nth-child(2) { background: #fd6100; opacity: 1; }
 .browserBar span:nth-child(3) { background: #0cf574; opacity: 1; }
 .browserBar em { font-style: normal; font-size: 0.78rem; margin-left: 10px; opacity: 0.8; }
@@ -99,16 +99,16 @@
 .account { margin-top: clamp(28px, 3.4vw, 50px); padding-top: clamp(18px, 2vw, 26px); border-top: 2px solid var(--ink); }
 .accountHead { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px 16px; }
 .accountHead .smallTitle { margin: 0; }
-.accountHandle { font-weight: 500; opacity: 0.7; }
+.accountHandle { font-weight: 500; }
 .accountPeriod { font-weight: 600; font-size: 0.92rem; color: #6b6b6b; }
 .growthStats { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: clamp(10px, 1.2vw, 16px); margin-top: clamp(16px, 2vw, 24px); }
 .growthPct { font-weight: 800; letter-spacing: var(--track); font-size: clamp(2.4rem, 3.8vw, 3.8rem); line-height: 0.9; }
 .growthLabel { font-weight: 700; font-size: 1.05rem; margin-top: 6px; }
-.growthSecond { font-weight: 600; opacity: 0.85; }
+.growthSecond { font-weight: 600; }
 /* Before/after bars inside a stat card (currentColor, so they follow the card's text colour). */
 .miniBars { display: grid; gap: 6px; margin-top: 14px; font-size: 0.8rem; }
 .miniRow { display: grid; grid-template-columns: minmax(0, 7.5em) 1fr auto; align-items: center; gap: 8px; }
-.miniName { opacity: 0.9; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.miniName { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .miniTrack { height: 10px; border-radius: 999px; overflow: hidden; }
 .miniStart, .miniEnd { display: block; height: 100%; border-radius: 999px; background: currentColor; }
 .miniStart { opacity: 0.4; }
@@ -120,7 +120,7 @@
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .legend i { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
 .swF, .segF { background: #3943b7; }
-.swN, .segN { background: #e50586; }
+.swN, .segN { background: #e30585; }
 .splitRow { display: grid; grid-template-columns: minmax(0, 8.5em) 1fr; align-items: center; gap: 10px; margin-bottom: 8px; }
 .splitName { font-size: 0.85rem; font-weight: 600; }
 .splitBar { display: flex; gap: 2px; height: 34px; }
@@ -136,8 +136,8 @@
 .chartBox svg { display: block; width: 100%; height: auto; overflow: visible; touch-action: pan-y; }
 .chartGrid { stroke: #e2e2e2; stroke-width: 1; }
 .chartAxis { fill: #6b6b6b; font-size: 12px; font-family: inherit; }
-.chartLine { fill: none; stroke: #e50586; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
-.chartDot { fill: #e50586; stroke: #fff; stroke-width: 2; }
+.chartLine { fill: none; stroke: #e30585; stroke-width: 2.5; stroke-linejoin: round; stroke-linecap: round; }
+.chartDot { fill: #e30585; stroke: #fff; stroke-width: 2; }
 .chartCross { stroke: var(--ink); stroke-width: 1; stroke-dasharray: 3 3; }
 .chartTip { position: absolute; transform: translate(-50%, calc(-100% - 14px)); background: var(--ink); color: #fff; border-radius: 10px; padding: 6px 10px; display: flex; flex-direction: column; font-size: 0.8rem; line-height: 1.25; white-space: nowrap; pointer-events: none; }
 .chartTip strong { font-size: 0.95rem; }
@@ -160,7 +160,7 @@
 .outcomeGrid { display: grid; grid-template-columns: 1.3fr 1fr; gap: clamp(24px, 4vw, 64px); margin-top: clamp(20px, 2.6vw, 36px); align-items: start; }
 .quote { margin: 0 0 24px; }
 .quote blockquote { margin: 0; font-weight: 700; letter-spacing: var(--track-sm); font-size: clamp(1.4rem, 2.2vw, 2.2rem); line-height: 1.15; }
-.quote figcaption { margin-top: 12px; font-weight: 600; opacity: 0.85; }
+.quote figcaption { margin-top: 12px; font-weight: 600; }
 .liveBtn { background: #fff !important; color: var(--ink) !important; }
 .liveBtn:hover { background: var(--ink) !important; color: #fff !important; }
 
@@ -179,7 +179,7 @@
 .nextTitle { font-size: clamp(2.6rem, 7.5vw, 8rem); grid-column: 1; }
 .nextCat { grid-column: 1; color: #6b6b6b; }
 .nextArrow { grid-column: 2; grid-row: 1 / span 2; font-weight: 700; font-size: clamp(2.6rem, 6vw, 6rem); line-height: 1; transition: transform 0.3s; }
-.next:hover .nextArrow { transform: translateX(10px); color: #e50586; }
+.next:hover .nextArrow { transform: translateX(10px); color: #e30585; }
 
 @media (max-width: 1000px) {
   .heroRow, .split, .outcomeGrid { grid-template-columns: 1fr; }
@@ -196,3 +196,7 @@
   .cover { aspect-ratio: 4 / 3; }
   .pagePhone { width: 30%; }
 }
+
+/* A project that wasn't made for a client. */
+.conceptTag { display: inline-block; margin-top: 18px; padding: 6px 16px; border-radius: 999px; font-weight: 700; }
+.concept { margin: 16px 0 0; font-size: 1.05rem; line-height: 1.45; max-width: 44ch; }

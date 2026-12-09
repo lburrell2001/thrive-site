@@ -110,7 +110,7 @@ export default function ApplyView({ contact, kind }: { contact: string | null; k
                 : <textarea rows={3} maxLength={3000} value={String(a[q.key] ?? '')} onChange={(e) => setA((x) => ({ ...x, [q.key]: e.target.value }))} />}
             </label>
           ))}
-          <p className={c.small}>Your answers are just for us. Read our <Link href="/privacy">privacy policy</Link>.</p>
+          <p className={c.small}>We use your answers to see whether we’re a good fit and to get back to you. Read our <Link href="/privacy">Privacy Policy</Link>.</p>
           {error && <p className={f.error} role="alert">{error}</p>}
           <button type="submit" className={`${s.pill} ${s.pillBig} ${f.submit}`} disabled={sending}>{sending ? 'Sending…' : 'Send my application'}</button>
         </form>

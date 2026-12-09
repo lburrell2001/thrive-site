@@ -22,7 +22,7 @@ export async function GET(req: Request) {
 type Slot = NonNullable<Parameters<typeof saveConfig>[1]['quotes']>[number];
 
 async function syncQuoteReview(db: import('@supabase/supabase-js').SupabaseClient, q: Slot): Promise<Slot> {
-  if (q.kind !== 'custom' || (!q.contact_id && !q.service)) return q;
+  if (q.kind !== 'custom' || !q.text || (!q.contact_id && !q.service)) return q;
   const now = new Date().toISOString();
   const row = {
     body: q.text, display_name: q.who || null, crm_contact_id: q.contact_id ?? null, service_slug: q.service ?? null,

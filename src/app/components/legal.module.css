@@ -48,13 +48,13 @@
   margin: 0 0 16px;
 }
 
-.page li::marker { color: #e50586; }
+.page li::marker { color: #e30585; }
 
 .page a {
   color: var(--ink, #141414);
   font-weight: 600;
   text-decoration: underline;
-  text-decoration-color: #e50586;
+  text-decoration-color: #e30585;
   text-decoration-thickness: 2px;
   text-underline-offset: 3px;
 }
@@ -96,7 +96,7 @@
 .mockLabel {
   font-size: 11px;
   font-weight: 700;
-  color: #808080;
+  color: #666;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   display: block;
@@ -108,7 +108,7 @@
   border-radius: 8px;
   padding: 9px 12px;
   font-size: 14px;
-  color: #808080;
+  color: #666;
   background: #fff;
 }
 
@@ -128,7 +128,7 @@
 .mockFine {
   display: block;
   font-size: 11px;
-  color: #808080;
+  color: #666;
 }
 
 .caption {
@@ -148,3 +148,8 @@
   white-space: pre-wrap;
   margin: 8px 0 16px;
 }
+
+.tableWrap { overflow-x: auto; margin: 16px 0; }
+.tableWrap table { width: 100%; min-width: 560px; border-collapse: collapse; font-size: 0.95rem; line-height: 1.5; }
+.tableWrap th, .tableWrap td { padding: 10px 12px 10px 0; border-bottom: 1px solid #d4d4d4; text-align: left; vertical-align: top; }
+.page button { padding: 0; border: 0; background: none; color: inherit; font: inherit; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }

@@ -51,7 +51,7 @@
 .form { display: grid; grid-template-columns: minmax(0, 1fr); gap: clamp(14px, 1.6vw, 20px); }
 .formHead { margin: 0; font-weight: 700; letter-spacing: var(--track-sm); font-size: clamp(1.8rem, 3vw, 2.8rem); line-height: 1; }
 .alt { margin: -4px 0 4px; color: #4a4a4a; }
-.altLink { color: #e50586; font-weight: 700; text-decoration: none; }
+.altLink { color: #e30585; font-weight: 700; text-decoration: none; }
 .altLink:hover { text-decoration: underline; text-underline-offset: 3px; }
 .row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(12px, 1.4vw, 18px); }
 .field { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; font-weight: 600; font-size: 0.92rem; }
@@ -70,7 +70,7 @@
   resize: vertical;
 }
 .field input::placeholder, .field textarea::placeholder { color: #8a8a8a; }
-.field input:focus, .field textarea:focus { outline: none; border-color: #e50586; box-shadow: 0 0 0 3px rgba(229, 5, 134, 0.18); }
+.field input:focus, .field textarea:focus { outline: 2px solid #141414; outline-offset: 2px; border-color: #e30585; box-shadow: 0 0 0 3px rgba(229, 5, 134, 0.18); }
 .services { border: 0; margin: 0; padding: 0; }
 .services legend { font-weight: 600; font-size: 0.92rem; margin-bottom: 8px; padding: 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -88,7 +88,7 @@
 .side { display: grid; gap: clamp(10px, 1.2vw, 14px); }
 .way { display: grid; gap: 4px; border-radius: 18px; padding: clamp(16px, 1.8vw, 24px); text-decoration: none; transition: transform 0.25s; }
 a.way:hover { transform: translateY(-3px); }
-.wayLabel { font-size: 0.85rem; font-weight: 600; opacity: 0.85; }
+.wayLabel { font-size: 0.85rem; font-weight: 600; }
 .wayValue { font-weight: 700; letter-spacing: var(--track-sm); font-size: clamp(1.1rem, 1.6vw, 1.5rem); line-height: 1.1; overflow-wrap: anywhere; }
 
 /* FAQ */
@@ -109,11 +109,11 @@ a.way:hover { transform: translateY(-3px); }
   font-size: clamp(1.1rem, 1.6vw, 1.5rem);
 }
 .faq summary::-webkit-details-marker { display: none; }
-.faq summary:focus-visible { outline: 3px solid #e50586; outline-offset: 4px; }
+.faq summary:focus-visible { outline: 3px solid #e30585; outline-offset: 4px; }
 .faqIcon { flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--ink); position: relative; transition: background 0.2s; }
 .faqIcon::before, .faqIcon::after { content: ''; position: absolute; left: 50%; top: 50%; width: 14px; height: 2.5px; background: #fff; border-radius: 2px; transform: translate(-50%, -50%); }
 .faqIcon::after { transform: translate(-50%, -50%) rotate(90deg); transition: transform 0.25s; }
-.faq[open] .faqIcon { background: #e50586; }
+.faq[open] .faqIcon { background: #e30585; }
 .faq[open] .faqIcon::after { transform: translate(-50%, -50%) rotate(0deg); }
 .faq p { margin: 0 0 clamp(18px, 2vw, 26px); max-width: 70ch; font-size: 1.02rem; line-height: 1.6; }
 
@@ -127,3 +127,6 @@ a.way:hover { transform: translateY(-3px); }
   .mosaic { height: clamp(260px, 70vw, 360px); }
   .sticker { width: 92px; height: 92px; font-size: 0.74rem; }
 }
+
+.consent { margin: 0; font-size: 0.9rem; color: #4a4a4a; }
+.consent a { color: inherit; }

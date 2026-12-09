@@ -28,7 +28,7 @@ export default function SiteHeader() {
         .nh-pill:hover { opacity: .82; transform: scale(1.04); }
         .nh-green  { background: #0cf574; }
         .nh-orange { background: #fd6100; color: #fff; }
-        .nh-pink   { background: #e50586; color: #fff; }
+        .nh-pink   { background: #e30585; color: #fff; }
         .nh-ham {
           display: none; background: none; border: none;
           cursor: pointer; padding: 6px; line-height: 0;
@@ -100,7 +100,7 @@ export default function SiteHeader() {
           <Link href="/services"  onClick={() => setOpen(false)}>SERVICES</Link>
           <Link href="/portfolio" onClick={() => setOpen(false)}>PORTFOLIO</Link>
           <Link href="/contact"   onClick={() => setOpen(false)}>CONTACT</Link>
-          <Link href="/portal/login" onClick={() => setOpen(false)} style={{ color: '#e50586' }}>CLIENT PORTAL</Link>
+          <Link href="/portal/login" onClick={() => setOpen(false)} style={{ color: '#e30585' }}>CLIENT PORTAL</Link>
         </div>
       )}
     </>

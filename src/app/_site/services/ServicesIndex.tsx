@@ -19,14 +19,14 @@ import s from '../redesign.module.css';
 import x from './services-index.module.css';
 
 const WHY = [
-  { title: 'Color with a reason', text: 'Bold, culturally rooted design that looks like you. Never a template, never beige.', tone: s.bMagenta },
+  { title: 'Color with a reason', text: 'Bold, culturally rooted design that looks like you. Never beige.', tone: s.bMagenta },
   { title: 'We design and build', text: 'The team that designs your brand builds your site and runs your social, so it all fits together.', tone: s.bOrange },
   { title: 'Founder to founder', text: 'We work with founder-led brands that still have a real person behind them. That’s who we built this for.', tone: s.bMint },
 ];
 
 // Each jump button in its service's colour (set inline: the shared pill style is black).
 const TONE_STYLE: Record<string, React.CSSProperties> = {
-  bMagenta: { background: '#e50586', color: '#fff' },
+  bMagenta: { background: '#e30585', color: '#fff' },
   bBlue: { background: '#3943b7', color: '#fff' },
   bMint: { background: '#0cf574', color: '#141414' },
   bOrange: { background: '#fd6100', color: '#141414' },

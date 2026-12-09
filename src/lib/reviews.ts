@@ -12,7 +12,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import { crmContact, deliver, type DeliveryReport } from '@/lib/clientNotify';
 import { SERVICE_SEO, type ServiceSlug } from '@/lib/serviceSeo';
-import { supabase } from '@/lib/supabaseServer';
+import { serviceClient } from '@/lib/adminAuth';
 import type { PublicReview } from '@/types/review';
 
 const SERVICE_SLUGS = Object.keys(SERVICE_SEO) as [ServiceSlug, ...ServiceSlug[]];
@@ -108,18 +108,19 @@ export async function requestReview(
  */
 export async function reviewsForService(slug: ServiceSlug, limit = 3): Promise<PublicReview[]> {
   const columns = 'id, service_slug, display_name, display_role, rating, body, featured, approved_at';
-  const { data: own } = await supabase
-    .from('reviews')
-    .select(columns)
+  // Approved, agreed to, and from a client on file: the FTC's fake-review rule
+  // (16 CFR 465) means every quote on the site needs a real person behind it.
+  const published = () => serviceClient().from('reviews').select(columns)
+    .eq('status', 'approved').eq('consent_publish', true).not('crm_contact_id', 'is', null);
+
+  const { data: own } = await published()
     .eq('service_slug', slug)
     .order('featured', { ascending: false })
     .order('approved_at', { ascending: false })
     .limit(limit) as { data: PublicReview[] | null };
   if (own && own.length) return own;
 
-  const { data: general } = await supabase
-    .from('reviews')
-    .select(columns)
+  const { data: general } = await published()
     .order('featured', { ascending: false })
     .order('approved_at', { ascending: false })
     .limit(limit) as { data: PublicReview[] | null };

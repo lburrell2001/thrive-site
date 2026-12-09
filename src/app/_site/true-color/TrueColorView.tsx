@@ -94,6 +94,7 @@ export default function TrueColorView({ photos }: { photos: WorkPhoto[] }) {
               </li>
             ))}
           </ol>
+          <p className={t.fine}>Six weeks is our usual schedule. It starts once we have your first payment and content, and depends on getting your feedback on time.</p>
         </div>
       </section>
 
@@ -112,7 +113,7 @@ export default function TrueColorView({ photos }: { photos: WorkPhoto[] }) {
             <article className={`${t.price} ${t.founding} ${s.bMagenta}`}>
               <h3 className={t.cardTitle}>Founding clients</h3>
               <p className={t.amount}>{T.foundingPrice}</p>
-              <p>Our first {T.foundingSpotsTotal} clients get this price in exchange for a testimonial and permission to share their before and after.</p>
+              <p>Our first {T.foundingSpotsTotal} clients get this price in exchange for an honest review, good or bad, and permission to share their before and after.</p>
               <h4 className={t.or}>Or split it into {T.foundingPayments.length} payments</h4>
               <Payments list={T.foundingPayments} />
               <p className={t.spots}>{T.foundingSpotsLeft} of {T.foundingSpotsTotal} spots left</p>

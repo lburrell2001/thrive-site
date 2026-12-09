@@ -7,22 +7,21 @@
 // invoices. Leads, bookings, sign-ups and payments are also sent from the
 // server (src/lib/opinly.ts) with the visitor's anonymous ID.
 //
-// Same rules as SiteTracker: production only, never on admin, portal or
-// proposal pages, and never in a browser that has signed in to /admin. The
+// Production only, only with consent, never on private pages, and never in a browser that has signed in to /admin. The
 // script can't be unloaded once a visitor navigates on from a public page, so
 // the admin and portal layouts also carry data-opinly-no-capture.
 
 import Script from 'next/script';
 import { useSyncExternalStore } from 'react';
 import { usePathname } from 'next/navigation';
+import { PRIVATE_PATH, useConsent } from '@/lib/consent';
 import { isBrowserExcluded } from './SiteTracker';
-
-const EXCLUDED = /^\/(admin|portal|p\/|e\/|review\/|book\/|newsletter\/unsubscribe)/;
 
 const noSubscribe = () => () => {};
 
 export function OpinlyPixel() {
   const pathname = usePathname();
+  const consent = useConsent();
   // Known only in the browser (localStorage): false while server rendering.
   const allowed = useSyncExternalStore(
     noSubscribe,
@@ -30,7 +29,8 @@ export function OpinlyPixel() {
     () => false,
   );
 
-  if (!allowed || EXCLUDED.test(pathname ?? '')) return null;
+  // Only after a yes to analytics (src/lib/consent.ts).
+  if (!allowed || consent === 'server' || !consent?.analytics || PRIVATE_PATH.test(pathname ?? '')) return null;
   return (
     <Script
       id="opinly-pixel"

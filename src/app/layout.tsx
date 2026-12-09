@@ -1,16 +1,14 @@
 // app/layout.tsx
 import type { Metadata, Viewport } from "next";
 import { Geist, Geist_Mono, Bungee, Bai_Jamjuree, Poppins } from "next/font/google";
-import { Analytics } from "@vercel/analytics/next";
-import Script from "next/script";
 import { SiteTracker } from "./components/SiteTracker";
 import { OpinlyPixel } from "./components/OpinlyPixel";
+import { GoogleTags } from "./components/GoogleTags";
+import { VercelAnalytics } from "./components/VercelAnalytics";
+import { CookieConsent } from "./components/CookieConsent";
 import "./globals.css";
 import { BUSINESS_ID, DEFAULT_OG_IMAGE, SITE_NAME, SITE_URL, jsonLd } from "@/lib/seo";
 import { DFW_AREAS, SERVICE_SEO } from "@/lib/serviceSeo";
-
-const GOOGLE_ADS_ID = "AW-18142291257";
-const GTM_ID = "GTM-M3WHLQR6";
 
 // The site's type since the Nov 2026 redesign (src/app/_site): Poppins Bold for
 // headings, Medium for text. Bungee and Bai Jamjuree stay for admin and the
@@ -186,30 +184,12 @@ export default function RootLayout({
     sameAs: [
       "https://www.instagram.com/thrivecreativestudio_/",
       "https://www.linkedin.com/company/thrive-creative-studios/",
-      "https://www.instagram.com/rootstowellnessnow/",
     ],
   };
 
   return (
     <html lang="en" className={`${geistSans.variable} ${geistMono.variable} ${bungee.variable} ${baiJamjuree.variable} ${poppins.variable}`}>
-      <head>
-        <Script id="google-tag-manager" strategy="afterInteractive">
-          {`(function(w,d,s,l,i){w[l]=w[l]||[];w[l].push({'gtm.start':
-new Date().getTime(),event:'gtm.js'});var f=d.getElementsByTagName(s)[0],
-j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
-'https://www.googletagmanager.com/gtm.js?id='+i+dl;f.parentNode.insertBefore(j,f);
-})(window,document,'script','dataLayer','${GTM_ID}');`}
-        </Script>
-      </head>
       <body className="antialiased bg-[var(--bg)] text-[var(--fg)]">
-        <noscript>
-          <iframe
-            src={`https://www.googletagmanager.com/ns.html?id=${GTM_ID}`}
-            height="0"
-            width="0"
-            style={{ display: "none", visibility: "hidden" }}
-          />
-        </noscript>
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: jsonLd(websiteJsonLd) }}
@@ -219,21 +199,11 @@ j=d.createElement(s),dl=l!='dataLayer'?'&l='+l:'';j.async=true;j.src=
           dangerouslySetInnerHTML={{ __html: jsonLd(organizationJsonLd) }}
         />
         {children}
-        <Analytics />
+        <VercelAnalytics />
         <SiteTracker />
         <OpinlyPixel />
-        <Script
-          src={`https://www.googletagmanager.com/gtag/js?id=${GOOGLE_ADS_ID}`}
-          strategy="afterInteractive"
-        />
-        <Script id="google-ads" strategy="afterInteractive">
-          {`
-            window.dataLayer = window.dataLayer || [];
-            function gtag(){dataLayer.push(arguments);}
-            gtag('js', new Date());
-            gtag('config', '${GOOGLE_ADS_ID}');
-          `}
-        </Script>
+        <GoogleTags />
+        <CookieConsent />
       </body>
     </html>
   );

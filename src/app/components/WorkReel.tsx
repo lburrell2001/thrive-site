@@ -10,7 +10,7 @@ import s from "./WorkReel.module.css";
 // study. Server pages pass `projects` (from loadReelProjects); client pages
 // leave it out and the strip loads them from /api/work-reel.
 
-const CHIP_COLORS = ["#e50586", "#3b43af", "#ea6b2c", "#861dc5", "#18c964"];
+const CHIP_COLORS = ["#e30585", "#3b43af", "#ea6b2c", "#861dc5", "#18c964"];
 
 type Props = {
   projects?: ReelProject[];

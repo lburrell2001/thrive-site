@@ -130,7 +130,6 @@ export async function POST(req: Request) {
       budget: budget === "—" ? null : budget,
       timeline: timeline === "—" ? null : timeline,
       message: message === "—" ? null : message,
-      user_agent: req.headers.get("user-agent"),
       referrer,
       page_url: pageUrl,
       status: "new",

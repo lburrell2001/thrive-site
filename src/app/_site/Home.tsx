@@ -5,8 +5,7 @@
 // cursor tags, a round sticker, tilted pastel cards, a process row, a dark
 // numbers card, quote cards and a full-screen menu of coloured panels — in
 // Thrive's logo, Poppins Bold for headings (−80 large, −65 small) and
-// Poppins Medium at −55 for everything else. Everything on it is real: photos are client work, quotes are
-// the ones already on the site, and the numbers are counted from the
+// Poppins Medium at −55 for everything else. Quotes are real clients', and the numbers are counted from the
 // portfolio.
 
 import Link from 'next/link';
@@ -54,19 +53,14 @@ const STEPS = [
     text: 'Launch-ready deliverables — and ongoing partnership to keep your brand growing long after handoff.' },
 ];
 
-// The three quotes are chosen in admin (Website → Homepage → Quotes): client
-// reviews or typed ones. These are the defaults, used until then.
+// Chosen in admin (Website → Homepage → Quotes). Only quotes from a client on
+// file come through (homeQuotes in src/lib/homeCollage.ts); none, no section.
 const QUOTE_TONES = [s.bBlue, s.bMint, s.bMagenta];
-const DEFAULT_QUOTES = [
-  { text: 'Thrive completely transformed how our brand shows up. The energy, the vision, the execution — nothing short of exceptional.', who: 'DJ Mastamind' },
-  { text: 'Working with Thrive felt like working with people who actually understood our community.', who: 'Classic Rollers' },
-  { text: 'The work they did set us apart immediately. Bold, intentional, and exactly right.', who: 'The Burrell Group' },
-];
 
 // Every photo in the hero mosaic, the statement and the services heading is
 // chosen in admin (Website → Homepage, src/lib/homeCollage.ts).
 
-const STATEMENT = 'We design and build brands, websites and content that people remember — in your colors, with your story, never from a template.';
+const STATEMENT = 'We design and build brands, websites and content that people remember — in your colors, with your story.';
 
 /** One petal of the Thrive flower (from the logo mark). */
 function Petal({ turn }: { turn: number }) {
@@ -132,7 +126,7 @@ export default function Redesign({ projects, photos }: { projects: ReelProject[]
   }, []);
 
   const work = projects.slice(0, 6);
-  const quotes = (photos.quotes?.length ? photos.quotes : DEFAULT_QUOTES).map((q, i) => ({ text: q.text, who: q.who, service: (q as { service?: string | null }).service ?? null, tone: QUOTE_TONES[i % QUOTE_TONES.length] }));
+  const quotes = (photos.quotes ?? []).map((q, i) => ({ text: q.text, who: q.who, service: q.service ?? null, tone: QUOTE_TONES[i % QUOTE_TONES.length] }));
   // Tiles are labelled with the project's title (a photo's own caption can be the shot's name).
   const titleOf = (href: string) => projects.find((p) => href === `/work/${p.slug}`)?.title;
 
@@ -229,7 +223,7 @@ export default function Redesign({ projects, photos }: { projects: ReelProject[]
           <div className={`${s.numbers} ${s.rise}`}>
             <div className={s.figures}>
               <div><p className={s.figure}>{projects.length || '—'}</p><p className={s.figureLabel}>Projects in the portfolio</p></div>
-              <div><p className={s.figure}>5</p><p className={s.figureLabel}>Services under one roof</p></div>
+              <div><p className={s.figure}>4</p><p className={s.figureLabel}>Services under one roof</p></div>
               <div><p className={s.figure}>1</p><p className={s.figureLabel}>Team that designs and builds</p></div>
             </div>
             <p className={s.numbersLine}>The people who design your brand are the people who build it — so your colors, voice and story carry from your business card to your homepage to your feed. Based in Dallas, with clients in our founder’s hometown too: see our <Link href="/amarillo-web-design" style={{ color: 'inherit', textDecoration: 'underline', textUnderlineOffset: 3 }}>Amarillo web design</Link> page.</p>
@@ -237,9 +231,9 @@ export default function Redesign({ projects, photos }: { projects: ReelProject[]
         </section>
 
         {/* ── Quotes ── */}
-        <section className={s.quotes}>
+{quotes.length > 0 && <section className={s.quotes}>
           <h2 className={`${s.display} ${s.quotesHead} ${s.rise}`}>Beyond clients.<br />Trusted partners.</h2>
-          <div className={s.quoteRow}>
+          <div className={`${s.quoteRow} ${quotes.length < 3 ? s.quoteFew : ''}`} style={{ '--n': quotes.length } as React.CSSProperties}>
             {quotes.map((q, i) => (
               <figure key={i} className={`${s.quote} ${q.tone} ${s.rise} ${q.text.length > 240 ? s.quoteLong : ''}`} style={{ '--d': `${i * 90}ms`, '--tilt': `${[-2, 2, -1][i]}deg` } as React.CSSProperties}>
                 <span className={s.quoteMark} aria-hidden>”</span>
@@ -248,7 +242,7 @@ export default function Redesign({ projects, photos }: { projects: ReelProject[]
               </figure>
             ))}
           </div>
-        </section>
+        </section>}
 
         {/* ── Work ── */}
         <section className={s.work}>

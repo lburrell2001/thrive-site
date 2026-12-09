@@ -29,8 +29,8 @@ export const SERVICE_CONFIGS: Record<ServiceSlug, ServiceConfig> = {
     title: 'Web Design & Development',
     icon: 'web',
     tone: 'bMagenta',
-    lede: 'We design and build: custom-coded from scratch, Shopify stores, or on WordPress, Wix or Squarespace when that fits — in your colors and fonts, never a template. Care plans keep it running after launch.',
-    deliverablesHeading: 'Custom-coded, not templated',
+    lede: 'We design and build: custom-coded from scratch, Shopify stores, or on WordPress, Wix or Squarespace when that fits — in your colors and fonts. Care plans keep it running after launch.',
+    deliverablesHeading: 'Made for your business',
     deliverables: [
       { icon: 'web', title: 'Custom-Coded Websites', desc: 'Sites written from scratch for your business, built to do exactly what you need.' },
       { icon: 'care', title: 'Care Plans', desc: 'Hosting, security updates, backups and monthly edits after launch.' },

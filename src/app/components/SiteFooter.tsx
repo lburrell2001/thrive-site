@@ -43,7 +43,7 @@ export default function SiteFooter() {
         }
         .nf-subscribe input::placeholder { color: #999; }
         .nf-subscribe button {
-          background: #e50586; border: none; border-radius: 0 8px 8px 0;
+          background: #e30585; border: none; border-radius: 0 8px 8px 0;
           padding: 10px 16px; font-family: var(--font-bungee, sans-serif);
           font-size: 11px; letter-spacing: 0.04em; color: #fff; cursor: pointer;
           white-space: nowrap; transition: opacity .15s;
@@ -86,7 +86,7 @@ export default function SiteFooter() {
         .nf-navlink:hover { opacity: .8; }
         .nf-nl-green  { background: #0cf574; }
         .nf-nl-orange { background: #fd6100; color: #fff; }
-        .nf-nl-pink   { background: #e50586; color: #fff; }
+        .nf-nl-pink   { background: #e30585; color: #fff; }
         .nf-nl-blue   { background: #1e3ade; color: #fff; }
 
         /* Bottom bar */

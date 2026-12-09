@@ -9,7 +9,7 @@
   margin-left: 0.12em;
   position: relative;
   top: 0.35em;
-  color: #e50586;
+  color: #e30585;
 }
 .lede { max-width: 640px; margin-top: clamp(16px, 2vw, 28px); font-size: clamp(1.15rem, 1.8vw, 1.7rem); }
 .filters { display: flex; flex-wrap: wrap; gap: 8px; margin-top: clamp(22px, 3vw, 40px); }
@@ -65,10 +65,10 @@
 .tile:hover .hover, .tile:focus-visible .hover { opacity: 0.97; }
 .tile:hover .label, .tile:focus-visible .label { opacity: 0; }
 .hoverName { font-weight: 700; letter-spacing: var(--track-sm); font-size: clamp(1.05rem, 1.5vw, 1.5rem); line-height: 1.05; }
-.hoverKind { font-size: 0.85rem; font-weight: 600; opacity: 0.85; }
+.hoverKind { font-size: 0.85rem; font-weight: 600; }
 .hoverText { font-size: 0.92rem; line-height: 1.35; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .hoverCue { font-size: 0.85rem; font-weight: 700; margin-top: 4px; }
-.tile:focus-visible { outline: 3px solid #e50586; outline-offset: 3px; }
+.tile:focus-visible { outline: 3px solid #e30585; outline-offset: 3px; }
 .empty { color: #6b6b6b; }
 
 /* The case study band */

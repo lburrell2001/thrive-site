@@ -80,7 +80,7 @@ export async function POST(req: Request) {
   const { data: inquiry, error } = await db.from('contact_inquiries').insert({
     name: who?.name || parsed.data.name || who?.company || 'Applicant', email: who?.email ?? parsed.data.email,
     project_type: 'Application', timeline: TIMELINES[answers.timeline], budget: INVESTMENTS[answers.investment],
-    message: transcript, status: 'new', user_agent: req.headers.get('user-agent'),
+    message: transcript, status: 'new',
     ...(who ? { crm_contact_id: who.id } : {}), ...(attribution ?? {}),
   }).select('id, crm_contact_id, crm_deal_id').single();
   if (error || !inquiry?.crm_contact_id) {

@@ -3,7 +3,7 @@
 // Records page views for the admin analytics dashboard and the CRM's
 // Visitors page. No cookies: the session id lives in sessionStorage (gone
 // when the tab closes); a random visitor id and the first visit's source are
-// kept in localStorage, so return visits are recognised and an inquiry can
+// kept in localStorage, with consent (src/lib/consent.ts), so return visits are recognised and an inquiry can
 // say how this person first found the site.
 //
 // Admin, portal and proposal pages are never tracked, and neither is any
@@ -15,6 +15,7 @@
 
 import { useEffect, useRef } from 'react';
 import { usePathname } from 'next/navigation';
+import { PRIVATE_PATH, readConsent } from '@/lib/consent';
 
 const SESSION_KEY = 'thrive_sid';
 const VISITOR_KEY = 'thrive_vid';
@@ -22,8 +23,6 @@ const SESSION_SEEN_KEY = 'thrive_sid_seen';
 const FIRST_TOUCH_KEY = 'thrive_first_touch';
 const NO_TRACK_KEY = 'thrive_no_track';
 const SESSION_IDLE_MS = 30 * 60_000;
-
-const EXCLUDED = /^\/(admin|portal|p\/|e\/|api\/)/;
 
 export interface FirstTouch {
   ref: string | null;
@@ -92,7 +91,13 @@ export function SiteTracker() {
 
   useEffect(() => {
     if (process.env.NODE_ENV !== 'production') return;
-    if (!pathname || EXCLUDED.test(pathname) || isBrowserExcluded() || navigator.webdriver) return;
+    if (!pathname || PRIVATE_PATH.test(pathname) || isBrowserExcluded() || navigator.webdriver) return;
+
+    // Declined (or Global Privacy Control): nothing at all. Not asked yet: the
+    // visit is counted but nothing is kept to recognise them by next time.
+    const consent = readConsent();
+    if (consent && !consent.analytics) return;
+    const remember = Boolean(consent?.analytics);
 
     const ss = storage('session');
     const now = Date.now();
@@ -112,13 +117,13 @@ export function SiteTracker() {
 
     const ls = storage('local');
     let vid = ls?.getItem(VISITOR_KEY) ?? null;
-    if (!vid || !/^[a-f0-9]{32}$/.test(vid)) {
+    if (remember && (!vid || !/^[a-f0-9]{32}$/.test(vid))) {
       vid = randomId();
       ls?.setItem(VISITOR_KEY, vid);
     }
 
     if (landing) {
-      if (ls && !ls.getItem(FIRST_TOUCH_KEY)) {
+      if (remember && ls && !ls.getItem(FIRST_TOUCH_KEY)) {
         const first: FirstTouch = {
           ref,
           utm_source: params.get('utm_source'),
@@ -138,7 +143,7 @@ export function SiteTracker() {
     void send({
       t: 'pv',
       sid,
-      vid: ls ? vid : null,
+      vid: remember && ls ? vid : null,
       path: pathname,
       landing,
       ref,

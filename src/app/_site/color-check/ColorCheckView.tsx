@@ -115,7 +115,7 @@ export default function ColorCheckView({ photos }: { photos: WorkPhoto[] }) {
               <label className={f.field}><span>Business</span><input name="company" autoComplete="organization" value={form.company} onChange={set('company')} placeholder="Business name (optional)" /></label>
               <label className={f.field}><span>Website or Instagram</span><input name="link" maxLength={300} value={form.link} onChange={set('link')} placeholder="@yourbusiness (optional)" /></label>
             </div>
-            <p className={c.small}>Your results show up right here. We may email you about them, and you can read our <Link href="/privacy">privacy policy</Link>.</p>
+            <p className={c.small}>Your results show up right here. By sending this you agree we can email you about them. Read our <Link href="/privacy">Privacy Policy</Link>.</p>
             {error && <p className={f.error} role="alert">{error}</p>}
             <button type="submit" className={`${s.pill} ${s.pillBig} ${f.submit}`} disabled={sending}>{sending ? 'Checking…' : 'See my results'}</button>
           </form>
@@ -139,7 +139,8 @@ export default function ColorCheckView({ photos }: { photos: WorkPhoto[] }) {
             <h2 className={c.ask}>Want help bringing it out?</h2>
             <p>Tell us about your business and we’ll see if we’re a match. Our signature package, True Color, gives you a brand refresh, a website and three months of social media.</p>
             <div className={c.answers}>
-              <Link href={apply} className={`${s.pill} ${s.pillBig}`}>Apply to work with us</Link>
+              {/* A full load: analytics scripts don't follow them in. */}
+              <a href={apply} className={`${s.pill} ${s.pillBig}`}>Apply to work with us</a>
               <Link href={rd('/true-color')} className={`${s.pill} ${s.pillBig} ${s.pillOutline}`}>See True Color</Link>
             </div>
           </section>

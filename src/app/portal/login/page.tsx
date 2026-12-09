@@ -235,7 +235,7 @@ export default function LoginPage() {
       <div className={`${portalFonts} ${pt.root} portal-login-wrap`}>
 
         {/* ══ LEFT — dark brand panel ══════════════════════ */}
-        <div className="portal-login-left">
+        <aside className="portal-login-left" aria-label="Thrive client portal">
 
           
           {/* Middle: logo mark + headline */}
@@ -255,7 +255,7 @@ export default function LoginPage() {
             <p style={{
               fontFamily: F.inter,
               fontSize: 14,
-              color: '#666',
+              color: '#b3b3b3',
               lineHeight: 1.7,
               marginTop: 20,
               maxWidth: 320,
@@ -268,18 +268,18 @@ export default function LoginPage() {
           <div className="portal-login-footer" style={{ position: 'absolute', bottom: 48, left: 52, display: 'flex', flexDirection: 'column', gap: 8 }}>
             <Link
               href="/"
-              style={{ fontFamily: F.inter, fontSize: 12, fontWeight: 600, color: '#e50586', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+              style={{ fontFamily: F.inter, fontSize: 12, fontWeight: 600, color: '#fff', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: 4 }}
             >
               ← Return to Homepage
             </Link>
-            <p style={{ fontFamily: F.inter, fontSize: 12, color: '#444', margin: 0 }}>
-              © 2025 Thrive Creative Studios
+            <p style={{ fontFamily: F.inter, fontSize: 12, color: '#b3b3b3', margin: 0 }}>
+              © {new Date().getFullYear()} Thrive Creative Studios
             </p>
           </div>
-        </div>
+        </aside>
 
         {/* ══ RIGHT — form panel ═══════════════════════════ */}
-        <div className="portal-login-right">
+        <main className="portal-login-right">
           <div style={{ width: '100%', maxWidth: 420 }}>
 
             {/* Logo */}
@@ -293,7 +293,7 @@ export default function LoginPage() {
                 <h1 style={{ fontFamily: F.bungee, fontSize: 40, color: '#0a0a0a', margin: 0, letterSpacing: '0em', lineHeight: 1 }}>
                   Sign In
                 </h1>
-                <p style={{ fontFamily: F.inter, fontSize: 14, color: '#888', marginTop: 10, marginBottom: 0 }}>
+                <p style={{ fontFamily: F.inter, fontSize: 14, color: '#595959', marginTop: 10, marginBottom: 0 }}>
                   Enter your email and we&apos;ll send you a code.
                 </p>
               </div>
@@ -302,7 +302,7 @@ export default function LoginPage() {
                 <h1 style={{ fontFamily: F.bungee, fontSize: 36, color: '#0a0a0a', margin: 0, letterSpacing: '0em', lineHeight: 1.1 }}>
                   {sentTo.email ? <>Check Your<br />Email</> : <>Check Your<br />Texts</>}
                 </h1>
-                <p style={{ fontFamily: F.inter, fontSize: 14, color: '#888', marginTop: 10, marginBottom: 0 }}>
+                <p style={{ fontFamily: F.inter, fontSize: 14, color: '#595959', marginTop: 10, marginBottom: 0 }}>
                   {sentTo.email ? (
                     <>
                       We sent an 8-digit code to{' '}
@@ -372,7 +372,7 @@ export default function LoginPage() {
                   {loading ? 'Verifying…' : 'Verify & sign in →'}
                 </button>
 
-                <p style={{ fontFamily: F.inter, fontSize: 13, color: '#888', textAlign: 'center', margin: 0 }}>
+                <p style={{ fontFamily: F.inter, fontSize: 13, color: '#595959', textAlign: 'center', margin: 0 }}>
                   Didn&apos;t get it?{' '}
                   <button
                     type="button"
@@ -387,16 +387,16 @@ export default function LoginPage() {
 
             {/* Footer note */}
             <div style={{ marginTop: 40, paddingTop: 24, borderTop: '1px solid #E5E5E5' }}>
-              <p style={{ fontFamily: F.inter, fontSize: 12, color: '#aaa', margin: 0, lineHeight: 1.6 }}>
+              <p style={{ fontFamily: F.inter, fontSize: 12, color: '#595959', margin: 0, lineHeight: 1.6 }}>
                 Don&apos;t have an account? Contact us at{' '}
-                <a href="mailto:hello@thrivecreativestudios.org" style={{ color: '#888', textDecoration: 'underline', textUnderlineOffset: 3 }}>
+                <a href="mailto:hello@thrivecreativestudios.org" style={{ color: '#595959', textDecoration: 'underline', textUnderlineOffset: 3 }}>
                   hello@thrivecreativestudios.org
                 </a>
               </p>
             </div>
 
           </div>
-        </div>
+        </main>
 
       </div>
     </>
