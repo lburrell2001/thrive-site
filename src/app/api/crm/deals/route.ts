@@ -4,6 +4,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { badRequest, requireAdmin } from '@/lib/adminAuth';
 import { loadDealBoard } from '@/lib/crmRepo';
+import { fitBlock } from '@/lib/fitGate';
 import { createDealSchema } from '@/lib/crmSchemas';
 import { closeEndedRetainers } from '@/lib/dealClose';
 
@@ -29,6 +30,9 @@ export async function POST(req: Request) {
 
   const parsed = createSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return badRequest(parsed.error.issues[0]?.message ?? 'Invalid request');
+
+  const blocked = await fitBlock(auth.db, [parsed.data.contact_id], 'enter');
+  if (blocked) return blocked;
 
   const { data, error } = await auth.db
     .from('crm_deals')

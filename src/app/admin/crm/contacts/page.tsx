@@ -11,6 +11,7 @@ import w from '../workspace.module.css';
 import { formatMoneyCents } from '../../proposals/adminApi';
 import { useCrm } from '../CrmContext';
 import { runContactAction, type ContactAction } from '../contactActions';
+import { FitBadge } from '../FitScore';
 import { LIFECYCLE_LABEL, avatarColor, initials, lifecycleOf, timeAgo, type Lifecycle } from '../shared';
 
 const FILTERS: { value: Lifecycle | 'all'; label: string }[] = [
@@ -115,7 +116,7 @@ export default function ContactsPage() {
                 <span className={`${w.truncate} ${w.muted}`} style={{ display: 'block', fontSize: 12.5 }}>{c.email || 'No email'}</span>
               </span>
             </span>
-            <span><span className={`${w.pill} ${PILL[c.stage]}`}><span className={w.pillDot} />{LIFECYCLE_LABEL[c.stage]}</span></span>
+            <span><span className={`${w.pill} ${PILL[c.stage]}`}><span className={w.pillDot} />{LIFECYCLE_LABEL[c.stage]}</span>{c.fit && <span style={{ display: 'block', marginTop: 4 }}><FitBadge fit={c.fit} /></span>}</span>
             <span className={`${w.muted} ${w.hideSmall}`}>
               {c.open_deals ? `${c.open_deals} open` : c.deals ? `${c.deals} deal${c.deals === 1 ? '' : 's'}` : '—'}
               {c.won_value_cents ? ` · ${formatMoneyCents(c.won_value_cents)} won` : ''}

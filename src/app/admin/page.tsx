@@ -18,7 +18,8 @@ import type { PlanWaiting } from '@/lib/payOverTime';
 import { useCrm } from './crm/CrmContext';
 import { ReminderDialog } from './ReminderDialog';
 import { MeetingLink } from './crm/MeetingLink';
-import { STAGE_COLOR, avatarColor, initials, timeAgo } from './crm/shared';
+import { FitBadge } from './crm/FitScore';
+import { LIFECYCLE_LABEL, STAGE_COLOR, avatarColor, initials, lifecycleOf, timeAgo } from './crm/shared';
 import type { ReminderPreview, ReminderResult, ReminderTarget } from '@/lib/reminders';
 import type { AdminSummary } from '@/types/adminSummary';
 import type { WorkRow } from './work/WorkLine';
@@ -49,7 +50,7 @@ interface WaitingAssets {
 }
 
 export default function AdminHome() {
-  const { openContact, contacts, version, refresh, notify } = useCrm();
+  const { openContact, contacts, version, refresh, notify, scoreContact } = useCrm();
   const [summary, setSummary] = useState<AdminSummary | null>(null);
   const [today, setToday] = useState<CrmToday | null>(null);
   const [failed, setFailed] = useState('');
@@ -157,6 +158,13 @@ export default function AdminHome() {
     else if (clientId) window.location.assign(`/admin/clients?client=${clientId}`);
   }
 
+  // Not scored yet (085): every prospect and lead, and clients added since.
+  const toScore = (contacts ?? []).filter((c) => {
+    if (c.fit !== null) return false;
+    const st = lifecycleOf(c);
+    return st === 'prospect' || st === 'lead' || (st === 'client' && c.fit_required);
+  });
+
   const d = summary;
   const dueNow = d?.followUps.filter((t) => t.due_date <= d.today) ?? [];
   const upcoming = d?.followUps.filter((t) => t.due_date > d.today) ?? [];
@@ -205,6 +213,7 @@ export default function AdminHome() {
           { id: 'portal-setup', title: 'Set up the portal', count: setups.length, hot: true, note: 'New clients: invite, questionnaires, estimate or invoice, milestones' },
           { id: 'follow-ups', title: 'Follow-ups', count: d.followUps.length, hot: overdue > 0 },
           { id: 'inquiries', title: 'New inquiries', count: d.newInquiries.length, hot: true },
+          { id: 'fit', title: 'Score their fit', count: toScore.length, hot: toScore.some((c) => c.fit_required), note: 'New people can’t move forward until they’re scored' },
           { id: 'signatures', title: 'Waiting on a signature', count: d.proposalsAwaiting.length, link: { href: '/admin/crm/proposals', label: 'Proposals' } },
           { id: 'contracts', title: 'Contracts to sign', count: unsigned.length, link: { href: '/admin/contracts', label: 'Contracts' }, note: 'Pay stays locked until they sign' },
           { id: 'invoices', title: 'Unpaid invoices', count: d.unpaidInvoices.length, hot: d.unpaidTotals.overdue_cents > 0, link: { href: '/admin/invoices', label: 'Invoices' } },
@@ -260,6 +269,18 @@ export default function AdminHome() {
                   <span className={w.itemWhen}>{timeAgo(i.created_at)}</span>
                 </button>
               ))}
+                      </>),
+          fit: (<>
+              {toScore.slice(0, 8).map((c) => (
+                <div key={c.id} className={w.item} style={{ cursor: 'default', alignItems: 'center' }}>
+                  <button type="button" className={w.itemMain} style={{ all: 'unset', flex: 1, minWidth: 0, cursor: 'pointer' }} onClick={() => openContact(c.id)}>
+                    <span className={w.itemTitle}>{c.name || c.company || c.email || 'Unnamed'}</span>
+                    <span className={w.itemSub}>{[LIFECYCLE_LABEL[lifecycleOf(c)], c.name && c.company].filter(Boolean).join(' · ')}</span>
+                  </button>
+                  <FitBadge fit={null} onClick={() => scoreContact(c)} />
+                </div>
+              ))}
+              {toScore.length > 8 && <p className={w.itemSub} style={{ padding: '10px 18px' }}>And {toScore.length - 8} more after these.</p>}
                       </>),
           signatures: (<>
               {d.proposalsAwaiting.map((pr) => (

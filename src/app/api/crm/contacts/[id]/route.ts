@@ -3,6 +3,7 @@ export const runtime = 'nodejs';
 import { NextResponse } from 'next/server';
 import { badRequest, requireAdmin } from '@/lib/adminAuth';
 import { loadContactDetail } from '@/lib/crmRepo';
+import { fitBlock } from '@/lib/fitGate';
 import { updateContactSchema } from '@/lib/crmSchemas';
 import { normalizePhone } from '@/lib/phone';
 
@@ -25,6 +26,11 @@ export async function PATCH(req: Request, { params }: Ctx) {
 
   const parsed = updateContactSchema.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return badRequest(parsed.error.issues[0]?.message ?? 'Invalid request');
+
+  if (parsed.data.prospect_status === 'prospect') {
+    const blocked = await fitBlock(auth.db, [id], 'enter');
+    if (blocked) return blocked;
+  }
 
   const update: Record<string, unknown> = { ...parsed.data };
   if (parsed.data.prospect_status === 'prospect') update.prospected_at = new Date().toISOString();

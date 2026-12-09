@@ -19,11 +19,15 @@ import { runContactAction, type ContactAction } from '../contactActions';
 import { NewPrintCampaign } from '../campaigns/NewPrintCampaign';
 import { PIECE_LABEL } from '../campaigns/shared';
 import type { CampaignRow } from '@/lib/marketing';
+import { FitBadge, FitForm } from '../FitScore';
+import { ROUTE_LABEL, emptyFit, fitComplete, fitRoute, fitTotal, type FitRoute } from '@/lib/fitScore';
 import { avatarColor, initials, timeAgo } from '../shared';
 import { formatPhone, normalizePhone } from '@/lib/phone';
 import type { ProspectRow } from '@/types/crm';
 
 type Filter = 'all' | 'new' | 'contacted';
+
+const COLUMNS = '24px minmax(0,1.4fr) 110px minmax(0,0.8fr) 150px 150px';
 
 const reachedOut = (r: ProspectRow) => r.emails_sent + r.dms_sent + r.texts_sent > 0;
 const displayName = (r: ProspectRow) => r.name || r.company || r.email || (r.instagram ? `@${r.instagram}` : r.facebook ? facebookLabel(r.facebook) : r.phone ? formatPhone(r.phone) : 'Unnamed');
@@ -33,11 +37,13 @@ const urlParam = (key: string) => (typeof window === 'undefined' ? null : new UR
 
 export default function ProspectsPage() {
   const router = useRouter();
-  const { openContact, version, refresh, notify } = useCrm();
+  const { openContact, version, refresh, notify, scoreContact } = useCrm();
   const [rows, setRows] = useState<ProspectRow[] | null>(null);
   const [q, setQ] = useState('');
   const [filter, setFilter] = useState<Filter>('all');
   const [tag, setTag] = useState('');
+  // By fit score: not scored yet, or where the score sends them.
+  const [fit, setFit] = useState<'' | 'unscored' | FitRoute>('');
   const [picked, setPicked] = useState<Set<string>>(new Set());
   // ⌘K / Today "Add prospects" arrive with ?add=1.
   const [adding, setAdding] = useState(() => urlParam('add') === '1');
@@ -60,8 +66,13 @@ export default function ProspectsPage() {
     if (filter === 'new' && reachedOut(r)) return false;
     if (filter === 'contacted' && !reachedOut(r)) return false;
     if (tag && !r.tags.includes(tag)) return false;
+    if (fit && (r.fit ? fitRoute(r.fit) : 'unscored') !== fit) return false;
     return !query || [r.name, r.company, r.job_title, r.email, r.website, r.instagram, r.facebook, r.phone, formatPhone(r.phone), ...r.tags].some((v) => v?.toLowerCase().includes(query.replace(/^@/, '')));
-  }), [rows, filter, tag, query]);
+  // Filtered to a route, best first.
+  }).sort((a, b) => (fit && a.fit && b.fit ? fitTotal(b.fit) - fitTotal(a.fit) : 0)), [rows, filter, tag, query, fit]);
+
+  const fitOn = rows?.some((r) => r.fit !== undefined) ?? false;
+  const unscored = (rows ?? []).filter((r) => r.fit === null);
 
   const allPicked = visible.length > 0 && visible.every((r) => picked.has(r.id));
   const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -98,6 +109,7 @@ export default function ProspectsPage() {
           </p>
         </div>
         <div className={w.headActions}>
+          {unscored.length > 0 && <button type="button" className={p.btn} onClick={() => scoreContact(unscored[0])}>Score next ({unscored.length} left)</button>}
           <button type="button" className={`${p.btn} ${p.btnPrimary}`} onClick={() => setAdding(true)}>Add prospects</button>
         </div>
       </div>
@@ -117,6 +129,13 @@ export default function ProspectsPage() {
             <button key={v} type="button" className={`${w.chip} ${filter === v ? w.chipOn : ''}`} aria-pressed={filter === v} onClick={() => setFilter(v)}>{label}</button>
           ))}
         </div>
+        {fitOn && (
+          <select className={p.select} style={{ width: 'auto' }} value={fit} onChange={(e) => setFit(e.target.value as typeof fit)} aria-label="Fit score">
+            <option value="">Any score</option>
+            <option value="unscored">Not scored ({unscored.length})</option>
+            {(['warm', 'nurture', 'pass'] as const).map((r) => <option key={r} value={r}>{ROUTE_LABEL[r]} ({(rows ?? []).filter((x) => x.fit && fitRoute(x.fit) === r).length})</option>)}
+          </select>
+        )}
         {tags.length > 0 && (
           <select className={p.select} style={{ width: 'auto' }} value={tag} onChange={(e) => setTag(e.target.value)} aria-label="Tag">
             <option value="">All tags</option>
@@ -126,10 +145,11 @@ export default function ProspectsPage() {
       </div>
 
       <div className={w.table}>
-        <div className={`${w.row} ${w.rowHead}`} style={{ gridTemplateColumns: '24px minmax(0,1.4fr) minmax(0,1fr) 160px 150px' }}>
+        <div className={`${w.row} ${w.rowHead}`} style={{ gridTemplateColumns: COLUMNS }}>
           <input type="checkbox" className={w.check} checked={allPicked} aria-label="Select all shown"
             onChange={() => setPicked((s) => { const n = new Set(s); visible.forEach((r) => (allPicked ? n.delete(r.id) : n.add(r.id))); return n; })} />
           <span>Person</span>
+          <span className={w.hideSmall}>Fit</span>
           <span className={w.hideSmall}>Tags</span>
           <span className={w.hideSmall}>Last reached out</span>
           <span />
@@ -142,7 +162,7 @@ export default function ProspectsPage() {
         )}
         {rows && rows.length > 0 && visible.length === 0 && <p className={w.empty}>No matches.</p>}
         {visible.map((r) => (
-          <div key={r.id} className={`${w.row} ${w.rowClick} ${picked.has(r.id) ? w.rowOn : ''}`} style={{ gridTemplateColumns: '24px minmax(0,1.4fr) minmax(0,1fr) 160px 150px' }} onClick={() => openContact(r.id)}>
+          <div key={r.id} className={`${w.row} ${w.rowClick} ${picked.has(r.id) ? w.rowOn : ''}`} style={{ gridTemplateColumns: COLUMNS }} onClick={() => openContact(r.id)}>
             <input type="checkbox" className={w.check} checked={picked.has(r.id)} aria-label={`Select ${displayName(r)}`} onClick={(e) => e.stopPropagation()} onChange={() => toggle(r.id)} />
             <span className={w.who}>
               <span className={w.avatar} style={{ background: avatarColor(r.id) }}>{initials(r.name, r.email)}</span>
@@ -158,14 +178,17 @@ export default function ProspectsPage() {
                 </span>
               </span>
             </span>
+            <span className={w.hideSmall}>{r.fit !== undefined && <FitBadge fit={r.fit} onClick={() => scoreContact(r)} />}</span>
             <span className={`${w.chips} ${w.hideSmall}`}>{r.tags.slice(0, 3).map((t) => <span key={t} className={`${w.pill} ${w.pillMuted}`}>{t}</span>)}</span>
             <span className={`${w.hideSmall} ${w.muted}`} title={r.last_subject ?? undefined}>
               <LastReachedOut r={r} />
             </span>
             <span style={{ display: 'flex', gap: 6, justifyContent: 'flex-end' }}>
+              {r.fit === null && r.fit_required ? <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={(e) => { e.stopPropagation(); scoreContact(r); }}>Score first</button> : <>
               {r.email && <button type="button" className={`${p.btn} ${p.btnSmall}`} disabled={r.newsletter_status === 'unsubscribed'} onClick={(e) => { e.stopPropagation(); setEmailing(r.id); }}>✉ Email</button>}
               {r.phone && <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={(e) => { e.stopPropagation(); setTexting(r); }}>✆ Text</button>}
               {(r.instagram || r.facebook) && <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={(e) => { e.stopPropagation(); setDming(r); }}>💬 DM</button>}
+              </>}
             </span>
           </div>
         ))}
@@ -183,7 +206,7 @@ export default function ProspectsPage() {
         </div>
       )}
 
-      {adding && <AddProspects onClose={() => setAdding(false)} onAdded={() => { setAdding(false); refresh(); }} existingTags={tags} />}
+      {adding && <AddProspects onClose={() => setAdding(false)} onAdded={(list) => { setAdding(false); if (list) setFit('unscored'); refresh(); }} existingTags={tags} />}
       {toPrint && (
         <AddToPrint
           contactIds={[...picked]}
@@ -291,9 +314,11 @@ function parsePeople(text: string): { people: Person[]; skipped: number } {
   return { people, skipped };
 }
 
-function AddProspects({ onClose, onAdded, existingTags }: { onClose: () => void; onAdded: () => void; existingTags: string[] }) {
-  const { notify } = useCrm();
+function AddProspects({ onClose, onAdded, existingTags }: { onClose: () => void; onAdded: (list?: boolean) => void; existingTags: string[] }) {
+  const { notify, fitOn } = useCrm();
   const [mode, setMode] = useState<'one' | 'paste'>('one');
+  const [fit, setFit] = useState(emptyFit);
+  const needsFit = fitOn && mode === 'one';
   const blank: Person = { name: '', email: '', company: '', job_title: '', website: '', instagram: '', facebook: '', phone: '' };
   const [one, setOne] = useState<Person>(blank);
   const [paste, setPaste] = useState('');
@@ -316,6 +341,7 @@ function AddProspects({ onClose, onAdded, existingTags }: { onClose: () => void;
 
   async function submit(e: React.FormEvent, next = false) {
     e.preventDefault();
+    if (needsFit && !fitComplete(fit)) { setError('Answer all six fit questions'); return; }
     setBusy(true); setError('');
     localStorage.setItem(LAST_TAGS_KEY, tagList.join(', '));
     try {
@@ -331,17 +357,20 @@ function AddProspects({ onClose, onAdded, existingTags }: { onClose: () => void;
           phone: x.phone?.trim() || undefined,
         })),
         tags: tagList,
+        ...(needsFit ? { fit } : {}),
+        list: mode === 'paste',
       });
       const where = tagList.length ? ` · ${tagList.join(', ')}` : '';
       if (next) {
         // Ready for the next card: same tags, empty fields.
         setAddedSoFar((n) => n + r.added + r.existing.length);
         setOne(blank);
+        setFit(emptyFit());
         setBusy(false);
         notify(r.existing.length ? `${r.existing[0].name}: ${r.existing[0].why}${where}` : `Added${where}.`);
         document.getElementById('prospect-name')?.focus();
       } else if (r.existing.length) { setResult(r); setBusy(false); notify(`${r.added} added.`); }
-      else { notify(`${r.added} ${r.added === 1 ? 'prospect' : 'prospects'} added${where}.`); onAdded(); }
+      else { notify(`${r.added} ${r.added === 1 ? 'prospect' : 'prospects'} added${where}.`); onAdded(fitOn && mode === 'paste'); }
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not add');
       setBusy(false);
@@ -359,7 +388,7 @@ function AddProspects({ onClose, onAdded, existingTags }: { onClose: () => void;
             <ul style={{ fontSize: 13, lineHeight: 1.6, paddingLeft: 18, maxHeight: 240, overflowY: 'auto' }}>
               {result.existing.map((x) => <li key={x.who}><strong>{x.name}</strong> — {x.why}</li>)}
             </ul>
-            <div style={{ display: 'flex', justifyContent: 'flex-end' }}><button type="button" className={`${p.btn} ${p.btnPrimary}`} onClick={onAdded}>Done</button></div>
+            <div style={{ display: 'flex', justifyContent: 'flex-end' }}><button type="button" className={`${p.btn} ${p.btnPrimary}`} onClick={() => onAdded(fitOn && mode === 'paste')}>Done</button></div>
           </>
         ) : (
           <>
@@ -390,6 +419,12 @@ function AddProspects({ onClose, onAdded, existingTags }: { onClose: () => void;
                 <label><span className={p.label}>Instagram</span><input className={p.input} value={one.instagram} onChange={(e) => setOne({ ...one, instagram: e.target.value })} placeholder="@bloombakery" /></label>
                 <label><span className={p.label}>Facebook</span><input className={p.input} value={one.facebook} onChange={(e) => setOne({ ...one, facebook: e.target.value })} placeholder="facebook.com/bloombakery" /></label>
                 <p className={w.muted} style={{ gridColumn: '1 / -1', fontSize: 12.5, margin: 0 }}>An email, phone, Instagram or Facebook: whichever you’ll reach them on.</p>
+                {needsFit && (
+                  <div style={{ gridColumn: '1 / -1', marginTop: 8 }}>
+                    <h3 style={{ margin: '0 0 12px', fontSize: 17, fontWeight: 700 }}>Are They a Fit?</h3>
+                    <FitForm value={fit} onChange={setFit} />
+                  </div>
+                )}
               </div>
             ) : (
               <>
@@ -397,6 +432,7 @@ function AddProspects({ onClose, onAdded, existingTags }: { onClose: () => void;
                   placeholder={'Paste rows from a spreadsheet, or one per line:\nMaya Lin, maya@bloombakery.com, Bloom Bakery, bloombakery.com\nSam Ortiz\tsam@ortizroofing.com\tOrtiz Roofing\nJo Park, Glow Studio, @glowstudiodallas\nAna Ruiz, Ruiz Tacos, facebook.com/ruiztacos'} autoFocus />
                 <p className={w.muted} style={{ fontSize: 12.5, margin: '6px 0 0' }}>
                   {paste.trim() ? `${parsed.people.length} ${parsed.people.length === 1 ? 'person' : 'people'} found${parsed.skipped ? ` · ${parsed.skipped} line${parsed.skipped === 1 ? '' : 's'} without an email, phone, @handle or Facebook link skipped` : ''}.` : 'Each row needs an email, a phone number, an @handle, or an Instagram or Facebook link; name, company and website are picked up around it.'}
+                  {fitOn && ' You’ll score each of them next; until then they can’t be emailed one to one or moved to Leads.'}
                 </p>
               </>
             )}
@@ -405,7 +441,7 @@ function AddProspects({ onClose, onAdded, existingTags }: { onClose: () => void;
             </p>
             {error && <p style={{ color: '#c4046f', fontSize: 13 }}>{error}</p>}
             <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 16 }}>
-              <button type="button" className={p.btn} onClick={addedSoFar ? onAdded : onClose} disabled={busy}>{addedSoFar ? 'Done' : 'Cancel'}</button>
+              <button type="button" className={p.btn} onClick={() => (addedSoFar ? onAdded() : onClose())} disabled={busy}>{addedSoFar ? 'Done' : 'Cancel'}</button>
               {mode === 'one' && (
                 <button type="button" className={p.btn} disabled={busy || people.length === 0} onClick={(e) => void submit(e, true)} title="Add them and clear the form for the next card">
                   Add &amp; next

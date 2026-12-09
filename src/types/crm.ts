@@ -1,5 +1,7 @@
 // CRM shapes shared by the /api/crm routes and the admin CRM page.
 
+import type { Fit } from '@/lib/fitScore';
+
 export const CRM_STAGES = ['lead', 'contacted', 'proposal', 'won', 'lost'] as const;
 export type CrmStage = (typeof CRM_STAGES)[number];
 
@@ -110,6 +112,11 @@ export interface CrmContact {
   converted_at: string | null;
   /** The last time they wrote back to any email. */
   replied_at: string | null;
+  /** Their fit score (migration 085; undefined before it, null = not scored). */
+  fit?: Fit | null;
+  fit_scored_at?: string | null;
+  /** Added since 085, so they must be scored before moving forward. */
+  fit_required?: boolean;
   created_at: string;
   updated_at: string;
 }
@@ -246,6 +253,8 @@ export interface ProspectRow {
   tags: string[];
   prospected_at: string | null;
   created_at: string;
+  fit?: Fit | null;
+  fit_required?: boolean;
   newsletter_status: CrmContact['newsletter_status'];
   /** Emails sent to them: one-to-one and to audiences. */
   emails_sent: number;

@@ -2,6 +2,7 @@ export const runtime = 'nodejs';
 
 import { NextResponse } from 'next/server';
 import { badRequest, requireAdmin } from '@/lib/adminAuth';
+import { fitBlock } from '@/lib/fitGate';
 import { updateDealSchema } from '@/lib/crmSchemas';
 import { closeDeal, reopenDeal } from '@/lib/dealClose';
 
@@ -37,6 +38,13 @@ export async function PATCH(req: Request, { params }: Ctx) {
 
   const parsed = updateDealSchema.safeParse(raw);
   if (!parsed.success) return badRequest(parsed.error.issues[0]?.message ?? 'Invalid request');
+
+  // Moving forward takes a fit score; Lost never does.
+  if (parsed.data.stage && ['contacted', 'proposal', 'won'].includes(parsed.data.stage)) {
+    const { data: cur } = await auth.db.from('crm_deals').select('contact_id, stage').eq('id', id).maybeSingle();
+    const blocked = cur && cur.stage !== parsed.data.stage ? await fitBlock(auth.db, [cur.contact_id], 'advance') : null;
+    if (blocked) return blocked;
+  }
 
   // Moving a closed deal off Won puts it back in play.
   const update: Record<string, unknown> = { ...parsed.data };

@@ -17,6 +17,8 @@ import ProjectIntake from './ProjectIntake';
 import PortalSetup from './PortalSetup';
 import PortalActivity from './PortalActivity';
 import { useCrm } from '../crm/CrmContext';
+import { FitForm } from '../crm/FitScore';
+import { emptyFit, fitComplete } from '@/lib/fitScore';
 import { formatPhone } from '@/lib/phone';
 import { adminHeaders } from '@/lib/adminSession';
 import { depositLabel, dueNow } from '@/lib/invoiceDeposit';
@@ -370,12 +372,17 @@ export function NewClientForm({ api, onCreated }: { api: (b: Record<string, unkn
   const [companyName, setCompanyName] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
+  // Every new client is scored, unless they already are in the CRM.
+  const { contacts, fitOn } = useCrm();
+  const [fit, setFit] = useState(emptyFit);
+  const needsFit = fitOn && !contacts?.some((c) => c.fit && c.email === email.trim().toLowerCase());
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (needsFit && !fitComplete(fit)) { setError('Answer all six fit questions'); return; }
     if (!email || !fullName) { setError('Email and full name are required'); return; }
     setSaving(true); setError('');
-    const r = await api({ action: 'create_client', email, full_name: fullName, company_name: companyName }) as { ok?: boolean; data?: { id: string }; error?: string };
+    const r = await api({ action: 'create_client', email, full_name: fullName, company_name: companyName, ...(needsFit ? { fit } : {}) }) as { ok?: boolean; data?: { id: string }; error?: string };
     if (r.error) { setError(r.error); setSaving(false); return; }
     onCreated(r.data!.id);
   }
@@ -387,6 +394,7 @@ export function NewClientForm({ api, onCreated }: { api: (b: Record<string, unkn
         <FormRow label="Full Name *"><input style={INPUT} value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Jane Smith" /></FormRow>
         <FormRow label="Company"><input style={INPUT} value={companyName} onChange={(e) => setCompanyName(e.target.value)} placeholder="Acme Inc." /></FormRow>
       </FormGrid>
+      {needsFit && <FitForm value={fit} onChange={setFit} />}
       <div>
         <Btn type="submit" disabled={saving}>{saving ? 'Creating…' : 'Create Client'}</Btn>
         <ErrorMsg msg={error} />

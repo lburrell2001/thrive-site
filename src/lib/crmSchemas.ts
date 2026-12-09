@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { fitSchema } from '@/lib/fitScore';
 import { ACTIVITY_KINDS, CALL_DIRECTIONS, CALL_OUTCOMES, CRM_STAGES } from '@/types/crm';
 import { DM_DIRECTIONS, DM_PLATFORMS, normalizeFacebook, normalizeInstagram } from '@/lib/social';
 
@@ -87,6 +88,7 @@ export const createContactSchema = z.object({
   tags: contactFields.tags.default([]),
   prospect_status: contactFields.prospect_status.optional(),
   deal: createDealSchema.optional(),
+  fit: fitSchema.optional(),
 });
 
 // No defaults on updates: under Zod 4 a default inside .partial() still
