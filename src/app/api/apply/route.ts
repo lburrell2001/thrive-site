@@ -7,7 +7,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { ASK, INVESTMENTS, PAGES, TIMELINES, answerText, recommendPackage, scoreApplication, type ApplyAnswers } from '@/lib/application';
 import { applyKind, isUuid } from '@/lib/applyRepo';
 import { brandEmail, button, panel, rows } from '@/lib/emailLayout';
-import { FIT_SIGNALS, ROUTE_LABEL, fitRoute, fitTotal, type Fit } from '@/lib/fitScore';
+import { FIT_SIGNALS, ROUTE_LABEL, fitRoute, fitTotal, ownScore, type Fit } from '@/lib/fitScore';
 import { attributionFor, type AttributionInput } from '@/lib/inquiryAttribution';
 import { advanceLead } from '@/lib/leadPipeline';
 import { allow } from '@/lib/rateLimit';
@@ -67,7 +67,7 @@ export async function POST(req: Request) {
   const pkg = kind === 'website' ? recommendPackage(answers, check?.no_site ?? false) : null;
   const fit: Fit = {
     ...scoreApplication(answers, kind, check?.goal === 'get_bookings'),
-    guesses: [], auto_no: [], offer: null, note: '',
+    fit_source: 'application', guesses: [], auto_no: [], offer: null, note: '',
     application: { kind, at: new Date().toISOString(), answers, package: pkg },
   };
   const total = fitTotal(fit);
@@ -91,6 +91,10 @@ export async function POST(req: Request) {
   const contactId = inquiry.crm_contact_id as string;
   const tag = { warm: null, nurture: 'nurture', pass: 'not-fit' }[route];
   const tags = [...(who?.tags ?? []).filter((t) => t !== 'nurture' && t !== 'not-fit'), ...(tag ? [tag] : [])];
+  // The application's score replaces one Lauren gave them; hers is kept under it.
+  const { data: before } = await db.from('crm_contacts').select('fit').eq('id', contactId).maybeSingle();
+  const estimate = ownScore(before?.fit as Fit | null | undefined);
+  if (estimate) fit.estimate = estimate;
   const { error: fitError } = await db.from('crm_contacts').update({ fit, fit_scored_at: new Date().toISOString(), tags }).eq('id', contactId);
   if (fitError) console.error('[apply] score not saved', fitError.message);
   if (pkg && inquiry.crm_deal_id) {

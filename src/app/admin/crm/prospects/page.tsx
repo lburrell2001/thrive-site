@@ -20,6 +20,7 @@ import { NewPrintCampaign } from '../campaigns/NewPrintCampaign';
 import { PIECE_LABEL } from '../campaigns/shared';
 import type { CampaignRow } from '@/lib/marketing';
 import { FitBadge } from '../FitScore';
+import fitStyles from '../fit.module.css';
 import { ROUTE_LABEL, fitRoute, fitTotal, type FitRoute } from '@/lib/fitScore';
 import { avatarColor, initials, timeAgo } from '../shared';
 import { formatPhone, normalizePhone } from '@/lib/phone';
@@ -44,6 +45,8 @@ export default function ProspectsPage() {
   const [tag, setTag] = useState('');
   // By fit score: not scored yet, or where the score sends them.
   const [fit, setFit] = useState<'' | 'unscored' | FitRoute>('');
+  // Best fit first; people not scored yet are always last.
+  const [sort, setSort] = useState<'high' | 'low'>('high');
   const [picked, setPicked] = useState<Set<string>>(new Set());
   // ⌘K / Today "Add prospects" arrive with ?add=1.
   const [adding, setAdding] = useState(() => urlParam('add') === '1');
@@ -68,8 +71,10 @@ export default function ProspectsPage() {
     if (tag && !r.tags.includes(tag)) return false;
     if (fit && (r.fit ? fitRoute(r.fit) : 'unscored') !== fit) return false;
     return !query || [r.name, r.company, r.job_title, r.email, r.website, r.instagram, r.facebook, r.phone, formatPhone(r.phone), ...r.tags].some((v) => v?.toLowerCase().includes(query.replace(/^@/, '')));
-  // Filtered to a route, best first.
-  }).sort((a, b) => (fit && a.fit && b.fit ? fitTotal(b.fit) - fitTotal(a.fit) : 0)), [rows, filter, tag, query, fit]);
+  }).sort((a, b) => {
+    if (!a.fit || !b.fit) return Number(!a.fit) - Number(!b.fit);
+    return (fitTotal(b.fit) - fitTotal(a.fit)) * (sort === 'high' ? 1 : -1);
+  }), [rows, filter, tag, query, fit, sort]);
 
   const fitOn = rows?.some((r) => r.fit !== undefined) ?? false;
   const unscored = (rows ?? []).filter((r) => r.fit === null);
@@ -148,7 +153,7 @@ export default function ProspectsPage() {
           <input type="checkbox" className={w.check} checked={allPicked} aria-label="Select all shown"
             onChange={() => setPicked((s) => { const n = new Set(s); visible.forEach((r) => (allPicked ? n.delete(r.id) : n.add(r.id))); return n; })} />
           <span>Person</span>
-          <span className={w.hideSmall}>Fit</span>
+          <span className={w.hideSmall}><button type="button" className={fitStyles.sort} onClick={() => setSort((x) => (x === 'high' ? 'low' : 'high'))} aria-label={`Sort by fit, ${sort === 'high' ? 'lowest' : 'highest'} first`}>Fit {sort === 'high' ? '↓' : '↑'}</button></span>
           <span className={w.hideSmall}>Tags</span>
           <span className={w.hideSmall}>Last reached out</span>
           <span />

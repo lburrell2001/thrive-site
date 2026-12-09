@@ -354,7 +354,7 @@ export function ContactDrawer({ id, focusDealId, initialTab, onClose, onChanged,
                 <>
                   {detail.deals.length > 0 && <LeadSection key={c.id} detail={detail} focusDealId={focusDealId ?? null} onChange={async () => { await reload(); onChanged(); }} notify={notify} />}
                   {detail.site_check && <SiteScorecard contactId={id} check={detail.site_check} onChange={reload} notify={notify} />}
-                  {fit !== undefined && (fit || stage !== 'contact') && <FitSection contactId={id} fit={fit} notify={notify} />}
+                  {fit !== undefined && (fit || stage !== 'contact') && <FitSection key={id} contactId={id} fit={fit} onChange={async () => { await reload(); onChanged(); }} notify={notify} />}
                   {stage === 'prospect' && (
                     <section className={s.section}>
                       <p className={s.prospectNote}>

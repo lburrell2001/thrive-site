@@ -1,8 +1,8 @@
 /* The fit score and the Website Check scorecard. Brand colours only. */
 .badge { display: inline-flex; align-items: center; padding: 3px 10px; border-radius: 999px; font-size: 11.5px; font-weight: 700; white-space: nowrap; width: fit-content; }
-.warm { background: #0cf574; color: #141414; }
+.warm { background: #e50586; color: #fff; }
 .nurture { background: #fd6100; color: #141414; }
-.pass { background: #141414; color: #fff; }
+.pass { background: #d9d9d9; color: #141414; }
 .none { background: #e6e6e6; color: #141414; }
 .text { margin: 0; font-size: 13.5px; line-height: 1.6; }
 .text p { margin: 8px 0 0; white-space: pre-line; overflow-wrap: anywhere; }
@@ -19,3 +19,15 @@
 .checks li { display: flex; gap: 10px; align-items: baseline; padding: 7px 0; border-top: 1px solid var(--a-border, #e6e6e6); font-size: 13.5px; line-height: 1.4; }
 .checks small { color: #6b6b6b; overflow-wrap: anywhere; }
 .mark { flex: none; width: 62px; text-align: center; border-radius: 999px; font-size: 11px; font-weight: 700; padding: 2px 0; }
+
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+.manual { display: grid; gap: 4px; margin: 4px 0 14px; padding: 14px 16px; border: 1px solid var(--a-border, #e6e6e6); border-radius: 16px; font-size: 13.5px; line-height: 1.4; }
+.manual label { display: flex; align-items: center; gap: 10px; min-height: 32px; cursor: pointer; }
+.manual label span { flex: 1; }
+.manual input[type='checkbox'] { flex: none; width: 18px; height: 18px; accent-color: #e50586; }
+.manual .out { margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--a-border, #e6e6e6); }
+.manual .buttons { margin-top: 8px; }
+
+/* The Prospects list's Fit heading */
+.sort { padding: 0; border: 0; background: none; font: inherit; color: inherit; letter-spacing: inherit; cursor: pointer; text-align: left; }
+.sort:hover { color: #141414; }
