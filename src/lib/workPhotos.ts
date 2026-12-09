@@ -4,7 +4,7 @@
 // makes one client look like several.
 
 import type { ServiceSlug } from "./serviceSeo";
-import { storageUrl } from "./storage";
+import { storageThumb } from "./storage";
 
 export type WorkPhoto = {
   src: string; alt: string; caption: string; href: string;
@@ -13,7 +13,7 @@ export type WorkPhoto = {
 };
 
 const cs = (slug: string, file: string) => `/case-studies/${slug}/${file}`;
-const grad = (file: string) => storageUrl(`projects/2026-graduation-pictures/gallery/${file}`);
+const grad = (file: string) => storageThumb(`projects/2026-graduation-pictures/gallery/${file}`, 1200);
 
 export const WORK_PHOTOS: Record<ServiceSlug, WorkPhoto[]> = {
   "digital-design": [
@@ -36,7 +36,7 @@ export const WORK_PHOTOS: Record<ServiceSlug, WorkPhoto[]> = {
   ],
   photography: [
     { src: grad("1775064259694-Untitled-3.png"), alt: "Close-up of the graduate laughing in an olive corduroy shirt, holding a cap with its red 2026 tassel beside their face, on a warm neutral backdrop", caption: "Warm neutral", href: "/work/2026-graduation-pictures" },
-    { src: storageUrl("work/2026-graduation-pictures-cover.jpg"), alt: "Profile portrait in cap and red 2026 tassel against a bright red backdrop", caption: "Red backdrop", href: "/work/2026-graduation-pictures" },
+    { src: storageThumb("work/2026-graduation-pictures-cover.jpg", 1200), alt: "Profile portrait in cap and red 2026 tassel against a bright red backdrop", caption: "Red backdrop", href: "/work/2026-graduation-pictures" },
     { src: grad("1775064580831-IMG_1252.jpg"), alt: "Side profile in cap, white collar and red tie against a dark brown backdrop, lit warmly from the front", caption: "Low-key profile", href: "/work/2026-graduation-pictures" },
     { src: grad("1775064582554-IMG_1239.jpg"), alt: "Full-length portrait of the graduate seated on a vintage suitcase in a dark jacket, red tie, jeans and loafers, smiling under a soft spotlight", caption: "Full length", href: "/work/2026-graduation-pictures" },
   ],

@@ -3,7 +3,7 @@ import Shell from '../_site/Shell';
 import CtaBand from '../_site/CtaBand';
 import { buildPageMetadata } from '@/lib/seo';
 import { formatPostDate, publishedPosts } from '@/lib/journalRepo';
-import { storageUrl } from '@/lib/storage';
+import { storageThumb } from '@/lib/storage';
 import s from './journal.module.css';
 
 // Cached, and refreshed on demand whenever an article is published or edited.
@@ -36,7 +36,7 @@ export default async function JournalIndex() {
                 <div className={s.cardImage}>
                   {post.cover_path && (
                     // eslint-disable-next-line @next/next/no-img-element
-                    <img src={storageUrl(post.cover_path)} alt={post.cover_alt ?? ''} loading="lazy" />
+                    <img src={storageThumb(post.cover_path, 1000)} alt={post.cover_alt ?? ''} loading="lazy" />
                   )}
                 </div>
                 <div className={s.cardBody}>

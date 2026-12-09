@@ -37,7 +37,7 @@ export const SHOWCASE: ShowcaseService[] = [
     desc: "A content calendar, designed graphics, edited videos, captions and posting every month — and you approve everything before it goes out.",
     href: "/services/social-media", tone: "green",
     sticker: "/new-thrive/services/social-media.webp",
-    media: { type: "video", src: "hero-social.mp4", poster: "/new-thrive/services/social-media.webp" },
+    media: { type: "image", src: "/new-thrive/services/social-media.webp", local: true },
   },
   {
     slug: "brand-design", title: "Brand & Graphic Design", name: "BRAND & GRAPHIC DESIGN", tag: "03 — Brand",
@@ -45,7 +45,7 @@ export const SHOWCASE: ShowcaseService[] = [
     desc: "Logos and full identities built around your story — plus posters, event flyers, social graphics, menus, brochures and signage, all in your colors.",
     href: "/services/brand-design", tone: "blue",
     sticker: "/new-thrive/services/brand-design.webp",
-    media: { type: "video", src: "thrive-hero-v2.mp4", poster: "/new-thrive/services/brand-design.webp" },
+    media: { type: "image", src: "/new-thrive/services/brand-design.webp", local: true },
   },
   {
     slug: "photography", title: "Photography", name: "PHOTOGRAPHY", tag: "04 — Photo",

@@ -6,7 +6,7 @@ import { Article, readingMinutes } from '@/lib/articleMarkdown';
 import { formatPostDate, publishedPost, publishedPosts } from '@/lib/journalRepo';
 import { BUSINESS_ID, SITE_NAME, SITE_URL, absoluteUrl, buildPageMetadata, jsonLd } from '@/lib/seo';
 import { SERVICE_SEO } from '@/lib/serviceSeo';
-import { storageUrl } from '@/lib/storage';
+import { storageThumb } from '@/lib/storage';
 import s from '../journal.module.css';
 
 export const revalidate = 3600;
@@ -24,7 +24,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     path: `/journal/${post.slug}`,
     keywords: post.tags,
   });
-  const image = post.cover_path ? storageUrl(post.cover_path) : undefined;
+  const image = post.cover_path ? storageThumb(post.cover_path, 1600) : undefined;
   return {
     ...base,
     openGraph: {
@@ -47,7 +47,7 @@ export default async function JournalArticle({ params }: Props) {
   const service = post.service_slug ? SERVICE_SEO[post.service_slug] : null;
   const more = (await publishedPosts(4)).filter((p) => p.id !== post.id).slice(0, 3);
   const url = absoluteUrl(`/journal/${post.slug}`);
-  const cover = post.cover_path ? storageUrl(post.cover_path) : null;
+  const cover = post.cover_path ? storageThumb(post.cover_path, 1600) : null;
 
   const data = {
     '@context': 'https://schema.org',
@@ -121,7 +121,7 @@ export default async function JournalArticle({ params }: Props) {
                   <div className={s.cardImage}>
                     {p.cover_path && (
                       // eslint-disable-next-line @next/next/no-img-element
-                      <img src={storageUrl(p.cover_path)} alt={p.cover_alt ?? ''} loading="lazy" />
+                      <img src={storageThumb(p.cover_path, 1000)} alt={p.cover_alt ?? ''} loading="lazy" />
                     )}
                   </div>
                   <div className={s.cardBody}>

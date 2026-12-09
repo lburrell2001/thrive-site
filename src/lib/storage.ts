@@ -5,6 +5,11 @@ export function storageUrl(path: string) {
   return `${SUPABASE_URL}/storage/v1/object/public/${BUCKET}/${path}`;
 }
 
+// Resized copy of any stored image — uploads can be several MB.
+export function storageThumb(path: string, width: number) {
+  return `${SUPABASE_URL}/storage/v1/render/image/public/${BUCKET}/${path}?width=${width}&resize=contain&quality=78`;
+}
+
 // Project helpers (slug-based)
 export function projectCover(slug: string) {
   return storageUrl(`work/${slug}-cover.jpg`);

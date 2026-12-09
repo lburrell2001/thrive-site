@@ -17,13 +17,17 @@ import s from '../redesign.module.css';
 import p from './project.module.css';
 import g from './photos.module.css';
 
-export default function PhotoView({ title, line, photos, next }: {
+// Camera raw files and the like can be uploaded but no browser shows them.
+const SHOWABLE = /\.(jpe?g|png|webp|avif|gif|svg)$/i;
+
+export default function PhotoView({ title, line, photos: all, next }: {
   title: string;
   /** e.g. "Photography · 2026" */
   line?: string;
   photos: CaseImage[];
   next: { slug: string; title: string; category: string | null } | null;
 }) {
+  const photos = all.filter((ph) => SHOWABLE.test(ph.src.split('?')[0]));
   const root = useReveal<HTMLDivElement>();
   const [open, setOpen] = useState<number | null>(null);
   const close = useCallback(() => setOpen(null), []);

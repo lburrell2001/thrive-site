@@ -1,6 +1,6 @@
 // src/app/work/[slug]/page.tsx
 import type { Metadata } from "next";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import PublicLayout from "../../components/PublicLayout";
 import { supabase } from "../../../lib/supabaseServer";
 import { projectCoverOg, projectCoverThumb } from "@/lib/storage";
@@ -11,7 +11,7 @@ import ProjectGallery from "./ProjectGallery";
 import Shell from "../../_site/Shell";
 import ProjectView from "../../_site/work/ProjectView";
 import PhotoView from "../../_site/work/PhotoView";
-import type { CaseImage } from "../caseStudies";
+import { CASE_STUDIES, type CaseImage } from "../caseStudies";
 import { loadCaseStudy } from "@/lib/caseStudyStore";
 
 // Always read fresh project data from Supabase so admin-added projects appear immediately.
@@ -330,6 +330,8 @@ export default async function ProjectSlugPage({
   const pdata = PROJECTS_BY_SLUG[slug];
 
   // If neither DB row nor static entry exists, 404
+  // A project taken out of the portfolio that still has photos around the site: to the portfolio, not a 404.
+  if (!project && !pdata && CASE_STUDIES[slug]) redirect("/portfolio");
   if (!project && !pdata) notFound();
 
   const title = project?.title ?? pdata?.name ?? slug.replace(/-/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());

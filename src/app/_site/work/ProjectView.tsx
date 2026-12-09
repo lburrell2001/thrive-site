@@ -141,7 +141,7 @@ export default function ProjectView({ cs, title, next }: {
       </dl>
 
       {/* ── Overview ── */}
-      <section id="overview" className={p.section}>
+      {(cs.about.length > 0 || cs.numbers?.length) ? <section id="overview" className={p.section}>
         <h2 className={`${s.display} ${p.sectionTitle} ${s.rise}`}>The project</h2>
         <div className={cs.numbers?.length ? p.split : undefined}>
           <div className={p.bodyText}>{cs.about.map((t) => <p key={t.slice(0, 30)}>{t}</p>)}</div>
@@ -156,7 +156,7 @@ export default function ProjectView({ cs, title, next }: {
             </div>
           ) : null}
         </div>
-      </section>
+      </section> : null}
 
       {cs.heroImage && <div className={`${p.wideImage} ${s.rise}`}><Media img={cs.heroImage} width={2000} /></div>}
 
@@ -309,7 +309,7 @@ export default function ProjectView({ cs, title, next }: {
       ) : null}
 
       {/* ── Outcome ── */}
-      <section id="outcome" className={`${p.outcome} ${s.bBlue}`}>
+      {(cs.outcome.length > 0 || cs.related || cs.quote) && <section id="outcome" className={`${p.outcome} ${s.bBlue}`}>
         <h2 className={`${s.display} ${p.sectionTitle}`}>The outcome</h2>
         <div className={p.outcomeGrid}>
           <div className={p.bodyText}>
@@ -326,7 +326,7 @@ export default function ProjectView({ cs, title, next }: {
             {cs.liveUrl && <a href={cs.liveUrl} target="_blank" rel="noopener" className={`${s.pill} ${s.pillBig} ${p.liveBtn}`}>Visit {host} ↗</a>}
           </div>
         </div>
-      </section>
+      </section>}
 
       {/* ── Next project ── */}
       {next && (
