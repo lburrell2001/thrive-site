@@ -167,7 +167,7 @@ export default function EmailsPage() {
       {settings && (
         <div className={w.statRow}>
           <div className={w.stat}><p className={w.statLabel}>Subscribers</p><p className={w.statValue}>{settings.subscribed}</p><p className={w.statNote}>{settings.pending ? `${settings.pending} not confirmed yet` : 'confirmed'}</p></div>
-          <div className={w.stat}><p className={w.statLabel}>Prospects</p><p className={w.statValue}>{settings.prospects}</p><p className={w.statNote}><Link href="/admin/crm/prospects">Manage the list</Link></p></div>
+          <div className={w.stat}><p className={w.statLabel}>Prospects</p><p className={w.statValue}>{settings.prospects}</p><p className={w.statNote}><Link href="/admin/crm/contacts?view=prospect">Manage the list</Link></p></div>
           <div className={w.stat}><p className={w.statLabel}>Unsubscribed</p><p className={w.statValue}>{settings.unsubscribed}</p><p className={w.statNote}>never emailed again</p></div>
           <div className={w.stat}><p className={w.statLabel}>Replies</p><p className={w.statValue} style={{ fontSize: 18, marginTop: 12 }}>{inboundOn ? 'Being caught' : 'Not set up'}</p></div>
         </div>

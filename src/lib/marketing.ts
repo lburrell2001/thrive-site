@@ -181,7 +181,7 @@ export async function loadCampaigns(db: SupabaseClient): Promise<CampaignRow[]> 
     }
     rows.push({
       id: 'one-to-one', kind: 'direct', name: 'One-to-one emails (last 90 days)', piece: 'one-to-one',
-      sent_on: null, cost_cents: null, code: null, href: '/admin/crm/prospects', stats: totals,
+      sent_on: null, cost_cents: null, code: null, href: '/admin/crm/contacts?view=prospect', stats: totals,
     });
   }
   return rows;

@@ -206,7 +206,7 @@ export default function AdminHome() {
           <button type="button" className={p.btn} onClick={sendDigest} disabled={sendingDigest || !d}>
             {sendingDigest ? 'Sending…' : 'Email me the weekly digest'}
           </button>
-          <Link href="/admin/crm/prospects?add=1" className={p.btn}>Add prospects</Link>
+          <Link href="/admin/crm/contacts?view=prospect&add=1" className={p.btn}>Add prospects</Link>
           <Link href="/admin/crm/emails" className={`${p.btn} ${p.btnPrimary}`}>Write an email</Link>
         </div>
       </div>
@@ -460,7 +460,7 @@ export default function AdminHome() {
                     <h2>All clear</h2>
                     <p>Nothing is waiting on you. A good moment to reach out to a few prospects or post something new.</p>
                     <div>
-                      <Link href="/admin/crm/prospects" className={`${p.btn} ${p.btnPrimary}`}>Prospects</Link>
+                      <Link href="/admin/crm/contacts?view=prospect" className={`${p.btn} ${p.btnPrimary}`}>Prospects</Link>
                       <Link href="/admin/crm/emails" className={p.btn}>Write an email</Link>
                     </div>
                   </div>

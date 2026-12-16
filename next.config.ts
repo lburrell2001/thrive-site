@@ -51,6 +51,7 @@ const nextConfig: NextConfig = {
       { source: "/work/thrive-site", destination: "/portfolio", permanent: true },
       // Clients joined Contacts as People (2026-12-16); ?client=<portal id> still opens them.
       { source: "/admin/clients", destination: "/admin/crm/contacts?view=client", permanent: false },
+      { source: "/admin/crm/prospects", destination: "/admin/crm/contacts?view=prospect", permanent: false },
       // Work in progress became Projects, each project's one home (2026-12-16).
       { source: "/admin/work", destination: "/admin/projects", permanent: false },
       { source: "/admin/work/:id", destination: "/admin/projects/:id", permanent: false },

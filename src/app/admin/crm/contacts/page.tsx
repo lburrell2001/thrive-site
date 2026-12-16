@@ -2,10 +2,12 @@
 
 // People: everyone — clients, leads, prospects and everyone else — in one
 // searchable list (2026-12-16: Contacts and Clients merged; /admin/clients
-// redirects to ?view=client). Click a row to open them; tick rows to move
+// redirects to ?view=client; Prospects too on 2026-12-16 — ?view=prospect
+// shows the outreach tools from ProspectsView, /admin/crm/prospects redirects). Click a row to open them; tick rows to move
 // them between Leads and Prospects, or delete them. Clients = a won deal or a
 // portal login. Prospects' outreach tools stay on the Prospects page.
 
+import { ProspectsView } from './ProspectsView';
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import p from '../../proposals/proposals.module.css';
@@ -43,6 +45,8 @@ export default function ContactsPage() {
     return FILTERS.some((f) => f.value === v) ? (v as Lifecycle) : 'all';
   });
   const [adding, setAdding] = useState(false);
+  // "Add prospects" opens the Prospects view with its add form.
+  const [addProspects, setAddProspects] = useState(0);
   // Portal logins with no CRM contact (made before the CRM): listed under Clients, opened here.
   const [portalClients, setPortalClients] = useState<PortalClient[]>([]);
   const [orphan, setOrphan] = useState<string | null>(null);
@@ -118,7 +122,7 @@ export default function ContactsPage() {
           <p className={w.sub}>Everyone you’ve worked with, sold to or reached out to: one record per person, however they arrived. Open someone for their deals, projects, money and history in one place.</p>
         </div>
         <div className={w.headActions}>
-          <Link href="/admin/crm/prospects?add=1" className={p.btn}>Add prospects</Link>
+          <button type="button" className={p.btn} onClick={() => { pick('prospect'); setAddProspects((n) => n + 1); }}>Add prospects</button>
           <button type="button" className={p.btn} onClick={() => setAdding((v) => !v)}>New client</button>
           <Link href="/admin/crm/pipeline?new=1" className={`${p.btn} ${p.btnPrimary}`}>New deal</Link>
         </div>
@@ -139,6 +143,16 @@ export default function ContactsPage() {
         </section>
       )}
 
+      {filter === 'prospect' ? (<>
+        <div className={w.chips} role="group" aria-label="View" style={{ marginBottom: 14 }}>
+          {FILTERS.map((f) => (
+            <button key={f.value} type="button" className={`${w.chip} ${filter === f.value ? w.chipOn : ''}`} aria-pressed={filter === f.value} onClick={() => pick(f.value)}>
+              {f.label} <span style={{ opacity: 0.6 }}>{counts[f.value] ?? 0}</span>
+            </button>
+          ))}
+        </div>
+        <ProspectsView addRequest={addProspects} />
+      </>) : (<>
       <div className={w.toolbar}>
         <input className={w.searchInput} type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search name, company, email, tag…" aria-label="Search contacts" />
         <div className={w.chips} role="group" aria-label="Filter">
@@ -222,6 +236,7 @@ export default function ContactsPage() {
           <button type="button" onClick={() => setPicked(new Set())} aria-label="Clear selection">✕</button>
         </div>
       )}
+      </>)}
     </div>
   );
 }

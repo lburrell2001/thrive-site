@@ -1,7 +1,8 @@
 'use client';
 
-// Prospects: people Lauren wants to work with who haven't shown interest
-// yet. Add them (one, or a pasted list), email them one at a time or as a
+// People → Prospects (its own page until 2026-12-16; /admin/crm/prospects
+// redirects to ?view=prospect): people Lauren wants to work with who haven't
+// shown interest yet. Add them (one, or a pasted list), email them one at a time or as a
 // group or DM them on Instagram/Facebook, and when one replies they leave
 // this list for the pipeline.
 
@@ -35,7 +36,10 @@ const displayName = (r: ProspectRow) => r.name || r.company || r.email || (r.ins
 const urlParam = (key: string) => (typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get(key));
 
 
-export default function ProspectsPage() {
+export function ProspectsView({ addRequest = 0 }: {
+  /** Bumped by People's "Add prospects" button to open the add form. */
+  addRequest?: number;
+}) {
   const router = useRouter();
   const { openContact, version, refresh, notify } = useCrm();
   const [rows, setRows] = useState<ProspectRow[] | null>(null);
@@ -49,6 +53,8 @@ export default function ProspectsPage() {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   // ⌘K / Today "Add prospects" arrive with ?add=1.
   const [adding, setAdding] = useState(() => urlParam('add') === '1');
+  const [seenRequest, setSeenRequest] = useState(addRequest);
+  if (addRequest !== seenRequest) { setSeenRequest(addRequest); setAdding(true); }
   // The message composer, opened on a template email or a Google Voice text.
   const [messaging, setMessaging] = useState<{ row: ProspectRow; mode: ComposerMode } | null>(null);
   const [dming, setDming] = useState<ProspectRow | null>(null);
@@ -82,7 +88,7 @@ export default function ProspectsPage() {
   const toggle = (id: string) => setPicked((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
 
   async function removeFromList(ids: string[]) {
-    if (!window.confirm(`Take ${ids.length} ${ids.length === 1 ? 'person' : 'people'} off Prospects? They stay in Contacts.`)) return;
+    if (!window.confirm(`Take ${ids.length} ${ids.length === 1 ? 'person' : 'people'} off Prospects? They stay in People.`)) return;
     try {
       for (const id of ids) await apiSend(`/api/crm/contacts/${id}`, 'PATCH', { prospect_status: null });
       notify('Taken off Prospects.');
@@ -104,18 +110,10 @@ export default function ProspectsPage() {
   const notContacted = (rows ?? []).filter((r) => !reachedOut(r)).length;
 
   return (
-    <div className={w.page}>
-      <div className={w.head}>
-        <div>
-          <h1 className={w.title}>Prospects</h1>
-          <p className={w.sub}>
-            People you’d like to work with. Email them here, or DM them on Instagram or Facebook and log it. When someone replies they move to the pipeline as a New lead — email replies on their own, DMs when you log the reply.
-          </p>
-        </div>
-        <div className={w.headActions}>
-          <button type="button" className={`${p.btn} ${p.btnPrimary}`} onClick={() => setAdding(true)}>Add prospects</button>
-        </div>
-      </div>
+    <div>
+      <p className={w.sub} style={{ margin: '0 0 14px', maxWidth: 760 }}>
+        People you’d like to work with. Email or text them here, or DM them on Instagram or Facebook and log it. When someone replies they move to the pipeline as a New lead: email replies on their own, DMs and texts when you log the reply.
+      </p>
 
       {rows && (
         <div className={w.statRow}>

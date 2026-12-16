@@ -28,7 +28,6 @@ const NAV: { group: string | null; items: NavItem[] }[] = [
     items: [
       { href: '/admin/crm/pipeline', label: 'Pipeline', icon: 'pipeline' },
       { href: '/admin/crm/contacts', label: 'People', icon: 'contacts' },
-      { href: '/admin/crm/prospects', label: 'Prospects', icon: 'prospects' },
       { href: '/admin/crm/proposals', label: 'Proposals', icon: 'proposals' },
     ],
   },
@@ -157,7 +156,6 @@ export function AdminWorkspace({ children, onSignOut }: { children: React.ReactN
 
   const counts: Record<string, { n: number; hot: boolean }> = today ? {
     '/admin': { n: today.replies.length + today.tasks.length + today.inquiries.length, hot: true },
-    '/admin/crm/prospects': { n: today.prospects.total, hot: false },
   } : {};
 
   const fullScreen = FULL_SCREEN.test(pathname);
