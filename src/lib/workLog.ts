@@ -1,10 +1,38 @@
 // Project work log (migration 089): pure helpers shared by admin, the portal
 // and the update email. Time is stored in whole minutes.
 
+export type WorkLogLink = { type: 'link'; url: string; label: string };
+export type WorkLogFile = { type: 'file'; path: string; name: string; size: number; mime: string; url?: string | null };
+export type WorkLogAttachment = WorkLogLink | WorkLogFile;
+
 export type WorkLogEntry = {
   id: string; project_id: string; task_id: string | null; worked_on: string;
   minutes: number; description: string; shared: boolean; sent_at: string | null; created_at: string;
+  /** Migration 092: pictures, files and links; where the entry moved the progress bar. */
+  attachments?: WorkLogAttachment[]; progress?: number | null;
 };
+
+/** What can be attached: pictures and PDFs, up to 15 MB. */
+export const LOG_FILE_TYPES: Record<string, string> = {
+  'image/png': 'png', 'image/jpeg': 'jpg', 'image/webp': 'webp', 'image/gif': 'gif', 'application/pdf': 'pdf',
+};
+export const LOG_FILE_MAX = 15 * 1024 * 1024;
+export const isImage = (a: WorkLogAttachment) => a.type === 'file' && a.mime.startsWith('image/');
+
+/** "https://example.com/a" → "example.com"; adds https:// when it's missing. Null when it isn't a web address. */
+export function cleanUrl(text: string): string | null {
+  const t = text.trim();
+  if (!t) return null;
+  try {
+    const u = new URL(/^[a-z][a-z0-9+.-]*:/i.test(t) ? t : `https://${t}`);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+    if (!u.hostname.includes('.')) return null;
+    return u.toString();
+  } catch {
+    return null;
+  }
+}
+export const linkLabel = (l: WorkLogLink) => l.label || new URL(l.url).hostname.replace(/^www\./, '');
 
 /** "1.5", "1,5", "1:30", "90m", "1h 30m", "2 hrs", "45 min" → minutes; null when it can't be read. */
 export function parseHours(text: string): number | null {

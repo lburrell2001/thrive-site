@@ -1,8 +1,9 @@
 // Project checklists, social growth and completion reports (migration 052).
 //
 // - An accepted estimate / signed proposal turns its lines into the project's
-//   checklist (projectChecklistFromEstimate). Ticking tasks sets the progress
-//   bar the client sees on My Projects (syncProjectProgress).
+//   checklist (projectChecklistFromEstimate). Ticking tasks moves the progress
+//   bar the client sees on My Projects (syncProjectProgress); it can also be
+//   set by hand (setProjectProgress).
 // - A social media package marks the project kind 'social', adds one account
 //   row per account in the package, and opens a CRM task to get starting
 //   analytics. The completion report shows start, end and the change.
@@ -61,14 +62,27 @@ export const hasEndingStats = (accounts: Pick<SocialAccount, 'metrics'>[]) =>
   accounts.length > 0 && accounts.every((a) => a.metrics.some((m) => m.end !== null));
 
 /** The client's progress bar follows the checklist; a started project leaves Kickoff. */
-export async function syncProjectProgress(db: SupabaseClient, projectId: string): Promise<number | null> {
+export async function syncProjectProgress(db: SupabaseClient, projectId: string, mode: 'raise' | 'lower' = 'raise'): Promise<number | null> {
   const { data: tasks } = await db.from('project_tasks').select('done_at').eq('project_id', projectId);
   if (!tasks?.length) return null;
-  const progress = Math.round((tasks.filter((t) => t.done_at).length / tasks.length) * 100);
-  const { data: project } = await db.from('portal_projects').select('status').eq('id', projectId).maybeSingle();
-  const status = project?.status === 'kickoff' && progress > 0 ? 'in_progress' : undefined;
-  await db.from('portal_projects').update({ progress, ...(status ? { status } : {}) }).eq('id', projectId);
+  const checklist = Math.round((tasks.filter((t) => t.done_at).length / tasks.length) * 100);
+  const { data: project } = await db.from('portal_projects').select('status, progress').eq('id', projectId).maybeSingle();
+  const current = project?.progress ?? 0;
+  // The bar can also be moved by hand (Work in progress, a work log entry, the
+  // Client tab), so the checklist only pushes it the way it moved: ticking
+  // raises it to the checklist's share, unticking lowers it to that share.
+  const progress = mode === 'raise' ? Math.max(current, checklist) : Math.min(current, checklist);
+  if (progress === current) return current;
+  await setProjectProgress(db, projectId, progress, project?.status ?? null);
   return progress;
+}
+
+/** Sets the progress bar the client sees; Kickoff turns In Progress once it moves. */
+export async function setProjectProgress(db: SupabaseClient, projectId: string, progress: number, status?: string | null): Promise<void> {
+  const pct = Math.max(0, Math.min(100, Math.round(progress)));
+  const now = status === undefined ? (await db.from('portal_projects').select('status').eq('id', projectId).maybeSingle()).data?.status ?? null : status;
+  const next = now === 'kickoff' && pct > 0 ? 'in_progress' : undefined;
+  await db.from('portal_projects').update({ progress: pct, ...(next ? { status: next } : {}) }).eq('id', projectId);
 }
 
 /**

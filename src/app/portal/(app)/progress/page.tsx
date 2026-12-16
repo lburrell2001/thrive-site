@@ -7,7 +7,7 @@ import { supabasePortal } from '@/lib/supabasePortal';
 import { loadMyDocuments } from '@/lib/portalDocuments';
 import { FileViewer, downloadUrl, fileBadge, type ViewFile } from '../../ProtectedPreview';
 import { portalTrack } from '@/lib/portalTrack';
-import { byDay, dallasToday, dayLabel, hoursText, totalMinutes } from '@/lib/workLog';
+import { byDay, dallasToday, dayLabel, hoursText, linkLabel, totalMinutes, type WorkLogAttachment } from '@/lib/workLog';
 
 interface DbStage    { key: string; label: string; }
 interface DbProject  { id: string; name: string; status: string; progress: number; color: string; stages?: DbStage[]; archived?: boolean; }
@@ -16,7 +16,7 @@ type DbFile = ViewFile;
 interface DbProposal { id: string; name: string; file_url: string; signed_file_url: string | null; status: string; project_id?: string; }
 interface DbMilestone { id: string; title: string; due_date: string; color: string; completed: boolean; project_name?: string; }
 interface DbRequest  { id: string; title: string; description?: string; type: string; status: string; priority: string; project_name?: string; created_at: string; }
-interface DbWorkLog  { id: string; project_id: string; worked_on: string; minutes: number; description: string; created_at: string; }
+interface DbWorkLog  { id: string; project_id: string; worked_on: string; minutes: number; description: string; created_at: string; attachments?: WorkLogAttachment[]; progress?: number | null; }
 interface DbActivity { id: string; text: string; dot_color: string; created_at: string; project_name?: string; }
 
 const F = {
@@ -373,9 +373,13 @@ function ProjectCard({ proj, archived = false, userId, onRefresh, invoices, file
                     </div>
                     <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 6 }}>
                       {d.entries.map(e => (
-                        <li key={e.id} style={{ display: 'flex', gap: 10, alignItems: 'baseline' }}>
-                          <span style={{ fontFamily: F.inter, fontSize: 14, color: '#0a0a0a', flex: 1, whiteSpace: 'pre-wrap' }}>{e.description}</span>
-                          {d.entries.length > 1 && <span style={{ fontFamily: F.inter, fontSize: 12, color: '#808080', whiteSpace: 'nowrap' }}>{hoursText(e.minutes)}</span>}
+                        <li key={e.id} style={{ display: 'grid', gap: 8 }}>
+                          <div style={{ display: 'flex', gap: 10, alignItems: 'baseline' }}>
+                            <span style={{ fontFamily: F.inter, fontSize: 14, color: '#0a0a0a', flex: 1, whiteSpace: 'pre-wrap' }}>{e.description}</span>
+                            {typeof e.progress === 'number' && <span style={{ fontFamily: F.inter, fontSize: 11, fontWeight: 700, color: '#fff', background: '#e30585', padding: '2px 8px', borderRadius: 999, whiteSpace: 'nowrap' }}>{e.progress}% complete</span>}
+                            {d.entries.length > 1 && <span style={{ fontFamily: F.inter, fontSize: 12, color: '#808080', whiteSpace: 'nowrap' }}>{hoursText(e.minutes)}</span>}
+                          </div>
+                          <LogAttachments list={e.attachments ?? []} />
                         </li>
                       ))}
                     </ul>
@@ -564,6 +568,36 @@ function ProjectCard({ proj, archived = false, userId, onRefresh, invoices, file
             </div>
           )}
 
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A work log entry's pictures (thumbnails that open full size), PDFs and links. */
+function LogAttachments({ list }: { list: WorkLogAttachment[] }) {
+  if (!list.length) return null;
+  const pics = list.filter((a): a is Extract<WorkLogAttachment, { type: 'file' }> => a.type === 'file' && a.mime.startsWith('image/') && !!a.url);
+  const rest = list.filter((a) => !pics.includes(a as Extract<WorkLogAttachment, { type: 'file' }>));
+  const chip: React.CSSProperties = { fontFamily: F.inter, fontSize: 12, fontWeight: 700, color: '#0a0a0a', background: '#fff', border: '1.5px solid #e5e5e5', borderRadius: 999, padding: '4px 11px', textDecoration: 'none' };
+  return (
+    <div style={{ display: 'grid', gap: 8 }}>
+      {pics.length > 0 && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+          {pics.map(a => (
+            <a key={a.path} href={a.url ?? '#'} target="_blank" rel="noreferrer" onClick={() => void portalTrack('action', { label: 'Opened a work log picture' })}
+              style={{ display: 'block', width: 120, height: 90, borderRadius: 10, overflow: 'hidden', border: '1px solid #e5e5e5', background: '#f2f2f2' }}>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={a.url ?? ''} alt={a.name} style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }} />
+            </a>
+          ))}
+        </div>
+      )}
+      {rest.length > 0 && (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+          {rest.map(a => a.type === 'link'
+            ? <a key={a.url} href={a.url} target="_blank" rel="noreferrer" style={chip}>{linkLabel(a)} ↗</a>
+            : a.url ? <a key={a.path} href={a.url} target="_blank" rel="noreferrer" style={chip}>{a.name} ↗</a> : null)}
         </div>
       )}
     </div>

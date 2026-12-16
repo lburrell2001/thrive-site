@@ -16,7 +16,7 @@ import { Toast, useToast } from '../../proposals/Toast';
 import { DEFAULT_METRICS, PLATFORMS, growth, hasEndingStats, hasStartingStats, titleKey, type Metric, type ProjectTask, type SocialAccount } from '@/lib/projectWork';
 import { changeText, type ReportData } from '@/lib/reportPDF';
 import { formatLineMoney } from '@/lib/lineItems';
-import type { WorkLogEntry } from '@/lib/workLog';
+import { byDay, hoursText, totalMinutes, type WorkLogEntry } from '@/lib/workLog';
 import WorkLogCard from '../WorkLogCard';
 
 type Data = {
@@ -48,6 +48,8 @@ export default function ProjectWorkPage({ params }: { params: Promise<{ id: stri
   const [report, setReport] = useState<{ email: string; note: string; next: string; close: boolean } | null>(null);
   // The invoice the report is for (each invoice gets its own); null = the first without one.
   const [picked, setPicked] = useState<string | null>(null);
+  // The progress slider while it's being dragged (saved on release).
+  const [dragging, setDragging] = useState<number | null>(null);
   const { toast, show } = useToast();
 
   const load = useCallback(async () => {
@@ -106,7 +108,9 @@ export default function ProjectWorkPage({ params }: { params: Promise<{ id: stri
 
   const { project, client, tasks, accounts } = data;
   const done = tasks.filter((t) => t.done_at).length;
-  const pct = tasks.length ? Math.round((done / tasks.length) * 100) : project.progress;
+  // The project's own progress bar: the one the client sees and the Client tab edits.
+  const pct = dragging ?? project.progress ?? 0;
+  const sharedLog = data.log.filter((e) => e.shared);
   const social = project.kind === 'social';
   const clientName = client.company_name || client.full_name || 'Client';
   const reportsFor = (invId: string | null) => data.reports.filter((r) => r.invoice_id === invId);
@@ -142,6 +146,10 @@ export default function ProjectWorkPage({ params }: { params: Promise<{ id: stri
       invoice: invoice?.invoice_number ?? null,
       next_step: report!.next,
       note: report!.note,
+      work: sharedLog.length ? {
+        minutes: totalMinutes(sharedLog),
+        days: byDay(sharedLog).map((d) => ({ day: d.day, minutes: d.minutes, items: d.entries.map((e) => e.description) })),
+      } : null,
     };
   }
 
@@ -185,11 +193,28 @@ export default function ProjectWorkPage({ params }: { params: Promise<{ id: stri
           {' · started '}{formatDate(data.started_at)}
           {project.completed_at ? ` · finished ${formatDate(project.completed_at)}` : ''}
         </p>
-        <div className={k.topBar}>
-          <span className={k.bar}><span style={{ width: `${pct}%` }} /></span>
-          <span className={k.count}>{tasks.length ? `${done} of ${tasks.length} done` : `${pct}%`}</span>
+        <div className={k.progressCtl}>
+          <div className={k.progressRow}>
+            <span className={k.progressBig}>{pct}%</span>
+            <input type="range" min={0} max={100} step={5} value={pct} disabled={busy} aria-label="Project progress"
+              onChange={(e) => setDragging(Number(e.target.value))}
+              onPointerUp={() => { if (dragging !== null && dragging !== project.progress) void act({ action: 'set_progress', progress: dragging }, dragging === 100 ? 'At 100%. Send the completion summary below.' : `Progress set to ${dragging}%.`).then(() => setDragging(null)); else setDragging(null); }}
+              onKeyUp={() => { if (dragging !== null && dragging !== project.progress) void act({ action: 'set_progress', progress: dragging }).then(() => setDragging(null)); }} />
+          </div>
+          <span className={w.muted} style={{ fontSize: 12.5 }}>
+            The client’s progress bar (the same one on their profile).
+            {tasks.length ? ` Checklist: ${done} of ${tasks.length} done. Ticking items moves it up.` : ''}
+            {data.log.length ? ` ${hoursText(totalMinutes(data.log))} logged.` : ''}
+          </span>
         </div>
       </div>
+
+      {project.progress === 100 && !project.completed_at && !sentForThis.length && (
+        <div className={k.finish}>
+          <span>{project.name} is at 100%. Send {clientName} the completion summary: everything that was done{sharedLog.length ? `, the ${hoursText(totalMinutes(sharedLog))} of work day by day,` : ''} and what’s next.</span>
+          <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => document.getElementById('report')?.scrollIntoView({ behavior: 'smooth' })}>Write the summary</button>
+        </div>
+      )}
 
       <div className={k.grid}>
         <section className={k.card}>
@@ -259,9 +284,10 @@ export default function ProjectWorkPage({ params }: { params: Promise<{ id: stri
         </section>
       </div>
 
-      <WorkLogCard log={data.log} tasks={tasks} ready={data.log_ready} busy={busy} clientEmail={client.email} act={act} />
+      <WorkLogCard projectId={id} log={data.log} tasks={tasks} ready={data.log_ready} busy={busy} clientEmail={client.email}
+        progress={project.progress ?? 0} act={act} notify={(m, kind) => show(m, kind)} />
 
-      <section className={k.card} style={{ marginTop: 16 }}>
+      <section id="report" className={k.card} style={{ marginTop: 16, scrollMarginTop: 20 }}>
         <div className={k.cardHead}>
           <h2 className={k.cardTitle}>{data.invoices.length > 1 ? 'Completion reports' : 'Completion report'}</h2>
           {sentForThis[0] && <span className={k.flagDone}>Sent {formatDate(sentForThis[0].sent_at)}</span>}
@@ -286,6 +312,7 @@ export default function ProjectWorkPage({ params }: { params: Promise<{ id: stri
         )}
         <div className={k.summary} style={{ marginTop: data.invoices.length ? 12 : 0 }}>
           <span><strong>{itemsDone}</strong> of {items.length} items delivered</span>
+          {sharedLog.length > 0 && <span><strong>{hoursText(totalMinutes(sharedLog))}</strong> of work over {byDay(sharedLog).length} days (listed day by day)</span>}
           {invoiced > 0 && <span><strong>{formatLineMoney(paid)}</strong> of {formatLineMoney(invoiced)} paid</span>}
           {social && <span>{hasEndingStats(accounts) ? 'Ending stats are in' : <strong style={{ color: '#fd6100' }}>Add the ending stats for the growth section</strong>}</span>}
         </div>

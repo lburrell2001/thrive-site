@@ -5,6 +5,7 @@
 
 import { formatLineMoney } from './lineItems';
 import { growth, type Metric } from './projectWork';
+import { hoursText } from './workLog';
 import { GOOGLE_REVIEW_URL } from './googleReview';
 
 export type ReportData = {
@@ -23,6 +24,8 @@ export type ReportData = {
   invoice?: string | null;
   next_step: string;
   note: string;
+  /** The work log (089): what was done each day and the hours. Older reports have none. */
+  work?: { minutes: number; days: { day: string; minutes: number; items: string[] }[] } | null;
 };
 
 const day = (s: string | null) => (s ? new Date(`${s.slice(0, 10)}T12:00:00`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' }) : '—');
@@ -128,6 +131,30 @@ export async function generateReportPDF(data: ReportData, opts: { output?: 'save
       doc.setFontSize(9); doc.setTextColor('#808080');
       doc.text(it.done_on ? day(it.done_on) : 'In progress', R, y, { align: 'right' });
       y += lines.length * 5 + 2.5;
+    }
+  }
+
+  // The work log: every day of work, with the hours.
+  if (data.work?.days.length) {
+    heading('The work, day by day');
+    doc.setFont('helvetica', 'bold'); doc.setFontSize(10.5); doc.setTextColor('#0a0a0a');
+    doc.text(`${hoursText(data.work.minutes)} over ${data.work.days.length} day${data.work.days.length === 1 ? '' : 's'} of work`, M, y);
+    y += 7;
+    for (const d of [...data.work.days].sort((a, b) => (a.day < b.day ? -1 : 1))) {
+      need(12);
+      doc.setFont('helvetica', 'bold'); doc.setFontSize(10); doc.setTextColor('#0a0a0a');
+      doc.text(day(d.day), M, y);
+      doc.setTextColor('#808080'); doc.text(hoursText(d.minutes), R, y, { align: 'right' });
+      y += 5;
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(9.5); doc.setTextColor('#333333');
+      for (const item of d.items) {
+        const lines = doc.splitTextToSize(item.replace(/[‘’]/g, "'").replace(/[“”]/g, '"').replace(/[–—]/g, '-'), R - M - 6) as string[];
+        need(lines.length * 4.5 + 1);
+        doc.setFillColor('#e40586'); doc.circle(M + 1.2, y - 1.2, 0.9, 'F');
+        doc.text(lines, M + 4.5, y);
+        y += lines.length * 4.5 + 1;
+      }
+      y += 2.5;
     }
   }
 

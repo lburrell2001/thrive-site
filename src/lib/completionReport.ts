@@ -14,6 +14,7 @@ import { closeDeal } from './dealClose';
 import { GOOGLE_REVIEW_URL } from './googleReview';
 import { SITE_URL } from './seo';
 import { projectInvoices } from './projectWork';
+import { hoursText } from './workLog';
 
 export async function sendCompletionReport(
   db: SupabaseClient,
@@ -58,10 +59,12 @@ export async function sendCompletionReport(
   }
 
   const social = (input.data as { social?: unknown[] }).social?.length;
+  const work = (input.data as { work?: { minutes: number; days: unknown[] } | null }).work;
+  const workText = work?.days?.length ? `, the ${hoursText(work.minutes)} of work day by day` : '';
   const report = await deliver(db, contact, {
     subject: `${title}: your completion report`,
     eyebrow: invoice ? 'Work complete' : 'Project complete',
-    headline: `${invoice ? `The work on invoice ${invoice.invoice_number} for ${project.name}` : project.name} is complete. Thank you for working with Thrive! Your completion report is attached: what we delivered, the timeline${social ? ', your growth' : ''}, and what comes next.`,
+    headline: `${invoice ? `The work on invoice ${invoice.invoice_number} for ${project.name}` : project.name} is complete. Thank you for working with Thrive! Your completion report is attached: what we delivered${workText}, the timeline${social ? ', your growth' : ''}, and what comes next.`,
     note: input.note?.trim() || null,
     detail: 'If you were happy with the work, would you leave a short review? It takes two minutes on Google — it’s how other businesses find a small studio like mine — and with your okay it goes on our website too.',
     ctaUrl: reviewUrl, ctaLabel: 'Leave a review', sms: null,

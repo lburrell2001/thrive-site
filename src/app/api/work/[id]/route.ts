@@ -6,13 +6,17 @@ export const runtime = 'nodejs';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { badRequest, requireAdmin } from '@/lib/adminAuth';
-import { DEFAULT_METRICS, projectChecklistFromEstimate, projectChecklistFromInvoice, projectInvoices, syncProjectProgress, taskTitle } from '@/lib/projectWork';
+import { DEFAULT_METRICS, projectChecklistFromEstimate, projectChecklistFromInvoice, projectInvoices, setProjectProgress, syncProjectProgress, taskTitle } from '@/lib/projectWork';
+import { LOG_FILE_MAX, LOG_FILE_TYPES, cleanUrl, type WorkLogAttachment } from '@/lib/workLog';
+import { logFolder, removeLogFiles, signLogFiles } from '@/lib/workLogFiles';
+import { DOC_BUCKET } from '@/lib/clientDocs';
 import type { LineItem } from '@/lib/lineItems';
 import { remainingCents } from '@/lib/invoiceDeposit';
 import { sendCompletionReport } from '@/lib/completionReport';
 import { sendWorkUpdate } from '@/lib/workUpdate';
 
-const LOG_COLS = 'id, project_id, task_id, worked_on, minutes, description, shared, sent_at, created_at';
+const LOG_BASE = 'id, project_id, task_id, worked_on, minutes, description, shared, sent_at, created_at';
+const LOG_COLS = `${LOG_BASE}, attachments, progress`;
 const needs089 = (msg: string) => (/project_work_log/.test(msg) ? 'Run migration 089 in Supabase first.' : msg);
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -35,7 +39,9 @@ export async function GET(req: Request, { params }: Ctx) {
     project.crm_deal_id ? db.from('crm_deals').select('id, title, stage, closed_at, monthly_cents').eq('id', project.crm_deal_id).maybeSingle() : Promise.resolve({ data: null }),
     db.auth.admin.getUserById(project.client_id),
     // Before 089 there's no table: the log is just empty.
-    db.from('project_work_log').select(LOG_COLS).eq('project_id', id).order('worked_on', { ascending: false }).order('created_at'),
+    db.from('project_work_log').select(LOG_COLS).eq('project_id', id).order('worked_on', { ascending: false }).order('created_at')
+      // Before 092: no pictures, links or progress yet.
+      .then((r) => (r.error ? db.from('project_work_log').select(LOG_BASE).eq('project_id', id).order('worked_on', { ascending: false }).order('created_at') : r)),
   ]);
   const taskEstimateIds = new Set((tasks.data ?? []).map((t) => t.estimate_id).filter(Boolean));
   const started = (estimates.data ?? []).filter((e) => taskEstimateIds.has(e.id)).map((e) => e.accepted_at).filter(Boolean).sort()[0] ?? project.created_at;
@@ -61,12 +67,17 @@ export async function GET(req: Request, { params }: Ctx) {
       estimates: (estimates.data ?? []).map(({ line_items, ...e }) => ({ ...e, lines: Array.isArray(line_items) ? line_items.length : 0 })),
       deal: deal.data,
       started_at: started,
-      log: log.error ? [] : log.data ?? [],
+      log: log.error ? [] : await signLogFiles(db, (log.data ?? []) as { attachments?: WorkLogAttachment[] }[]),
       log_ready: !log.error,
     },
   });
 }
 
+const attachment = z.discriminatedUnion('type', [
+  z.object({ type: z.literal('link'), url: z.string().max(2000), label: z.string().trim().max(120).default('') }),
+  z.object({ type: z.literal('file'), path: z.string().max(500), name: z.string().max(200), size: z.number().int().min(0).max(LOG_FILE_MAX), mime: z.string().max(100) }),
+]);
+const progress = z.number().int().min(0).max(100);
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Pick the day');
 const metric = z.object({ key: z.string().max(60), label: z.string().trim().min(1).max(80), unit: z.enum(['', '%']).optional(), start: z.number().nullable(), end: z.number().nullable() });
 const action = z.discriminatedUnion('action', [
@@ -87,13 +98,16 @@ const action = z.discriminatedUnion('action', [
     action: z.literal('add_log'), worked_on: day, minutes: z.number().int().min(1).max(1440),
     description: z.string().trim().min(1, 'Say what you worked on').max(2000), task_id: z.string().uuid().nullable().default(null),
     shared: z.boolean().default(true), done: z.boolean().default(false),
+    attachments: z.array(attachment).max(20).default([]), progress: progress.nullable().default(null),
   }),
   z.object({
     action: z.literal('update_log'), log_id: z.string().uuid(), worked_on: day.optional(), minutes: z.number().int().min(1).max(1440).optional(),
     description: z.string().trim().min(1, 'Say what you worked on').max(2000).optional(), task_id: z.string().uuid().nullable().optional(),
-    shared: z.boolean().optional(),
+    shared: z.boolean().optional(), attachments: z.array(attachment).max(20).optional(),
   }),
   z.object({ action: z.literal('delete_log'), log_id: z.string().uuid() }),
+  z.object({ action: z.literal('log_upload_url'), name: z.string().trim().min(1).max(200), mime: z.string().max(100), size: z.number().int().min(1) }),
+  z.object({ action: z.literal('set_progress'), progress }),
   z.object({ action: z.literal('send_update'), note: z.string().max(2000).optional() }),
   z.object({
     action: z.literal('send_report'), email: z.string().trim().email('Enter their email'), note: z.string().max(4000).optional(),
@@ -128,7 +142,7 @@ export async function POST(req: Request, { params }: Ctx) {
       if (body.done !== undefined) patch.done_at = body.done ? new Date().toISOString() : null;
       const { error } = await db.from('project_tasks').update(patch).eq('id', body.task_id).eq('project_id', id);
       if (error) return badRequest(error.message);
-      return ok({ progress: await syncProjectProgress(db, id) });
+      return ok({ progress: await syncProjectProgress(db, id, body.done === false ? 'lower' : 'raise') });
     }
     case 'delete_task': {
       const { error } = await db.from('project_tasks').delete().eq('id', body.task_id).eq('project_id', id);
@@ -180,16 +194,21 @@ export async function POST(req: Request, { params }: Ctx) {
         const { data: task } = await db.from('project_tasks').select('id').eq('id', body.task_id).eq('project_id', id).maybeSingle();
         if (!task) return badRequest('That checklist item isn’t on this project');
       }
+      const attachments = checkAttachments(body.attachments, project);
+      if (typeof attachments === 'string') return badRequest(attachments);
+      const extra = attachments.length || body.progress !== null ? { attachments, progress: body.progress } : {};
       const { error } = await db.from('project_work_log').insert({
         project_id: id, client_id: project.client_id, task_id: body.task_id, worked_on: body.worked_on,
-        minutes: body.minutes, description: body.description, shared: body.shared,
+        minutes: body.minutes, description: body.description, shared: body.shared, ...extra,
       });
-      if (error) return badRequest(needs089(error.message));
+      if (error) return badRequest(/attachments|progress/.test(error.message) ? 'Run migration 092 in Supabase to add pictures, links and progress.' : needs089(error.message));
       // "This finished it": tick the checklist item too.
       if (body.task_id && body.done) {
         await db.from('project_tasks').update({ done_at: new Date().toISOString() }).eq('id', body.task_id).eq('project_id', id).is('done_at', null);
-        return ok({ progress: await syncProjectProgress(db, id) });
+        await syncProjectProgress(db, id);
       }
+      // "Move the progress bar to": wins over the checklist.
+      if (body.progress !== null) await setProjectProgress(db, id, body.progress);
       return ok();
     }
     case 'update_log': {
@@ -199,14 +218,40 @@ export async function POST(req: Request, { params }: Ctx) {
       if (body.description !== undefined) patch.description = body.description;
       if (body.task_id !== undefined) patch.task_id = body.task_id;
       if (body.shared !== undefined) patch.shared = body.shared;
+      let dropped: WorkLogAttachment[] = [];
+      if (body.attachments !== undefined) {
+        const attachments = checkAttachments(body.attachments, project);
+        if (typeof attachments === 'string') return badRequest(attachments);
+        patch.attachments = attachments;
+        const { data: before } = await db.from('project_work_log').select('attachments').eq('id', body.log_id).eq('project_id', id).maybeSingle();
+        const keep = new Set(attachments.flatMap((a) => (a.type === 'file' ? [a.path] : [])));
+        dropped = ((before?.attachments ?? []) as WorkLogAttachment[]).filter((a) => a.type === 'file' && !keep.has(a.path));
+      }
       const { error } = await db.from('project_work_log').update(patch).eq('id', body.log_id).eq('project_id', id);
-      if (error) return badRequest(needs089(error.message));
+      if (error) return badRequest(/attachments|progress/.test(error.message) ? 'Run migration 092 in Supabase to add pictures, links and progress.' : needs089(error.message));
+      await removeLogFiles(db, dropped);
       return ok();
     }
     case 'delete_log': {
+      const { data: gone } = await db.from('project_work_log').select('attachments').eq('id', body.log_id).eq('project_id', id).maybeSingle();
+      if (gone?.attachments) await removeLogFiles(db, gone.attachments as WorkLogAttachment[]);
       const { error } = await db.from('project_work_log').delete().eq('id', body.log_id).eq('project_id', id);
       if (error) return badRequest(needs089(error.message));
       return ok();
+    }
+    case 'log_upload_url': {
+      const ext = LOG_FILE_TYPES[body.mime];
+      if (!ext) return badRequest('Pictures (PNG, JPG, WebP, GIF) and PDFs only');
+      if (body.size > LOG_FILE_MAX) return badRequest('That file is over 15 MB');
+      const safe = body.name.replace(/\.[^.]+$/, '').replace(/[^\w-]+/g, '-').slice(0, 60) || 'file';
+      const path = `${logFolder(project.client_id, id)}${crypto.randomUUID()}-${safe}.${ext}`;
+      const { data, error } = await db.storage.from(DOC_BUCKET).createSignedUploadUrl(path);
+      if (error || !data) return badRequest(error?.message ?? 'Could not start the upload');
+      return ok({ signedUrl: data.signedUrl, path });
+    }
+    case 'set_progress': {
+      await setProjectProgress(db, id, body.progress);
+      return ok({ progress: body.progress });
     }
     case 'send_update': {
       const sent = await sendWorkUpdate(db, id, { note: body.note });
@@ -219,4 +264,21 @@ export async function POST(req: Request, { params }: Ctx) {
       return ok({ to: body.email, completed: sent.completed });
     }
   }
+}
+
+/** Links must be web addresses; files must sit in this project's work log folder. */
+function checkAttachments(list: z.infer<typeof attachment>[], project: { id: string; client_id: string }): WorkLogAttachment[] | string {
+  const folder = logFolder(project.client_id, project.id);
+  const out: WorkLogAttachment[] = [];
+  for (const a of list) {
+    if (a.type === 'link') {
+      const url = cleanUrl(a.url);
+      if (!url) return `“${a.url}” isn’t a web address`;
+      out.push({ type: 'link', url, label: a.label });
+    } else {
+      if (!a.path.startsWith(folder) || a.path.includes('..')) return 'That file isn’t from this project';
+      out.push({ type: 'file', path: a.path, name: a.name, size: a.size, mime: a.mime });
+    }
+  }
+  return out;
 }
