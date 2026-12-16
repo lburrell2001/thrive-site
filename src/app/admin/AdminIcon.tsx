@@ -18,6 +18,7 @@ const PATHS = {
   analytics: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
   journal: 'M4 4h6a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H4zM20 4h-6a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h7z',
   portfolio: 'M4 4h16v16H4zM4 15l4-4 4 4 3-3 5 5M15 9h.01',
+  content: 'M8 3h8a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM11 9.5v5l4-2.5zM11 18h2',
   homepage: 'M3 3h8v10H3zM13 3h8v6h-8zM13 11h8v10h-8zM3 15h8v6H3z',
   questionnaires: 'M9 4h6v3H9zM7 5.5H5a1 1 0 0 0-1 1V20a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1V6.5a1 1 0 0 0-1-1h-2M8 12l2 2 4-4M8 17h8',
   services: 'M12 3 3 8l9 5 9-5zM3 13l9 5 9-5M3 17.5l9 4.5 9-4.5',

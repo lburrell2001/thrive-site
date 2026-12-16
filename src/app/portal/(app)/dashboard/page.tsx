@@ -70,6 +70,13 @@ export default function DashboardPage() {
       .then((r) => setFileAsks(r.requests.filter((x) => x.status === 'open')))
       .catch(() => undefined);
   }, []);
+  // Posts Lauren sent them to approve (094).
+  const [postAsks, setPostAsks] = useState<{ id: string; title: string }[]>([]);
+  useEffect(() => {
+    portalApi<{ waiting: { id: string; title: string }[] }>('/api/portal/content?check=1')
+      .then((r) => setPostAsks(r.waiting ?? []))
+      .catch(() => undefined);
+  }, []);
   const [stats, setStats] = useState<{
     activeProjects: number | null;
     pendingRequests: number | null;
@@ -168,6 +175,17 @@ export default function DashboardPage() {
           .dash-stats { grid-template-columns: 1fr; }
         }
       `}</style>
+
+      {/* ── Posts to approve (094) ── */}
+      {postAsks.length > 0 && (
+        <Link href={postAsks.length === 1 ? `/portal/content?post=${postAsks[0].id}` : '/portal/content'} style={{ display: 'flex', alignItems: 'center', gap: 16, flexWrap: 'wrap', background: '#e50586', color: '#fff', borderRadius: 16, padding: '18px 24px', textDecoration: 'none' }}>
+          <div style={{ flex: 1, minWidth: 200 }}>
+            <div style={{ fontFamily: F.bungee, fontSize: 18 }}>{postAsks.length === 1 ? 'A Post Is Ready For You' : `${postAsks.length} Posts Are Ready For You`}</div>
+            <div style={{ fontFamily: F.inter, fontSize: 14, marginTop: 4 }}>{postAsks.map((x) => x.title).join(', ')}</div>
+          </div>
+          <span style={{ fontFamily: F.inter, fontSize: 14, fontWeight: 700, background: '#fff', color: '#0a0a0a', borderRadius: 999, padding: '10px 18px', whiteSpace: 'nowrap' }}>Take A Look</span>
+        </Link>
+      )}
 
       {/* ── Files I need from them (075) ── */}
       {fileAsks.length > 0 && (

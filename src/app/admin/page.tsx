@@ -24,6 +24,7 @@ import type { AdminSummary } from '@/types/adminSummary';
 import type { WorkRow } from './projects/WorkLine';
 import { PaletteView } from '@/components/palette/PaletteEditor';
 import type { PaletteStatus, Swatch } from '@/lib/colorPalettes';
+import type { ContentClientSummary } from '@/lib/clientContentRepo';
 import { CRM_STAGES, STAGE_LABEL, type CrmToday } from '@/types/crm';
 
 function greeting() {
@@ -65,6 +66,7 @@ export default function AdminHome() {
   const [waitingQs, setWaitingQs] = useState<WaitingQuestionnaire[]>([]);
   const [waitingAssets, setWaitingAssets] = useState<WaitingAssets[]>([]);
   const [waitingPalettes, setWaitingPalettes] = useState<WaitingPalette[]>([]);
+  const [contentWaiting, setContentWaiting] = useState<ContentClientSummary[]>([]);
   const [work, setWork] = useState<WorkRow[]>([]);
   // Contracts waiting to be signed (078).
   const [unsigned, setUnsigned] = useState<{ id: string; title: string; client_name: string | null; email: string | null; crm_contact_id: string | null; sent_at: string; status: string; held_invoices: number }[]>([]);
@@ -119,6 +121,13 @@ export default function AdminHome() {
     apiGet<{ requests: WaitingAssets[] }>('/api/admin/asset-requests')
       .then((r) => setWaitingAssets(r.requests))
       .catch(() => setWaitingAssets([]));
+  }, [version]);
+
+  // Client content (094): new clips to watch, posts they approved or want changed.
+  useEffect(() => {
+    apiGet<{ clients: ContentClientSummary[] }>('/api/admin/content?waiting=1')
+      .then((r) => setContentWaiting(r.clients))
+      .catch(() => setContentWaiting([]));
   }, [version]);
 
   // Color palettes (088): answered ones to look at, open ones waiting on the client.
@@ -182,6 +191,7 @@ export default function AdminHome() {
   const line = d && today ? [
     replies.length && plural(replies.length, 'reply', 'replies') + ' to answer',
     (d.callRequests?.length ?? 0) > 0 && plural(d.callRequests!.length, 'call request', 'call requests') + ' to answer',
+    contentWaiting.length > 0 && plural(contentWaiting.length, 'client', 'clients') + ' with new content',
     dueNow.length && plural(dueNow.length, 'follow-up', 'follow-ups') + ' due',
     d.newInquiries.length && plural(d.newInquiries.length, 'new inquiry', 'new inquiries'),
     d.proposalsAwaiting.length && plural(d.proposalsAwaiting.length, 'proposal', 'proposals') + ' to be signed',
@@ -226,6 +236,7 @@ export default function AdminHome() {
           { id: 'contracts', title: 'Contracts to sign', count: unsigned.length, link: { href: '/admin/contracts', label: 'Contracts' }, note: 'Pay stays locked until they sign' },
           { id: 'invoices', title: 'Unpaid invoices', count: d.unpaidInvoices.length, hot: d.unpaidTotals.overdue_cents > 0, link: { href: '/admin/invoices', label: 'Invoices' } },
           { id: 'questionnaires', title: 'Questionnaires waiting', count: waitingQs.length, link: { href: '/admin/projects?tab=questionnaires', label: 'Questionnaires' } },
+          { id: 'content', title: 'Client content', count: contentWaiting.length, hot: contentWaiting.some((x) => x.changes > 0 || x.approved > 0), link: { href: '/admin/content', label: 'Content' }, note: 'New videos and photos, and posts they approved or want changed' },
           { id: 'palettes', title: 'Color palettes', count: waitingPalettes.length, hot: waitingPalettes.some((x) => x.status !== 'open'), note: 'Answered ones first: approve theirs or send a new version' },
           { id: 'assets', title: 'Files requested', count: waitingAssets.length, hot: waitingAssets.some((a) => a.status === 'submitted'), note: 'Sent back ones first: check them and mark received' },
           { id: 'quiet', title: 'Gone quiet', count: today.quiet.length, note: 'Open deals, nothing in 2+ weeks' },
@@ -395,6 +406,19 @@ export default function AdminHome() {
                   {(a.status === 'open' || a.done < a.total) && <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => setReminding({ title: `Remind about ${a.title}`, target: { kind: 'asset_request', id: a.id } })}>Remind</button>}
                   {a.status !== 'open' && <button type="button" className={`${p.btn} ${p.btnSmall} ${p.btnPrimary}`} onClick={() => openClient(a.client_id)}>Check</button>}
                 </div>
+              ))}
+                      </>),
+          content: (<>
+              {contentWaiting.map((x) => (
+                <Link key={x.client_id} href={`/admin/content?client=${x.client_id}`} className={w.item} style={{ color: 'inherit', textDecoration: 'none' }}>
+                  <span className={w.itemMain}>
+                    <span className={w.itemTitle}>{x.name}{x.company ? ` · ${x.company}` : ''}</span>
+                    <span className={w.itemSub}>
+                      {[x.new_count ? `${x.new_count} new to watch` : null, x.changes ? `${x.changes} ${x.changes === 1 ? 'post needs' : 'posts need'} changes` : null, x.approved ? `${x.approved} approved, ready to post` : null].filter(Boolean).join(' · ')}
+                    </span>
+                  </span>
+                  {x.last_upload && <span className={w.itemWhen}>{timeAgo(x.last_upload)}</span>}
+                </Link>
               ))}
                       </>),
           palettes: (<>

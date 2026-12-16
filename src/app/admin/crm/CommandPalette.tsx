@@ -26,6 +26,7 @@ const ACTIONS = [
   { label: 'Estimates & invoices', hint: 'Type a list, get a PDF or a portal invoice', href: '/admin/invoices' },
   { label: 'Invoices', hint: 'Every invoice: unpaid, paid, scheduled', href: '/admin/invoices?tab=invoices' },
   { label: 'Contracts', hint: 'Client and subcontractor agreements: who’s signed, templates', href: '/admin/contracts' },
+  { label: 'Client content', hint: 'Videos and photos clients send, and posts for approval', href: '/admin/content' },
   { label: 'Subcontracts', hint: 'Work for agencies: the protocol, checklist and emails', href: '/admin/subcontracts' },
   { label: 'Price list', hint: 'Services, add-ons and fees for estimates', href: '/admin/price-list' },
   { label: 'Clients', hint: 'People with a won deal or a portal login', href: '/admin/crm/contacts?view=client' },

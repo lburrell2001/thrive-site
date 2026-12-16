@@ -81,6 +81,7 @@ export function Connections({ status, onChange, notify }: {
   const calendarOn = scopes.has('calendars.read') || scopes.has('calendars.readwrite');
   // Adding /book calls to a calendar (migration 054): hers needs ReadWrite, a shared mailbox's ReadWrite.Shared.
   const calendarWrite = scopes.has('calendars.readwrite') && scopes.has('calendars.readwrite.shared');
+  const filesOn = scopes.has('files.readwrite');
 
   return (
     <div className={w.grid2} style={{ marginTop: 16 }}>
@@ -145,6 +146,19 @@ export function Connections({ status, onChange, notify }: {
                   </span>
                 )}
               </div>
+              {conn.granted_scopes !== undefined && (
+                <div style={{ margin: '0 0 12px', padding: '10px 12px', background: '#f5f5f5', borderRadius: 8 }}>
+                  <strong>OneDrive</strong>{' '}
+                  {filesOn ? (
+                    <span className={w.muted}>— on. Content clients send from their portal goes to OneDrive → Thrive Content → their name.</span>
+                  ) : (
+                    <>
+                      <span className={w.muted}>— off. Reconnect once and accept file access so clients can send you their videos and photos.</span>{' '}
+                      <button type="button" className={`${p.btn} ${p.btnSmall} ${p.btnPrimary}`} disabled={busy !== null} onClick={() => run('connect')}>Reconnect for OneDrive</button>
+                    </>
+                  )}
+                </div>
+              )}
               <p className={w.muted} style={{ margin: '0 0 12px' }}>
                 {conn.last_sync_at ? `Last checked ${formatWhen(conn.last_sync_at)}.` : 'Not checked yet.'}
               </p>

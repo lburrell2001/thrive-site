@@ -3,7 +3,8 @@
 // She connects it once from Settings → Email: a Microsoft sign-in with
 // delegated permissions (Mail.Read, Mail.Send, their .Shared versions,
 // Calendars.Read, Calendars.ReadWrite(.Shared) for putting /book calls on a
-// calendar, offline_access, User.Read), so the app reaches her own
+// calendar, Files.ReadWrite for client content in her OneDrive,
+// offline_access, User.Read), so the app reaches her own
 // mailbox and calendar plus any mailbox she has Full Access to (hello@), and
 // nothing else. The refresh
 // token is stored encrypted; every use refreshes an access token.
@@ -24,7 +25,10 @@ export const CALENDAR_SCOPE = 'Calendars.Read';
 // Added 2026-11-10 (migration 054): /book calls are added to a calendar
 // (hers or hello@'s). Sign-ins from before it keep reading only.
 export const CALENDAR_WRITE_SCOPES = ['Calendars.ReadWrite', 'Calendars.ReadWrite.Shared'];
-const SCOPES = `${MAIL_SCOPES} ${CALENDAR_SCOPE} ${CALENDAR_WRITE_SCOPES.join(' ')}`;
+// Added 2026-12-16 (migration 094): clients' content uploads go into her
+// OneDrive (Thrive Content/<client>/…). Sign-ins from before it can't.
+export const FILES_SCOPE = 'Files.ReadWrite';
+const SCOPES = `${MAIL_SCOPES} ${CALENDAR_SCOPE} ${CALENDAR_WRITE_SCOPES.join(' ')} ${FILES_SCOPE}`;
 
 /** Microsoft returns Graph scopes as bare names or full URLs; keep bare names. */
 function normalizeScopes(scope: string | undefined): string | null {
@@ -52,6 +56,8 @@ export const hasCalendarWrite = (granted: string | null | undefined, shared = fa
   const g = grantedSet(granted);
   return shared ? g.has('calendars.readwrite.shared') : g.has('calendars.readwrite');
 };
+/** Can write to her OneDrive (client content uploads). */
+export const hasFilesWrite = (granted: string | null | undefined) => grantedSet(granted).has('files.readwrite');
 const GRAPH = 'https://graph.microsoft.com/v1.0';
 // History pulled in on first connect, so timelines aren't empty.
 const BACKFILL_DAYS = 14;

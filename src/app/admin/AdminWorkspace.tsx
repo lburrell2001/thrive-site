@@ -33,6 +33,7 @@ const NAV: { group: string | null; items: NavItem[] }[] = [
   },
   { group: 'Clients & projects', items: [
     { href: '/admin/projects', label: 'Projects', icon: 'work' },
+    { href: '/admin/content', label: 'Client content', icon: 'content' },
     { href: '/admin/subcontracts', label: 'Subcontracts', icon: 'subcontract' },
   ] },
   {

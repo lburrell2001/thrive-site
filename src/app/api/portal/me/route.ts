@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { clientHasContent } from '@/lib/clientContentRepo';
 
 export async function GET(req: NextRequest) {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL!;
@@ -25,5 +26,7 @@ export async function GET(req: NextRequest) {
   // sign-up — gets no profile and no portal (it used to be created here).
   if (!profile) return NextResponse.json({ error: 'no_portal' }, { status: 403 });
 
-  return NextResponse.json({ ok: true, profile });
+  // Send Content in the sidebar (094): social projects or content already sent.
+  const content = await clientHasContent(admin, user.id).catch(() => false);
+  return NextResponse.json({ ok: true, profile, content });
 }

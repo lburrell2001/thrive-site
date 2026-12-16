@@ -36,6 +36,7 @@ function buildPageTitles(userName: string, userCompany: string) {
     '/portal/files':      { title: 'Files & Assets',  subtitle: 'Delivered files and uploads' },
     '/portal/assets':     { title: 'File Requests',   subtitle: 'Logos, photos and anything else I need from you' },
     '/portal/colors':     { title: 'Color Palettes',  subtitle: 'Approve your colors, or pick your own' },
+    '/portal/content':    { title: 'Send Content',    subtitle: 'Send me your videos and photos, and approve your posts' },
     '/portal/calls':      { title: 'Book A Call',     subtitle: 'Pick a time to talk with me' },
     '/portal/proposals':  { title: 'Proposals',       subtitle: 'Read, sign and download your proposals' },
     '/portal/vault':      { title: 'Secure Vault',    subtitle: 'Share logins and access details safely' },
@@ -80,6 +81,7 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
   const [userInitials, setUserInitials] = useState('CL');
   const [userRole,     setUserRole]     = useState('client');
   const [userCompany,  setUserCompany]  = useState('');
+  const [showContent,  setShowContent]  = useState(false);
 
   // Desktop breakpoint (false while rendering on the server).
   const isDesktop = useSyncExternalStore(subscribeDesktop, () => window.matchMedia(DESKTOP_QUERY).matches, () => false);
@@ -105,7 +107,7 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
         router.replace('/portal/login?no_portal=1');
         return;
       }
-      const json = await res.json() as { ok?: boolean; profile?: { full_name: string; initials: string; role: string; company_name: string } };
+      const json = await res.json() as { ok?: boolean; content?: boolean; profile?: { full_name: string; initials: string; role: string; company_name: string } };
 
       const profile = json.profile;
       const name     = profile?.full_name    || session.user.email?.split('@')[0] || 'Client';
@@ -117,6 +119,7 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
       setUserInitials(initials);
       setUserRole(role);
       setUserCompany(company);
+      setShowContent(Boolean(json.content));
       setChecking(false);
     });
   }, [router, pathname]);
@@ -148,7 +151,10 @@ export default function PortalLayout({ children }: { children: React.ReactNode }
     return <div className={`${portalFonts} ${pt.root}`}><PortalTracker />{children}</div>;
   }
 
-  const NAV_LINKS = BASE_NAV_LINKS;
+  // Send Content (094) only for clients with a social project or content already sent.
+  const NAV_LINKS = showContent || pathname.startsWith('/portal/content')
+    ? BASE_NAV_LINKS.flatMap((l) => (l.href === '/portal/progress' ? [l, { href: '/portal/content', label: 'Send Content' }] : [l]))
+    : BASE_NAV_LINKS;
 
   const PAGE_TITLES = buildPageTitles(userName, userCompany);
   const pageInfo    = PAGE_TITLES[pathname]

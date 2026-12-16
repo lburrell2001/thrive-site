@@ -374,6 +374,16 @@ export default function ProjectWorkPage({ params }: { params: Promise<{ id: stri
       </div>
 
       {social && (
+        <section className={k.card} style={{ marginTop: 16, display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
+          <div style={{ flex: '1 1 260px' }}>
+            <h2 className={k.cardTitle} style={{ margin: 0 }}>Their content</h2>
+            <p className={w.muted} style={{ margin: '4px 0 0' }}>Videos and photos they send from Send Content in the portal, and the posts you send back for approval.</p>
+          </div>
+          <Link href={`/admin/content?client=${client.id}`} className={`${p.btn} ${p.btnPrimary}`}>Open content</Link>
+        </section>
+      )}
+
+      {social && (
         <section className={k.card} style={{ marginTop: 16 }}>
           <div className={k.cardHead}>
             <h2 className={k.cardTitle}>Social growth</h2>
