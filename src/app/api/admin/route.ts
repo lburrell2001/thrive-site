@@ -372,12 +372,19 @@ export async function POST(req: NextRequest) {
 
       case 'update_project': {
         const { id, name, status, progress, stages } = params as Record<string, unknown>;
-        const { data: prev } = await admin.from('portal_projects').select('client_id, status, progress, color').eq('id', id).single();
+        const { data: prev } = await admin.from('portal_projects').select('client_id, name, status, progress, color').eq('id', id).single();
         // Save core fields first — this must succeed
         const { error } = await admin.from('portal_projects')
           .update({ name, status, progress: Number(progress) })
           .eq('id', id);
         if (error) return err(error.message);
+        // Files, milestones, requests, invoices, recurring invoices and activity are filed by
+        // the project's name: a rename takes them along, so nothing drops off the project.
+        if (prev && typeof name === 'string' && name.trim() && name !== prev.name) {
+          await Promise.all(['portal_files', 'portal_milestones', 'portal_requests', 'portal_invoices', 'portal_activity', 'portal_invoice_subscriptions'].map((t) =>
+            admin.from(t).update({ project_name: name }).eq('client_id', prev.client_id).eq('project_name', prev.name)
+              .then(({ error: e }) => { if (e) console.error(`[update_project] rename ${t}`, e.message); })));
+        }
         // Save stages separately — ignore failures (column may not exist yet)
         if (stages !== undefined) {
           await admin.from('portal_projects').update({ stages }).eq('id', id);

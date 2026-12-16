@@ -15,7 +15,6 @@ import QuestionnairesSection from './QuestionnairesSection';
 import AssetRequestsSection from './AssetRequestsSection';
 import ColorPalettesSection from './ColorPalettesSection';
 import ProjectIntake from './ProjectIntake';
-import { ProjectWorkLog } from '../work/WorkLogCard';
 import PortalSetup from './PortalSetup';
 import PortalActivity from './PortalActivity';
 import { useCrm } from '../crm/CrmContext';
@@ -298,18 +297,16 @@ export function ClientPortal({ clientId, onDeleted }: { clientId: string; onDele
   const [clientData, setClientData] = useState<ClientData | null>(null);
   const [failed, setFailed] = useState('');
   const [activeTab, setActiveTab] = useState<Tab>('profile');
-  // The open project card on the Projects tab (lifted here so portal setup can open one).
-  const [expandedProject, setExpandedProject] = useState<string | null>(null);
   const { notify } = useCrm();
 
   const api = clientApi;
 
-  /** From the portal setup card: the questionnaires card, or a project's milestones. */
+  const router = useRouter();
+  /** From the portal setup card: the questionnaires card, or the project's page for milestones. */
   function goTo(where: 'questionnaires' | 'milestones', projectId: string) {
-    if (where === 'questionnaires') setActiveTab('profile');
-    else { setActiveTab('projects'); setExpandedProject(projectId); }
-    const id = where === 'questionnaires' ? 'client-questionnaires' : `project-${projectId}`;
-    setTimeout(() => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
+    if (where === 'milestones') { router.push(`/admin/projects/${projectId}?tab=details`); return; }
+    setActiveTab('profile');
+    setTimeout(() => document.getElementById('client-questionnaires')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
   }
 
   useEffect(() => {
@@ -356,7 +353,7 @@ export function ClientPortal({ clientId, onDeleted }: { clientId: string; onDele
 
       <div className={w.card} style={{ padding: 22 }}>
         {activeTab === 'profile' && <ProfileTab clientId={clientId} data={clientData} api={api} onRefresh={refreshClientData} />}
-        {activeTab === 'projects' && <ProjectsTab clientId={clientId} data={clientData} api={api} onRefresh={refreshClientData} expandedId={expandedProject} setExpandedId={setExpandedProject} />}
+        {activeTab === 'projects' && <ProjectsTab clientId={clientId} data={clientData} api={api} onRefresh={refreshClientData} />}
       </div>
 
       <ClientDangerZone api={api} clientId={clientId} clientName={clientData.profile?.full_name ?? 'this client'}
@@ -1084,9 +1081,8 @@ function ProposalsSection({ clientId, proposals, projects = [], reminders, api, 
 }
 
 // ── Projects Tab ───────────────────────────────────────────────────────────────
-function ProjectsTab({ clientId, data, api, onRefresh, expandedId, setExpandedId }: {
+function ProjectsTab({ clientId, data, api, onRefresh }: {
   clientId: string; data: ClientData; api: (b: Record<string, unknown>) => Promise<Record<string, unknown>>; onRefresh: () => void;
-  expandedId: string | null; setExpandedId: (id: string | null) => void;
 }) {
   const [name, setName] = useState('');
   const [status, setStatus] = useState('kickoff');
@@ -1116,19 +1112,7 @@ function ProjectsTab({ clientId, data, api, onRefresh, expandedId, setExpandedId
   }
 
   function renderCard(p: Project) {
-    return (
-      <div key={p.id} id={`project-${p.id}`} style={{ scrollMarginTop: 16 }}>
-      <ProjectCard
-        project={p}
-        expanded={expandedId === p.id}
-        onToggle={() => setExpandedId(expandedId === p.id ? null : p.id)}
-        clientId={clientId}
-        data={data}
-        api={api}
-        onRefresh={onRefresh}
-      />
-      </div>
-    );
+    return <ProjectRow key={p.id} project={p} data={data} />;
   }
 
   return (
@@ -1236,7 +1220,83 @@ function ProjectsTab({ clientId, data, api, onRefresh, expandedId, setExpandedId
   );
 }
 
-// ── Project Card (accordion) ───────────────────────────────────────────────────
+// ── Projects on the Client tab ─────────────────────────────────────────────────
+/** A project on the Client tab: a row that opens its Project page. */
+function ProjectRow({ project, data }: { project: Project; data: ClientData }) {
+  const sameProject = (deal: string | null | undefined, name: string | null | undefined) =>
+    (!!project.crm_deal_id && deal === project.crm_deal_id) || (name ?? '').trim().toLowerCase() === project.name.trim().toLowerCase();
+  const unpaid = data.invoices.filter(i => sameProject((i as { crm_deal_id?: string | null }).crm_deal_id, i.project_name) && i.status !== 'paid' && !(i as { declined_at?: string | null }).declined_at);
+  const openRequests = data.requests.filter(r => r.project_name === project.name && r.status !== 'completed').length;
+  return (
+    <Link href={`/admin/projects/${project.id}`} style={{ borderRadius: 10, border: '1px solid var(--a-border)', padding: '14px 16px', display: 'flex', alignItems: 'center', gap: 14, background: '#fff', color: 'inherit', textDecoration: 'none' }}>
+      <div style={{ width: 10, height: 10, borderRadius: '50%', background: project.color, flexShrink: 0 }} />
+      <div style={{ flex: 1, minWidth: 0 }}>
+        <div style={{ fontFamily: F.inter, fontSize: 14, fontWeight: 700, color: DARK }}>{project.name}</div>
+        <div style={{ marginTop: 5, background: '#f0f0f0', borderRadius: 999, height: 4, width: '100%', maxWidth: 180 }}>
+          <div style={{ height: 4, borderRadius: 999, background: project.color, width: `${project.progress}%` }} />
+        </div>
+      </div>
+      {unpaid.length > 0 && <span style={{ fontFamily: F.inter, fontSize: 11, fontWeight: 700, color: '#fff', background: '#fd6100', padding: '2px 8px', borderRadius: 999 }}>{unpaid.length} unpaid</span>}
+      {openRequests > 0 && <span style={{ fontFamily: F.inter, fontSize: 11, fontWeight: 700, color: '#fff', background: BLUE, padding: '2px 8px', borderRadius: 999 }}>{openRequests} request{openRequests === 1 ? '' : 's'}</span>}
+      {project.archived && <span style={{ fontFamily: F.inter, fontSize: 10, fontWeight: 700, color: '#808080', background: '#f0f0f0', padding: '2px 8px', borderRadius: 999, flexShrink: 0 }}>Archived</span>}
+      <Badge status={project.status} />
+      <span style={{ fontFamily: F.inter, fontSize: 12, color: '#808080', minWidth: 32 }}>{project.progress}%</span>
+      <span style={{ fontFamily: F.inter, fontSize: 12, fontWeight: 700, color: DARK }}>Open →</span>
+    </Link>
+  );
+}
+
+/** The client's data, for a project's page (the same read as the Client tab). */
+export type { ClientData, Project as ClientProject };
+
+/**
+ * A project's parts that live with the client's data, for its Project page:
+ * money (estimates, invoices, proposals), what the client sent (questionnaires,
+ * file requests, brain dumps and requests, files) and the project's details
+ * (name, stages, archive, delete) with its milestones and activity.
+ */
+export function ProjectPanels({ section, project, clientId, data, onRefresh, onDeleted }: {
+  section: 'money' | 'client' | 'details'; project: Project; clientId: string; data: ClientData;
+  onRefresh: () => void; onDeleted: () => void;
+}) {
+  const api = clientApi;
+  const { remind, dialog: reminderDialog } = usePortalReminder(api, onRefresh);
+  const projectProposals  = data.proposals.filter(p => p.project_id === project.id);
+  const projectFiles      = data.files.filter(f => f.project_name === project.name);
+  const projectMilestones = data.milestones.filter(m => m.project_name === project.name);
+  const projectActivity   = data.activity.filter(a => a.project_name === project.name);
+  const sameProject = (deal: string | null | undefined, name: string | null | undefined) =>
+    (!!project.crm_deal_id && deal === project.crm_deal_id) || (name ?? '').trim().toLowerCase() === project.name.trim().toLowerCase();
+  const projectInvoices   = data.invoices.filter(i => sameProject((i as { crm_deal_id?: string | null }).crm_deal_id, i.project_name));
+  const projectEstimates  = (data.estimates ?? []).filter(e => sameProject(e.crm_deal_id, e.title));
+  const projectRequests   = data.requests.filter(r => r.project_name === project.name);
+
+  const box: React.CSSProperties = { borderRadius: 18, border: '1px solid var(--a-border)', overflow: 'hidden', background: '#fff' };
+  if (section === 'money') return (
+    <div style={box}>
+      <ProjectSubInvoices  project={project} invoices={projectInvoices} estimates={projectEstimates} clientId={clientId} data={data} api={api} onRefresh={onRefresh} />
+      <ProjectSubProposals project={project} proposals={projectProposals} clientId={clientId} reminders={data.reminders} api={api} onRefresh={onRefresh} />
+    </div>
+  );
+  if (section === 'client') return (
+    <div style={box}>
+      <div style={{ padding: 16, borderBottom: '1px solid var(--a-border)' }}>
+        <ProjectIntake clientId={clientId} projectId={project.id} projectName={project.name} remind={remind} />
+      </div>
+      {reminderDialog}
+      <ProjectSubRequests project={project} requests={projectRequests} projects={data.projects} clientId={clientId} api={api} onRefresh={onRefresh} />
+      <ProjectSubFiles project={project} files={projectFiles} invoices={projectInvoices} clientId={clientId} api={api} onRefresh={onRefresh} />
+    </div>
+  );
+  return (
+    <div style={box}>
+      <ProjectDetails project={project} api={api} onRefresh={onRefresh} onDeleted={onDeleted} />
+      <ProjectSubMilestones project={project} milestones={projectMilestones} clientId={clientId} api={api} onRefresh={onRefresh} />
+      <ProjectSubActivity project={project} activity={projectActivity} clientId={clientId} api={api} onRefresh={onRefresh} />
+    </div>
+  );
+}
+
 const DEFAULT_STAGES: Stage[] = [
   { key: 'kickoff', label: 'Kickoff' },
   { key: 'in_progress', label: 'In Progress' },
@@ -1244,29 +1304,15 @@ const DEFAULT_STAGES: Stage[] = [
   { key: 'completed', label: 'Completed' },
 ];
 
-function ProjectCard({ project, expanded, onToggle, clientId, data, api, onRefresh }: {
-  project: Project; expanded: boolean; onToggle: () => void;
-  clientId: string; data: ClientData;
-  api: (b: Record<string, unknown>) => Promise<Record<string, unknown>>;
-  onRefresh: () => void;
+/** Name, stages (what the client sees as steps) and the current one; archive or delete. */
+function ProjectDetails({ project, api, onRefresh, onDeleted }: {
+  project: Project; api: (b: Record<string, unknown>) => Promise<Record<string, unknown>>; onRefresh: () => void; onDeleted: () => void;
 }) {
   const [editData, setEditData] = useState<Partial<Project>>({});
   const [saving, setSaving] = useState(false);
   const [saveErr, setSaveErr] = useState('');
   const [stages, setStages] = useState<Stage[]>(project.stages?.length ? project.stages : DEFAULT_STAGES);
-  const { remind, dialog: reminderDialog } = usePortalReminder(api, onRefresh);
-  const { notify } = useCrm();
-
-  const projectProposals  = data.proposals.filter(p => p.project_id === project.id);
-  const projectFiles      = data.files.filter(f => f.project_name === project.name);
-  const projectMilestones = data.milestones.filter(m => m.project_name === project.name);
-  const projectActivity   = data.activity.filter(a => a.project_name === project.name);
-  // Filed under this project by its deal, or by name.
-  const sameProject = (deal: string | null | undefined, name: string | null | undefined) =>
-    (!!project.crm_deal_id && deal === project.crm_deal_id) || (name ?? '').trim().toLowerCase() === project.name.trim().toLowerCase();
-  const projectInvoices   = data.invoices.filter(i => sameProject((i as { crm_deal_id?: string | null }).crm_deal_id, i.project_name));
-  const projectEstimates  = (data.estimates ?? []).filter(e => sameProject(e.crm_deal_id, e.title));
-  const projectRequests   = data.requests.filter(r => r.project_name === project.name);
+  const dirty = Object.keys(editData).length > 0 || JSON.stringify(stages) !== JSON.stringify(project.stages?.length ? project.stages : DEFAULT_STAGES);
 
   async function handleSave() {
     setSaving(true);
@@ -1274,9 +1320,9 @@ function ProjectCard({ project, expanded, onToggle, clientId, data, api, onRefre
     const r = await api({
       action: 'update_project',
       id: project.id,
-      name: editData.name ?? project.name,
+      name: (editData.name ?? project.name).trim() || project.name,
       status: editData.status ?? project.status,
-      progress: editData.progress ?? project.progress,
+      progress: project.progress,
       stages,
     }) as { error?: string };
     setSaving(false);
@@ -1286,15 +1332,11 @@ function ProjectCard({ project, expanded, onToggle, clientId, data, api, onRefre
   }
 
   function addStage() {
-    const label = 'New Stage';
-    const key = `stage_${Date.now()}`;
-    setStages(s => [...s, { key, label }]);
+    setStages(s => [...s, { key: `stage_${Date.now()}`, label: 'New Stage' }]);
   }
-
   function renameStage(key: string, label: string) {
     setStages(s => s.map(st => st.key === key ? { ...st, label } : st));
   }
-
   function deleteStage(key: string) {
     setStages(s => {
       const remaining = s.filter(st => st.key !== key);
@@ -1306,39 +1348,16 @@ function ProjectCard({ project, expanded, onToggle, clientId, data, api, onRefre
   }
 
   return (
-    <div style={{ borderRadius: 10, border: expanded ? `1.5px solid ${PINK}` : '1px solid var(--a-border)', overflow: 'hidden', transition: 'border-color .15s' }}>
-      {/* Header row — click to expand */}
-      <div onClick={onToggle} style={{ padding: '14px 16px', display: 'flex', alignItems: 'center', gap: 14, cursor: 'pointer', background: expanded ? '#ffffff' : '#fff', userSelect: 'none' }}>
-        <div style={{ width: 10, height: 10, borderRadius: '50%', background: project.color, flexShrink: 0 }} />
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <div style={{ fontFamily: F.inter, fontSize: 14, fontWeight: 700, color: expanded ? PINK : DARK }}>{project.name}</div>
-          <div style={{ marginTop: 5, background: '#f0f0f0', borderRadius: 999, height: 4, width: '100%', maxWidth: 180 }}>
-            <div style={{ height: 4, borderRadius: 999, background: project.color, width: `${project.progress}%`, transition: 'width .3s' }} />
-          </div>
+    <div style={{ padding: 16, background: '#fff', borderBottom: '1px solid var(--a-border)' }}>
+      <SubSectionHead title="Project Details" action={
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+          {saveErr && <span style={{ fontFamily: F.inter, fontSize: 11, color: PINK, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={saveErr}>⚠ {saveErr}</span>}
+          <Btn onClick={handleSave} disabled={saving || !dirty} style={{ padding: '4px 12px', fontSize: 12 }}>{saving ? 'Saving…' : 'Save'}</Btn>
+          <Btn variant="ghost" style={{ padding: '4px 12px', fontSize: 12 }} onClick={async () => { await api({ action: 'archive_project', id: project.id, archived: !project.archived }); onRefresh(); }}>{project.archived ? 'Unarchive' : 'Archive'}</Btn>
+          <Btn variant="danger" style={{ padding: '4px 12px', fontSize: 12 }} onClick={async () => { if (!confirm(`Delete ${project.name}? Its checklist, work log and reports go with it.`)) return; await api({ action: 'delete_project', id: project.id }); onDeleted(); }}>Delete</Btn>
         </div>
-        {project.archived && <span style={{ fontFamily: F.inter, fontSize: 10, fontWeight: 700, color: '#808080', background: '#f0f0f0', padding: '2px 8px', borderRadius: 999, flexShrink: 0 }}>Archived</span>}
-        <Badge status={project.status} />
-        <span style={{ fontFamily: F.inter, fontSize: 12, color: '#808080', minWidth: 32 }}>{project.progress}%</span>
-        <svg width="14" height="14" viewBox="0 0 14 14" fill="none" style={{ flexShrink: 0, transition: 'transform .2s', transform: expanded ? 'rotate(180deg)' : 'rotate(0)' }}>
-          <path d="M3 5l4 4 4-4" stroke="#bfbfbf" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
-        </svg>
-      </div>
-
-      {/* Expanded body */}
-      {expanded && (
-        <div>
-          {/* Edit project */}
-          <div style={{ padding: 16, background: '#fff', borderTop: '1px solid var(--a-border)', borderBottom: '1px solid var(--a-border)' }}>
-            <SubSectionHead title="Edit Project" action={
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                {saveErr && <span style={{ fontFamily: F.inter, fontSize: 11, color: PINK, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={saveErr}>⚠ {saveErr}</span>}
-                <Btn onClick={handleSave} disabled={saving} style={{ padding: '4px 12px', fontSize: 12 }}>{saving ? 'Saving…' : 'Save'}</Btn>
-                <Btn variant="ghost" style={{ padding: '4px 12px', fontSize: 12 }} onClick={async () => { await api({ action: 'archive_project', id: project.id, archived: !project.archived }); onRefresh(); }}>{project.archived ? 'Unarchive' : 'Archive'}</Btn>
-                <Btn variant="danger" style={{ padding: '4px 12px', fontSize: 12 }} onClick={async () => { if (!confirm('Delete this project?')) return; await api({ action: 'delete_project', id: project.id }); onRefresh(); }}>Delete</Btn>
-              </div>
-            } />
-
-            {/* Name */}
+      } />
+            {/* Name: renaming takes its files, requests, invoices and activity along. */}
             <div style={{ marginBottom: 16 }}>
               <label style={LABEL}>Name</label>
               <input style={INPUT} value={editData.name ?? project.name} onChange={(e) => setEditData(d => ({ ...d, name: e.target.value }))} />
@@ -1396,38 +1415,6 @@ function ProjectCard({ project, expanded, onToggle, clientId, data, api, onRefre
               </div>
             </div>
 
-            {/* Progress slider */}
-            <div>
-              <label style={LABEL}>Progress — {editData.progress ?? project.progress}%</label>
-              <input
-                type="range" min={0} max={100} step={5}
-                value={editData.progress ?? project.progress}
-                onChange={(e) => setEditData(d => ({ ...d, progress: Number(e.target.value) }))}
-                style={{ width: '100%', accentColor: project.color || PINK, cursor: 'pointer' }}
-              />
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 2 }}>
-                <span style={{ fontFamily: F.inter, fontSize: 11, color: '#bfbfbf' }}>0%</span>
-                <span style={{ fontFamily: F.inter, fontSize: 11, color: '#bfbfbf' }}>100%</span>
-              </div>
-            </div>
-          </div>
-
-          <div style={{ padding: 16, background: 'var(--a-surface-2)', borderBottom: '1px solid var(--a-border)' }}>
-            <SubSectionHead title="Work Log" action={
-              <Link href={`/admin/work/${project.id}`} className={p.btn} style={{ padding: '3px 8px', fontSize: 11 }} title="Log today’s work, pictures and progress">+ Log work</Link>
-            } />
-            <ProjectWorkLog projectId={project.id} notify={notify} onChange={onRefresh} />
-          </div>
-          <ProjectIntake clientId={clientId} projectId={project.id} projectName={project.name} remind={remind} />
-          {reminderDialog}
-          <ProjectSubInvoices   project={project} invoices={projectInvoices} estimates={projectEstimates} clientId={clientId} data={data} api={api} onRefresh={onRefresh} />
-          <ProjectSubRequests   project={project} requests={projectRequests}     projects={data.projects} clientId={clientId} api={api} onRefresh={onRefresh} />
-          <ProjectSubProposals  project={project} proposals={projectProposals}   clientId={clientId} reminders={data.reminders} api={api} onRefresh={onRefresh} />
-          <ProjectSubFiles      project={project} files={projectFiles} invoices={projectInvoices} clientId={clientId} api={api} onRefresh={onRefresh} />
-          <ProjectSubMilestones project={project} milestones={projectMilestones} clientId={clientId} api={api} onRefresh={onRefresh} />
-          <ProjectSubActivity   project={project} activity={projectActivity}     clientId={clientId} api={api} onRefresh={onRefresh} />
-        </div>
-      )}
     </div>
   );
 }
@@ -1859,7 +1846,6 @@ function ProjectSubInvoices({ project, invoices, estimates = [], clientId, data,
       {dialog}
       <SubSectionHead title="Estimates & invoices" action={
         <span style={{ display: 'flex', gap: 6 }}>
-          <Link href={`/admin/work/${project.id}`} className={p.btn} style={{ padding: '3px 8px', fontSize: 11 }} title="Checklist, social growth and the completion report">Checklist &amp; report</Link>
           <Link href={`/admin/invoices?mode=estimate&client=${clientId}&project=${encodeURIComponent(project.name)}`} className={p.btn} style={{ padding: '3px 8px', fontSize: 11 }}>+ Estimate</Link>
           <Link href={`/admin/invoices?mode=invoice&client=${clientId}&project=${encodeURIComponent(project.name)}`} className={`${p.btn} ${p.btnPrimary}`} style={{ padding: '3px 8px', fontSize: 11 }}>+ Invoice</Link>
         </span>

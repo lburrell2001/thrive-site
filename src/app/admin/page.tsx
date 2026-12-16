@@ -21,7 +21,7 @@ import { MeetingLink } from './crm/MeetingLink';
 import { STAGE_COLOR, avatarColor, initials, timeAgo } from './crm/shared';
 import type { ReminderPreview, ReminderResult, ReminderTarget } from '@/lib/reminders';
 import type { AdminSummary } from '@/types/adminSummary';
-import type { WorkRow } from './work/WorkLine';
+import type { WorkRow } from './projects/WorkLine';
 import { PaletteView } from '@/components/palette/PaletteEditor';
 import type { PaletteStatus, Swatch } from '@/lib/colorPalettes';
 import { CRM_STAGES, STAGE_LABEL, type CrmToday } from '@/types/crm';
@@ -103,7 +103,7 @@ export default function AdminHome() {
   // Work in progress (migration 052): open projects with a checklist.
   useEffect(() => {
     apiGet<{ projects: WorkRow[] }>('/api/work')
-      .then((d) => setWork(d.projects.filter((r) => !r.completed_at)))
+      .then((d) => setWork(d.projects.filter((r) => r.in_work !== false && !r.completed_at && !r.archived)))
       .catch(() => { /* not set up yet */ });
   }, []);
 
@@ -514,18 +514,17 @@ export default function AdminHome() {
               })}
                             </Card>
 
-                <Card id="work" title="Work in progress" count={work.length} hot={work.some((r) => r.needs_start_stats)} link={{ href: '/admin/work', label: 'All' }} empty={work.length ? null : 'Accepted estimates, signed proposals and paid invoices show up here as checklists.'}>
+                <Card id="work" title="Work in progress" count={work.length} hot={work.some((r) => r.needs_start_stats)} link={{ href: '/admin/projects', label: 'All projects' }} empty={work.length ? null : 'Projects with work under way show up here: a checklist, a paid invoice or logged hours.'}>
                   <div className={h.work}>
                     {work.map((r) => {
-                      const pct = r.total ? Math.round((r.done / r.total) * 100) : r.progress;
+                      const pct = r.progress;
                       return (
-                        <Link key={r.id} href={`/admin/work/${r.id}`} className={h.workRow}>
-                          <span className={h.workTop}><strong>{r.name}</strong><span>{r.total ? `${r.done} of ${r.total}` : `${pct}%`}</span></span>
+                        <Link key={r.id} href={`/admin/projects/${r.id}`} className={h.workRow}>
+                          <span className={h.workTop}><strong>{r.name}</strong><span>{pct}%</span></span>
                           <span className={h.workSub}>{r.client}{r.social ? ' · social media' : ''}</span>
                           <span className={h.bar}><span style={{ width: `${pct}%` }} /></span>
                           {r.needs_start_stats && <span className={h.flag}>Add starting stats</span>}
-                          {r.total === 0 && <span className={h.flag}>No checklist yet</span>}
-                          {r.total > 0 && r.done === r.total && <span className={h.flagGreen}>Done · send the report</span>}
+                          {pct >= 100 && <span className={h.flagGreen}>At 100% · send the summary</span>}
                         </Link>
                       );
                     })}

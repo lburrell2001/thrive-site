@@ -295,3 +295,10 @@
 
 .finishHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; }
 .finishHead p { margin: 4px 0 0; font-size: 13px; color: #6b6b6b; }
+
+/* Projects list */
+.lineMeta { flex-basis: 100%; font-size: 12px; color: #6b6b6b; }
+.listTools { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; margin-bottom: 14px; }
+.listTools input { max-width: 280px; }
+.linkBtn { background: none; border: 0; padding: 0; font: inherit; color: inherit; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.linkBtn:hover { color: var(--a-accent, #e30585); }

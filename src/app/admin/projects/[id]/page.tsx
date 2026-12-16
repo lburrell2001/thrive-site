@@ -1,13 +1,19 @@
 'use client';
 
-// One project's work (migration 052): the checklist (ticking moves the
-// client's progress bar), social growth — starting stats when it opens,
-// ending stats at the end, the change worked out — and the completion reports:
-// one per invoice, listing that invoice's items (done dates from the checklist).
-// The work log (089) records each day's work and hours for the client.
+// A project's one home (2026-12-16). Tabs:
+//  Work — the work log (089), the client's progress bar, the checklist (052),
+//         social growth and the completion summary (one report per invoice).
+//  Money — its estimates, invoices (mark paid, deposits, recurring) and proposals.
+//  From the client — questionnaires, file requests, brain dumps and requests, files.
+//  Details — name and stages, milestones, activity, archive or delete.
+// Money, From the client and Details are the Client tab's project parts
+// (ProjectPanels), read from the client's data.
 
 import { use, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
+import { useCrm } from '../../crm/CrmContext';
+import { ProjectPanels, clientApi, type ClientData } from '../../clients/ClientPortal';
 import p from '../../proposals/proposals.module.css';
 import w from '../../crm/workspace.module.css';
 import k from '../work.module.css';
@@ -33,6 +39,15 @@ type Data = {
   log_ready: boolean;
 };
 
+type Tab = 'work' | 'money' | 'client' | 'details';
+const TABS: { id: Tab; label: string }[] = [
+  { id: 'work', label: 'Work' },
+  { id: 'money', label: 'Money' },
+  { id: 'client', label: 'From the client' },
+  { id: 'details', label: 'Details' },
+];
+const STAGE_LABEL: Record<string, string> = { lead: 'New lead', contacted: 'Contacted', proposal: 'Quote sent', won: 'Won', lost: 'Lost' };
+
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date());
 const toNum = (v: string): number | null => {
   const n = Number.parseFloat(v.replace(/[,%\s]/g, ''));
@@ -54,6 +69,34 @@ export default function ProjectWorkPage({ params }: { params: Promise<{ id: stri
   const [openFinish, setOpenFinish] = useState<boolean | null>(null);
   const committing = useRef(false);
   const { toast, show } = useToast();
+  const router = useRouter();
+  const { contacts, openContact } = useCrm();
+  const search = useSearchParams();
+  const [tab, setTab] = useState<Tab>(() => {
+    const t = search.get('tab');
+    return TABS.some((x) => x.id === t) ? (t as Tab) : 'work';
+  });
+  // The client's data (the Client tab's read), for the Money / From the client / Details tabs.
+  const [clientData, setClientData] = useState<ClientData | null>(null);
+  const clientId = data?.client.id ?? null;
+  const loadClient = useCallback(async () => {
+    if (!clientId) return;
+    const r = await clientApi({ action: 'get_client_data', clientId });
+    if (!r.error) setClientData(r.data as ClientData);
+  }, [clientId]);
+  useEffect(() => {
+    if (!clientId) return;
+    let cancelled = false;
+    clientApi({ action: 'get_client_data', clientId }).then((r) => { if (!cancelled && !r.error) setClientData(r.data as ClientData); });
+    return () => { cancelled = true; };
+  }, [clientId]);
+
+  function pickTab(t: Tab) {
+    setTab(t);
+    const url = new URL(window.location.href);
+    if (t === 'work') url.searchParams.delete('tab'); else url.searchParams.set('tab', t);
+    window.history.replaceState(null, '', url);
+  }
 
   const load = useCallback(async () => {
     try {
@@ -99,6 +142,7 @@ export default function ProjectWorkPage({ params }: { params: Promise<{ id: stri
       if (done) show(done);
       saved = true;
       await load();
+      void loadClient();
     } catch (e) {
       show(e instanceof Error ? e.message : 'Could not save', 'error');
     }
@@ -106,7 +150,7 @@ export default function ProjectWorkPage({ params }: { params: Promise<{ id: stri
     return saved;
   }
 
-  if (error) return <div className={w.page}><p className={k.error}>{error}</p><Link href="/admin/work" className={k.back}>← Work in progress</Link></div>;
+  if (error) return <div className={w.page}><p className={k.error}>{error}</p><Link href="/admin/projects" className={k.back}>← Projects</Link></div>;
   if (!data || !report) return <div className={w.page}><p className={w.muted}>Loading…</p></div>;
 
   const { project, client, tasks, accounts } = data;
@@ -194,16 +238,41 @@ export default function ProjectWorkPage({ params }: { params: Promise<{ id: stri
     void act({ action: 'set_progress', progress: to }, to === 100 ? 'At 100%. Send the completion summary.' : `Progress set to ${to}%.`).then(() => { setDragging(null); committing.current = false; });
   }
 
+  const contact = (contacts ?? []).find((c) => c.portal_client_id === client.id) ?? null;
+  const panelProject = clientData?.projects.find((x) => x.id === project.id) ?? null;
+  // What each tab is waiting on, for its label.
+  const sameProject = (deal: string | null | undefined, name: string | null | undefined) =>
+    (!!project.crm_deal_id && deal === project.crm_deal_id) || (name ?? '').trim().toLowerCase() === project.name.trim().toLowerCase();
+  const unpaid = (clientData?.invoices ?? []).filter((i) => sameProject((i as { crm_deal_id?: string | null }).crm_deal_id, i.project_name)
+    && i.status !== 'paid' && !(i as { declined_at?: string | null }).declined_at).length;
+  const openRequests = (clientData?.requests ?? []).filter((r) => r.project_name === project.name && r.status !== 'completed').length;
+  const tabCount: Partial<Record<Tab, string>> = {
+    money: unpaid ? `${unpaid} unpaid` : '',
+    client: openRequests ? `${openRequests} open` : '',
+  };
+  const refreshAll = () => { void load(); void loadClient(); };
+
   const finishing = project.progress === 100 && !project.completed_at && !sentForThis.length;
   const finishOpen = openFinish ?? finishing;
 
   return (
     <div className={w.page}>
-      <Link href="/admin/work" className={k.back}>← Work in progress</Link>
+      <Link href="/admin/projects" className={k.back}>← Projects</Link>
       <div className={k.top}>
         <h1 className={w.title}>{project.name}</h1>
         <p className={w.sub}>
-          <Link href={`/admin/clients?client=${client.id}`}>{clientName}</Link>
+          {contact
+            ? <button type="button" className={k.linkBtn} onClick={() => openContact(contact.id, null, 'client')}>{clientName}</button>
+            : <Link href={`/admin/clients?client=${client.id}`}>{clientName}</Link>}
+          {data.deal && (
+            <>
+              {' · deal '}
+              {contact
+                ? <button type="button" className={k.linkBtn} onClick={() => openContact(contact.id, data.deal!.id)}>{data.deal.title}</button>
+                : data.deal.title}
+              {` (${data.deal.closed_at ? 'closed' : STAGE_LABEL[data.deal.stage] ?? data.deal.stage})`}
+            </>
+          )}
           {' · started '}{formatDate(data.started_at)}
           {project.completed_at ? ` · finished ${formatDate(project.completed_at)}` : ''}
         </p>
@@ -222,6 +291,22 @@ export default function ProjectWorkPage({ params }: { params: Promise<{ id: stri
         </div>
       </div>
 
+      <div className={w.tabs} role="tablist" aria-label="Project" style={{ marginBottom: 16 }}>
+        {TABS.map((t) => (
+          <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} className={`${w.tab} ${tab === t.id ? w.tabOn : ''}`} onClick={() => pickTab(t.id)}>
+            {t.label}{tabCount[t.id] ? ` · ${tabCount[t.id]}` : ''}
+          </button>
+        ))}
+      </div>
+
+      {tab !== 'work' && (
+        panelProject && clientData
+          ? <ProjectPanels key={`${tab}-${panelProject.name}`} section={tab} project={panelProject} clientId={client.id} data={clientData}
+              onRefresh={refreshAll} onDeleted={() => router.push('/admin/projects')} />
+          : <p className={w.muted}>Loading…</p>
+      )}
+
+      {tab === 'work' && <>
       {finishing && (
         <div className={k.finish}>
           <span>{project.name} is at 100%. Send {clientName} the completion summary: everything that was done{sharedLog.length ? `, the ${hoursText(totalMinutes(sharedLog))} of work day by day,` : ''} and what’s next.</span>
@@ -386,6 +471,7 @@ export default function ProjectWorkPage({ params }: { params: Promise<{ id: stri
           </div>
         )}
       </section>
+      </>}
       <Toast toast={toast} />
     </div>
   );

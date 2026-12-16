@@ -23,7 +23,7 @@ const ACTIONS = [
   { label: 'Subcontracts', hint: 'Work for agencies: the protocol, checklist and emails', href: '/admin/subcontracts' },
   { label: 'Price list', hint: 'Services, add-ons and fees for estimates', href: '/admin/price-list' },
   { label: 'Clients', hint: 'Portal logins, projects, files', href: '/admin/clients' },
-  { label: 'Work in progress', hint: 'Checklists, social growth, completion reports', href: '/admin/work' },
+  { label: 'Projects', hint: 'Every client project: work log, progress, money, files, completion summary', href: '/admin/projects' },
   { label: 'Questionnaires', hint: 'Onboarding questionnaires and responses', href: '/admin/questionnaires' },
   { label: 'Portal welcome', hint: 'Preview what new clients see first', href: '/admin/welcome-preview' },
   { label: 'Emails', hint: 'Newsletters, outreach, templates', href: '/admin/crm/emails' },

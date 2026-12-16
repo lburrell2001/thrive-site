@@ -49,6 +49,9 @@ const nextConfig: NextConfig = {
       { source: "/redesign/contact", destination: "/contact", permanent: true },
       // The agency's own site was taken out of the portfolio (2026-10-11).
       { source: "/work/thrive-site", destination: "/portfolio", permanent: true },
+      // Work in progress became Projects, each project's one home (2026-12-16).
+      { source: "/admin/work", destination: "/admin/projects", permanent: false },
+      { source: "/admin/work/:id", destination: "/admin/projects/:id", permanent: false },
       // Newsletters and prospect emails became one Emails area in the CRM.
       { source: "/admin/crm/newsletters", destination: "/admin/crm/emails", permanent: false },
       { source: "/admin/crm/newsletters/:id", destination: "/admin/crm/emails/:id", permanent: false },
