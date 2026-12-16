@@ -15,6 +15,7 @@ import QuestionnairesSection from './QuestionnairesSection';
 import AssetRequestsSection from './AssetRequestsSection';
 import ColorPalettesSection from './ColorPalettesSection';
 import ProjectIntake from './ProjectIntake';
+import { ProjectWorkLog } from '../work/WorkLogCard';
 import PortalSetup from './PortalSetup';
 import PortalActivity from './PortalActivity';
 import { useCrm } from '../crm/CrmContext';
@@ -1254,6 +1255,7 @@ function ProjectCard({ project, expanded, onToggle, clientId, data, api, onRefre
   const [saveErr, setSaveErr] = useState('');
   const [stages, setStages] = useState<Stage[]>(project.stages?.length ? project.stages : DEFAULT_STAGES);
   const { remind, dialog: reminderDialog } = usePortalReminder(api, onRefresh);
+  const { notify } = useCrm();
 
   const projectProposals  = data.proposals.filter(p => p.project_id === project.id);
   const projectFiles      = data.files.filter(f => f.project_name === project.name);
@@ -1410,6 +1412,12 @@ function ProjectCard({ project, expanded, onToggle, clientId, data, api, onRefre
             </div>
           </div>
 
+          <div style={{ padding: 16, background: 'var(--a-surface-2)', borderBottom: '1px solid var(--a-border)' }}>
+            <SubSectionHead title="Work Log" action={
+              <Link href={`/admin/work/${project.id}`} className={p.btn} style={{ padding: '3px 8px', fontSize: 11 }} title="Log today’s work, pictures and progress">+ Log work</Link>
+            } />
+            <ProjectWorkLog projectId={project.id} notify={notify} onChange={onRefresh} />
+          </div>
           <ProjectIntake clientId={clientId} projectId={project.id} projectName={project.name} remind={remind} />
           {reminderDialog}
           <ProjectSubInvoices   project={project} invoices={projectInvoices} estimates={projectEstimates} clientId={clientId} data={data} api={api} onRefresh={onRefresh} />

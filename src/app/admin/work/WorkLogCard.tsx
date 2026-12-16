@@ -6,11 +6,12 @@
 // day's work, and a bar that stays in view while the client hasn't been
 // emailed the latest entries. Shared entries show on the client's My Projects.
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import p from '../proposals/proposals.module.css';
 import w from '../crm/workspace.module.css';
 import k from './work.module.css';
-import { apiSend, formatDate } from '../proposals/adminApi';
+import { apiGet, apiSend, formatDate } from '../proposals/adminApi';
 import type { ProjectTask } from '@/lib/projectWork';
 import {
   LOG_FILE_MAX, LOG_FILE_TYPES, byDay, cleanUrl, dallasToday, dayLabel, hoursInput, hoursText, linkLabel, parseHours, totalMinutes,
@@ -266,14 +267,17 @@ function AttachmentChip({ a, onRemove }: { a: WorkLogAttachment; onRemove: () =>
 
 // ─────────────────────────────────────────────────────────────── feed
 
-function Feed({ log, tasks, busy, uploading, upload, act }: {
+function Feed({ log, tasks, busy, uploading, upload, act, compact = false }: {
   log: WorkLogEntry[]; tasks: ProjectTask[]; busy: boolean; uploading: boolean;
   upload: (files: File[], onto: (a: WorkLogAttachment) => void) => Promise<void>; act: Act;
+  /** On the Client tab: no heading, the last 5 days until "Show all". */
+  compact?: boolean;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
   const [showAll, setShowAll] = useState(false);
   const days = byDay(log);
-  const shown = showAll ? days : days.slice(0, 10);
+  const limit = compact ? 5 : 10;
+  const shown = showAll ? days : days.slice(0, limit);
   const total = totalMinutes(log);
   const week = totalMinutes(log.filter((e) => e.worked_on >= weekStart()));
   const taskTitle = (id: string | null) => tasks.find((t) => t.id === id)?.title ?? null;
@@ -283,7 +287,7 @@ function Feed({ log, tasks, busy, uploading, upload, act }: {
   return (
     <section className={k.feed} aria-label="Work log">
       <div className={k.feedHead}>
-        <h2 className={k.cardTitle}>Work log</h2>
+        {compact ? <span /> : <h2 className={k.cardTitle}>Work log</h2>}
         <span className={k.logTotals}>
           <span className={k.pillBlue}>{hoursText(total)} total</span>
           {week > 0 && <span className={k.pillGreen}>{hoursText(week)} this week</span>}
@@ -322,9 +326,9 @@ function Feed({ log, tasks, busy, uploading, upload, act }: {
           </ul>
         </div>
       ))}
-      {days.length > 10 && (
+      {days.length > limit && (
         <button type="button" className={`${p.btn} ${p.btnSmall}`} style={{ justifySelf: 'start' }} onClick={() => setShowAll((v) => !v)}>
-          {showAll ? 'Show the last 10 days' : `Show all ${days.length} days`}
+          {showAll ? `Show the last ${limit} days` : `Show all ${days.length} days`}
         </button>
       )}
     </section>
@@ -454,6 +458,75 @@ function UpdateBar({ unsent, clientEmail, busy, act }: { unsent: WorkLogEntry[];
           <button type="button" className={`${p.btn} ${p.btnSmall}`} disabled={busy} onClick={send}>Send to {clientEmail}</button>
         </div>
       )}
+    </div>
+  );
+}
+
+// ──────────────────────────────────────── on the client's Client tab
+
+/**
+ * A project's work log where the client's profile shows it (the Client tab):
+ * the same feed (edit in place) and "Email the update" bar, with a link to the
+ * project's Work in progress page for logging.
+ */
+export function ProjectWorkLog({ projectId, notify, onChange }: {
+  projectId: string; notify: (msg: string, tone?: 'ok' | 'error') => void;
+  /** After a change (the client tab reloads its project). */
+  onChange?: () => void;
+}) {
+  const [data, setData] = useState<{ log: WorkLogEntry[]; tasks: ProjectTask[]; log_ready: boolean; client: { email: string | null } } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(0);
+
+  const load = useCallback(async () => {
+    try { setData(await apiGet(`/api/work/${projectId}`)); } catch { setData(null); }
+  }, [projectId]);
+  useEffect(() => { const t = setTimeout(() => { void load(); }, 0); return () => clearTimeout(t); }, [load]);
+
+  const act: Act = async (body, done) => {
+    setBusy(true);
+    let ok = false;
+    try {
+      await apiSend(`/api/work/${projectId}`, 'POST', body);
+      if (done) notify(done);
+      ok = true;
+      await load();
+      onChange?.();
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'Could not save', 'error');
+    }
+    setBusy(false);
+    return ok;
+  };
+
+  async function upload(list: File[], onto: (a: WorkLogAttachment) => void) {
+    for (const file of list) {
+      if (!LOG_FILE_TYPES[file.type] || file.size > LOG_FILE_MAX) { notify(`${file.name}: pictures or PDFs up to 15 MB`, 'error'); continue; }
+      setUploading((n) => n + 1);
+      try {
+        const { signedUrl, path } = await apiSend<{ signedUrl: string; path: string }>(`/api/work/${projectId}`, 'POST', {
+          action: 'log_upload_url', name: file.name || 'pasted-picture.png', mime: file.type, size: file.size,
+        });
+        const up = await fetch(signedUrl, { method: 'PUT', headers: { 'Content-Type': file.type }, body: file });
+        if (!up.ok) throw new Error(`upload failed (${up.status})`);
+        onto({ type: 'file', path, name: file.name || 'Picture', size: file.size, mime: file.type, url: URL.createObjectURL(file) });
+      } catch (e) {
+        notify(`${file.name || 'The picture'} didn’t upload${e instanceof Error ? `: ${e.message}` : ''}`, 'error');
+      }
+      setUploading((n) => n - 1);
+    }
+  }
+
+  if (!data) return <p className={w.muted} style={{ margin: 0, fontSize: 12.5 }}>Loading the work log…</p>;
+  if (!data.log_ready) return <p className={w.muted} style={{ margin: 0, fontSize: 12.5 }}>Run migration 089 in Supabase to start the work log.</p>;
+  const unsent = data.log.filter((e) => e.shared && !e.sent_at);
+
+  return (
+    <div className={k.logCol} style={{ gap: 10 }}>
+      {data.log.length === 0
+        ? <p className={k.feedEmpty}>Nothing logged yet. <Link href={`/admin/work/${projectId}`}>Log today’s work</Link> and it shows here and in their portal.</p>
+        : <Feed log={data.log} tasks={data.tasks} busy={busy} uploading={uploading > 0} upload={upload} act={act} compact />}
+      {unsent.length > 0 && <UpdateBar unsent={unsent} clientEmail={data.client.email} busy={busy} act={act} />}
     </div>
   );
 }
