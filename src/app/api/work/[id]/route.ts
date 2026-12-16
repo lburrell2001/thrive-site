@@ -10,6 +10,10 @@ import { DEFAULT_METRICS, projectChecklistFromEstimate, projectChecklistFromInvo
 import type { LineItem } from '@/lib/lineItems';
 import { remainingCents } from '@/lib/invoiceDeposit';
 import { sendCompletionReport } from '@/lib/completionReport';
+import { sendWorkUpdate } from '@/lib/workUpdate';
+
+const LOG_COLS = 'id, project_id, task_id, worked_on, minutes, description, shared, sent_at, created_at';
+const needs089 = (msg: string) => (/project_work_log/.test(msg) ? 'Run migration 089 in Supabase first.' : msg);
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -21,7 +25,7 @@ export async function GET(req: Request, { params }: Ctx) {
 
   const { data: project } = await db.from('portal_projects').select('*').eq('id', id).maybeSingle();
   if (!project) return badRequest('Project not found', 404);
-  const [client, tasks, accounts, reports, invoices, estimates, deal, user] = await Promise.all([
+  const [client, tasks, accounts, reports, invoices, estimates, deal, user, log] = await Promise.all([
     db.from('portal_clients').select('id, full_name, company_name').eq('id', project.client_id).maybeSingle(),
     db.from('project_tasks').select('*').eq('project_id', id).order('position'),
     db.from('project_social_accounts').select('*').eq('project_id', id).order('position'),
@@ -30,6 +34,8 @@ export async function GET(req: Request, { params }: Ctx) {
     db.from('estimates').select('id, estimate_number, title, total_cents, status, accepted_at, line_items').eq('portal_client_id', project.client_id).order('created_at', { ascending: false }),
     project.crm_deal_id ? db.from('crm_deals').select('id, title, stage, closed_at, monthly_cents').eq('id', project.crm_deal_id).maybeSingle() : Promise.resolve({ data: null }),
     db.auth.admin.getUserById(project.client_id),
+    // Before 089 there's no table: the log is just empty.
+    db.from('project_work_log').select(LOG_COLS).eq('project_id', id).order('worked_on', { ascending: false }).order('created_at'),
   ]);
   const taskEstimateIds = new Set((tasks.data ?? []).map((t) => t.estimate_id).filter(Boolean));
   const started = (estimates.data ?? []).filter((e) => taskEstimateIds.has(e.id)).map((e) => e.accepted_at).filter(Boolean).sort()[0] ?? project.created_at;
@@ -55,10 +61,13 @@ export async function GET(req: Request, { params }: Ctx) {
       estimates: (estimates.data ?? []).map(({ line_items, ...e }) => ({ ...e, lines: Array.isArray(line_items) ? line_items.length : 0 })),
       deal: deal.data,
       started_at: started,
+      log: log.error ? [] : log.data ?? [],
+      log_ready: !log.error,
     },
   });
 }
 
+const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Pick the day');
 const metric = z.object({ key: z.string().max(60), label: z.string().trim().min(1).max(80), unit: z.enum(['', '%']).optional(), start: z.number().nullable(), end: z.number().nullable() });
 const action = z.discriminatedUnion('action', [
   z.object({ action: z.literal('add_task'), title: z.string().trim().min(1).max(200), description: z.string().max(2000).default('') }),
@@ -74,6 +83,18 @@ const action = z.discriminatedUnion('action', [
     metrics: z.array(metric).max(30), start_captured_on: z.string().nullable(), end_captured_on: z.string().nullable(),
   }),
   z.object({ action: z.literal('delete_account'), account_id: z.string().uuid() }),
+  z.object({
+    action: z.literal('add_log'), worked_on: day, minutes: z.number().int().min(1).max(1440),
+    description: z.string().trim().min(1, 'Say what you worked on').max(2000), task_id: z.string().uuid().nullable().default(null),
+    shared: z.boolean().default(true), done: z.boolean().default(false),
+  }),
+  z.object({
+    action: z.literal('update_log'), log_id: z.string().uuid(), worked_on: day.optional(), minutes: z.number().int().min(1).max(1440).optional(),
+    description: z.string().trim().min(1, 'Say what you worked on').max(2000).optional(), task_id: z.string().uuid().nullable().optional(),
+    shared: z.boolean().optional(),
+  }),
+  z.object({ action: z.literal('delete_log'), log_id: z.string().uuid() }),
+  z.object({ action: z.literal('send_update'), note: z.string().max(2000).optional() }),
   z.object({
     action: z.literal('send_report'), email: z.string().trim().email('Enter their email'), note: z.string().max(4000).optional(),
     pdf: z.string().min(100).max(4_000_000), data: z.record(z.string(), z.unknown()), close_deal: z.boolean().default(true),
@@ -153,6 +174,44 @@ export async function POST(req: Request, { params }: Ctx) {
     case 'delete_account': {
       await db.from('project_social_accounts').delete().eq('id', body.account_id).eq('project_id', id);
       return ok();
+    }
+    case 'add_log': {
+      if (body.task_id) {
+        const { data: task } = await db.from('project_tasks').select('id').eq('id', body.task_id).eq('project_id', id).maybeSingle();
+        if (!task) return badRequest('That checklist item isn’t on this project');
+      }
+      const { error } = await db.from('project_work_log').insert({
+        project_id: id, client_id: project.client_id, task_id: body.task_id, worked_on: body.worked_on,
+        minutes: body.minutes, description: body.description, shared: body.shared,
+      });
+      if (error) return badRequest(needs089(error.message));
+      // "This finished it": tick the checklist item too.
+      if (body.task_id && body.done) {
+        await db.from('project_tasks').update({ done_at: new Date().toISOString() }).eq('id', body.task_id).eq('project_id', id).is('done_at', null);
+        return ok({ progress: await syncProjectProgress(db, id) });
+      }
+      return ok();
+    }
+    case 'update_log': {
+      const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+      if (body.worked_on !== undefined) patch.worked_on = body.worked_on;
+      if (body.minutes !== undefined) patch.minutes = body.minutes;
+      if (body.description !== undefined) patch.description = body.description;
+      if (body.task_id !== undefined) patch.task_id = body.task_id;
+      if (body.shared !== undefined) patch.shared = body.shared;
+      const { error } = await db.from('project_work_log').update(patch).eq('id', body.log_id).eq('project_id', id);
+      if (error) return badRequest(needs089(error.message));
+      return ok();
+    }
+    case 'delete_log': {
+      const { error } = await db.from('project_work_log').delete().eq('id', body.log_id).eq('project_id', id);
+      if (error) return badRequest(needs089(error.message));
+      return ok();
+    }
+    case 'send_update': {
+      const sent = await sendWorkUpdate(db, id, { note: body.note });
+      if (!sent.ok) return badRequest(sent.error);
+      return ok({ to: sent.to, sent: sent.sent });
     }
     case 'send_report': {
       const sent = await sendCompletionReport(db, id, { email: body.email, note: body.note, pdf: body.pdf, data: body.data, closeDeal: body.close_deal, invoiceId: body.invoice_id });

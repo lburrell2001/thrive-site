@@ -7,6 +7,7 @@ import { supabasePortal } from '@/lib/supabasePortal';
 import { loadMyDocuments } from '@/lib/portalDocuments';
 import { FileViewer, downloadUrl, fileBadge, type ViewFile } from '../../ProtectedPreview';
 import { portalTrack } from '@/lib/portalTrack';
+import { byDay, dallasToday, dayLabel, hoursText, totalMinutes } from '@/lib/workLog';
 
 interface DbStage    { key: string; label: string; }
 interface DbProject  { id: string; name: string; status: string; progress: number; color: string; stages?: DbStage[]; archived?: boolean; }
@@ -15,6 +16,7 @@ type DbFile = ViewFile;
 interface DbProposal { id: string; name: string; file_url: string; signed_file_url: string | null; status: string; project_id?: string; }
 interface DbMilestone { id: string; title: string; due_date: string; color: string; completed: boolean; project_name?: string; }
 interface DbRequest  { id: string; title: string; description?: string; type: string; status: string; priority: string; project_name?: string; created_at: string; }
+interface DbWorkLog  { id: string; project_id: string; worked_on: string; minutes: number; description: string; created_at: string; }
 interface DbActivity { id: string; text: string; dot_color: string; created_at: string; project_name?: string; }
 
 const F = {
@@ -78,11 +80,16 @@ export default function ProgressPage() {
   const [showArchived, setShowArchived] = useState(false);
   // Completion reports Thrive has sent (migration 052), newest first.
   const [reports, setReports] = useState<{ project_id: string; sent_at: string; data: ReportData }[]>([]);
+  // The work log Thrive shares: what was done each day, with the hours (migration 089).
+  const [workLog, setWorkLog] = useState<DbWorkLog[]>([]);
+  // ?project=<id> (the work update email's link) opens that project.
+  const [openId, setOpenId] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const { data: { user } } = await supabasePortal.auth.getUser();
     if (!user) return;
     setUserId(user.id);
+    setOpenId(new URLSearchParams(window.location.search).get('project'));
     const [projRes, invRes, docs, msRes, reqRes, actRes] = await Promise.all([
       supabasePortal.from('portal_projects').select('*').eq('client_id', user.id).order('created_at', { ascending: false }),
       supabasePortal.from('portal_invoices').select('*').eq('client_id', user.id).order('invoice_date', { ascending: false }),
@@ -103,6 +110,8 @@ export default function ProgressPage() {
     setLoading(false);
     portalApi<{ reports: { project_id: string; sent_at: string; data: ReportData }[] }>('/api/portal/reports')
       .then((r) => setReports(r.reports)).catch(() => { /* none yet */ });
+    portalApi<{ entries: DbWorkLog[] }>('/api/portal/work-log')
+      .then((r) => setWorkLog(r.entries)).catch(() => { /* none yet */ });
   }, []);
 
   // Load after the first paint (setting state straight from an effect re-renders synchronously).
@@ -116,6 +125,8 @@ export default function ProgressPage() {
       milestones: milestones.filter(m => m.project_name === proj.name),
       requests:   requests.filter(r => r.project_name === proj.name),
       activity:   activity.filter(a => a.project_name === proj.name),
+      workLog:    workLog.filter(e => e.project_id === proj.id),
+      open:       openId === proj.id,
       // One report per invoice (newest first, so a resend replaces the older copy).
       reports:    reports.filter(r => r.project_id === proj.id)
         .filter((r, i, all) => all.findIndex(o => o.project_id === r.project_id && (o.data.invoice_id ?? null) === (r.data.invoice_id ?? null)) === i)
@@ -203,13 +214,15 @@ export default function ProgressPage() {
 }
 
 // ── Project Card ──────────────────────────────────────────────────────────────
-function ProjectCard({ proj, archived = false, userId, onRefresh, invoices, files, proposals, milestones, requests, activity, reports }: {
+function ProjectCard({ proj, archived = false, userId, onRefresh, invoices, files, proposals, milestones, requests, activity, reports, workLog, open }: {
   proj: DbProject; archived?: boolean; userId: string | null; onRefresh: () => void;
   invoices: DbInvoice[]; files: DbFile[]; proposals: DbProposal[];
   milestones: DbMilestone[]; requests: DbRequest[]; activity: DbActivity[];
-  reports: ReportData[];
+  reports: ReportData[]; workLog: DbWorkLog[]; open: boolean;
 }) {
-  const [expanded, setExpanded]     = useState(false);
+  const [expanded, setExpanded]     = useState(open);
+  const [allDays, setAllDays]       = useState(false);
+  const cardRef = useCallback((el: HTMLDivElement | null) => { if (el && open) el.scrollIntoView({ behavior: 'smooth', block: 'start' }); }, [open]);
   const [payingId, setPayingId]     = useState<string | null>(null);
   const [payError, setPayError]     = useState('');
   const [showReqForm, setShowReqForm] = useState(false);
@@ -228,6 +241,12 @@ function ProjectCard({ proj, archived = false, userId, onRefresh, invoices, file
   const STAGES      = proj.stages?.length ? proj.stages : DEFAULT_STAGES;
   const activeIdx   = STAGES.findIndex(s => s.key === proj.status);
   const totalItems  = invoices.length + files.length + proposals.length + milestones.length + requests.length;
+  const logDays     = byDay(workLog);
+  const logTotal    = totalMinutes(workLog);
+  // Monday to today, Dallas time.
+  const weekStart   = (() => { const d = new Date(`${dallasToday()}T12:00:00`); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return d.toISOString().slice(0, 10); })();
+  const logWeek     = totalMinutes(workLog.filter(e => e.worked_on >= weekStart));
+  const shownDays   = allDays ? logDays : logDays.slice(0, 7);
 
   async function handlePay(inv: DbInvoice) {
     void portalTrack('action', { label: `Started paying invoice ${inv.invoice_number}` });
@@ -264,7 +283,7 @@ function ProjectCard({ proj, archived = false, userId, onRefresh, invoices, file
   const inp: React.CSSProperties = { border: '1.5px solid #e5e5e5', borderRadius: 8, padding: '8px 12px', fontFamily: F.inter, fontSize: 13, outline: 'none', width: '100%', boxSizing: 'border-box', background: '#fff', color: '#0a0a0a' };
 
   return (
-    <div style={{ background: '#fff', borderRadius: 16, border: expanded ? `2px solid ${dimAccent}` : '1px solid #e5e5e5', overflow: 'hidden', opacity: archived ? 0.8 : 1, transition: 'border-color .15s' }}>
+    <div ref={cardRef} style={{ background: '#fff', borderRadius: 16, border: expanded ? `2px solid ${dimAccent}` : '1px solid #e5e5e5', overflow: 'hidden', opacity: archived ? 0.8 : 1, transition: 'border-color .15s' }}>
       {/* Accent bar */}
       <div style={{ height: 4, background: dimAccent }} />
 
@@ -296,6 +315,7 @@ function ProjectCard({ proj, archived = false, userId, onRefresh, invoices, file
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 6 }}>
             <span style={{ fontFamily: F.inter, fontSize: 12, color: '#808080' }}>{pct}% complete</span>
             {totalItems > 0 && <span style={{ fontFamily: F.inter, fontSize: 12, color: '#bfbfbf' }}>· {totalItems} item{totalItems !== 1 ? 's' : ''}</span>}
+            {logTotal > 0 && <span style={{ fontFamily: F.inter, fontSize: 12, color: '#808080' }}>· {hoursText(logTotal)} of work logged</span>}
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
@@ -334,6 +354,42 @@ function ProjectCard({ proj, archived = false, userId, onRefresh, invoices, file
               <span style={{ fontFamily: F.inter, fontSize: 11, color: '#bfbfbf' }}>100%</span>
             </div>
           </div>
+
+          {/* Work log: what was done each day, with the hours */}
+          {logDays.length > 0 && (
+            <div className="proj-section" style={{ padding: '20px 24px' }}>
+              <SectionLabel label="Work Log" />
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginBottom: 14 }}>
+                <span style={{ fontFamily: F.inter, fontSize: 13, fontWeight: 700, color: '#fff', background: '#3943b7', padding: '4px 12px', borderRadius: 999 }}>{hoursText(logTotal)} total</span>
+                {logWeek > 0 && <span style={{ fontFamily: F.inter, fontSize: 13, fontWeight: 700, color: '#141414', background: '#0cf574', padding: '4px 12px', borderRadius: 999 }}>{hoursText(logWeek)} this week</span>}
+                <span style={{ fontFamily: F.inter, fontSize: 13, color: '#808080', padding: '4px 0' }}>{logDays.length} day{logDays.length === 1 ? '' : 's'} of work</span>
+              </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                {shownDays.map(d => (
+                  <div key={d.day} style={{ border: '1px solid #f2f2f2', borderRadius: 10, padding: '12px 16px', background: '#fafafa' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, marginBottom: 6 }}>
+                      <span style={{ fontFamily: F.inter, fontSize: 14, fontWeight: 700, color: '#0a0a0a' }}>{dayLabel(d.day)}</span>
+                      <span style={{ fontFamily: F.inter, fontSize: 12, fontWeight: 700, color: '#fff', background: '#141414', padding: '2px 10px', borderRadius: 999, whiteSpace: 'nowrap' }}>{hoursText(d.minutes)}</span>
+                    </div>
+                    <ul style={{ margin: 0, padding: 0, listStyle: 'none', display: 'flex', flexDirection: 'column', gap: 6 }}>
+                      {d.entries.map(e => (
+                        <li key={e.id} style={{ display: 'flex', gap: 10, alignItems: 'baseline' }}>
+                          <span style={{ fontFamily: F.inter, fontSize: 14, color: '#0a0a0a', flex: 1, whiteSpace: 'pre-wrap' }}>{e.description}</span>
+                          {d.entries.length > 1 && <span style={{ fontFamily: F.inter, fontSize: 12, color: '#808080', whiteSpace: 'nowrap' }}>{hoursText(e.minutes)}</span>}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+              {logDays.length > 7 && (
+                <button type="button" onClick={() => setAllDays(v => !v)}
+                  style={{ marginTop: 10, fontFamily: F.inter, fontSize: 13, fontWeight: 700, color: '#0a0a0a', background: '#fff', border: '1.5px solid #e5e5e5', borderRadius: 999, padding: '6px 14px', cursor: 'pointer' }}>
+                  {allDays ? 'Show the last 7 days' : `Show all ${logDays.length} days`}
+                </button>
+              )}
+            </div>
+          )}
 
           {/* Invoices */}
           <div className="proj-section" style={{ padding: '20px 24px' }}>

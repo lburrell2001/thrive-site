@@ -4,6 +4,7 @@
 // client's progress bar), social growth — starting stats when it opens,
 // ending stats at the end, the change worked out — and the completion reports:
 // one per invoice, listing that invoice's items (done dates from the checklist).
+// The work log (089) records each day's work and hours for the client.
 
 import { use, useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
@@ -15,6 +16,8 @@ import { Toast, useToast } from '../../proposals/Toast';
 import { DEFAULT_METRICS, PLATFORMS, growth, hasEndingStats, hasStartingStats, titleKey, type Metric, type ProjectTask, type SocialAccount } from '@/lib/projectWork';
 import { changeText, type ReportData } from '@/lib/reportPDF';
 import { formatLineMoney } from '@/lib/lineItems';
+import type { WorkLogEntry } from '@/lib/workLog';
+import WorkLogCard from '../WorkLogCard';
 
 type Data = {
   project: { id: string; name: string; kind: string | null; status: string; progress: number; completed_at: string | null; crm_deal_id: string | null; created_at: string };
@@ -26,6 +29,8 @@ type Data = {
   estimates: { id: string; estimate_number: string; title: string; total_cents: number; status: string; accepted_at: string | null; lines: number }[];
   deal: { id: string; title: string; stage: string; closed_at: string | null; monthly_cents: number | null } | null;
   started_at: string;
+  log: WorkLogEntry[];
+  log_ready: boolean;
 };
 
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Chicago' }).format(new Date());
@@ -81,16 +86,19 @@ export default function ProjectWorkPage({ params }: { params: Promise<{ id: stri
     return () => { cancelled = true; };
   }, [id]);
 
-  async function act(body: Record<string, unknown>, done?: string) {
+  async function act(body: Record<string, unknown>, done?: string): Promise<boolean> {
     setBusy(true);
+    let saved = false;
     try {
       await apiSend(`/api/work/${id}`, 'POST', body);
       if (done) show(done);
+      saved = true;
       await load();
     } catch (e) {
       show(e instanceof Error ? e.message : 'Could not save', 'error');
     }
     setBusy(false);
+    return saved;
   }
 
   if (error) return <div className={w.page}><p className={k.error}>{error}</p><Link href="/admin/work" className={k.back}>← Work in progress</Link></div>;
@@ -250,6 +258,8 @@ export default function ProjectWorkPage({ params }: { params: Promise<{ id: stri
           )}
         </section>
       </div>
+
+      <WorkLogCard log={data.log} tasks={tasks} ready={data.log_ready} busy={busy} clientEmail={client.email} act={act} />
 
       <section className={k.card} style={{ marginTop: 16 }}>
         <div className={k.cardHead}>

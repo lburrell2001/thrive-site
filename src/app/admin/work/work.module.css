@@ -145,3 +145,47 @@
 .pickMain strong { font-size: 14px; }
 .pickOn .pickMain span { color: #d4d4d4; }
 .pickOn .flagDone { background: #fff; color: #141414; }
+
+/* ── Work log (089) ── */
+
+.logForm { display: grid; grid-template-columns: 160px 150px minmax(0, 1fr); gap: 10px; align-items: start; margin-bottom: 8px; }
+.logForm label { display: grid; gap: 4px; }
+.logWide { grid-column: 1 / -1; }
+@media (max-width: 760px) { .logForm { grid-template-columns: 1fr 1fr; } .logForm > :nth-child(3) { grid-column: 1 / -1; } }
+
+.chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+.chip {
+  padding: 2px 9px; border: 1px solid var(--a-border, #e6e6e6); border-radius: 999px;
+  background: #fff; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer;
+}
+.chip:hover { border-color: #141414; }
+.chipOn, .chipOn:hover { background: #141414; border-color: #141414; color: #fff; }
+
+.logOptions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; margin-bottom: 4px; }
+.logOptions select { max-width: 320px; }
+
+.logTotals { display: flex; flex-wrap: wrap; gap: 6px; }
+.pillBlue, .pillGreen, .pillBlack {
+  padding: 3px 11px; border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap;
+}
+.pillBlue { background: #3943b7; color: #fff; }
+.pillGreen { background: #0cf574; color: #141414; }
+.pillBlack { background: #141414; color: #fff; }
+
+.update { display: grid; gap: 8px; margin: 16px 0 4px; padding: 14px; border-radius: 16px; background: #f6f6f6; }
+.update p { margin: 0; font-size: 13px; }
+
+.days { display: grid; gap: 10px; margin-top: 16px; }
+.day { border: 1px solid var(--a-border, #e6e6e6); border-radius: 16px; overflow: hidden; }
+.dayHead { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 9px 14px; background: #f6f6f6; font-size: 14px; font-weight: 700; }
+.entries { list-style: none; margin: 0; padding: 0; }
+.entry { display: grid; grid-template-columns: 70px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 10px 14px; border-top: 1px solid #f0f0f0; font-size: 13.5px; }
+.entry:first-child { border-top: 0; }
+.entryHours { font-weight: 700; }
+.entryText { display: grid; gap: 4px; min-width: 0; white-space: pre-wrap; }
+.entryMeta { display: flex; flex-wrap: wrap; gap: 6px; font-size: 11.5px; color: #6b6b6b; white-space: normal; }
+.entryMeta .flag, .entryMeta .flagDone, .entryMeta .flagGreen { font-size: 10.5px; }
+.entryActions { display: flex; gap: 2px; }
+.textBtn { border: 0; background: none; padding: 4px 6px; font: inherit; font-size: 12px; font-weight: 600; color: #6b6b6b; cursor: pointer; border-radius: 999px; }
+.textBtn:hover { background: #141414; color: #fff; }
+.editEntry { display: grid; gap: 8px; padding: 12px 14px; border-top: 1px solid #f0f0f0; background: #fafafa; }
