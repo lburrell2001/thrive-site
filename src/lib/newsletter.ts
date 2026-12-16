@@ -202,6 +202,11 @@ export async function audienceFor(
       if (!n.audience_tag) return [];
       query = query.contains('tags', [n.audience_tag]);
     }
+    if (n.audience === 'picked_clients') {
+      // Ticked one by one in the editor; still only clients.
+      if (!n.audience_contact_ids?.length) return [];
+      query = query.in('id', n.audience_contact_ids);
+    }
   } else if (OUTREACH.includes(n.audience)) {
     // Not subscribers, but never anyone who said no.
     query = query.or('newsletter_status.is.null,newsletter_status.neq.unsubscribed');

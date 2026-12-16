@@ -64,7 +64,7 @@ type Who = 'subscribers' | 'active_clients' | 'prospects' | 'contacts';
 const AUDIENCE: Record<string, string> = {
   subscribers: 'Subscribers', clients: 'Subscribed clients', leads: 'Subscribed leads', tag: 'Subscribers with a tag',
   prospects: 'All prospects', prospect_tag: 'Prospects with a tag', contacts: 'Hand-picked',
-  active_clients: 'Clients with work in progress', all_clients: 'All clients', client_tag: 'Clients with a tag',
+  active_clients: 'Clients with work in progress', all_clients: 'All clients', client_tag: 'Clients with a tag', picked_clients: 'Picked clients',
 };
 const STATUS_PILL: Record<Row['status'], string> = { draft: w.pillMuted, scheduled: w.pillProspect, sending: w.pillBlue, sent: w.pillClient, failed: w.pillLead };
 const ROW_COLUMNS = 'minmax(0,1fr) 170px 90px 150px';
@@ -300,7 +300,7 @@ function NewEmailDialog({ contactIds, templates, onClose, onCreated }: {
 
   const options: { value: Who; label: string; note: string; disabled?: boolean }[] = [
     { value: 'subscribers', label: 'Newsletter subscribers', note: 'People who signed up. You can narrow to clients, leads or a tag in the editor.' },
-    { value: 'active_clients', label: 'Clients', note: 'Your clients, subscribed or not: those with work in progress, or switch to all clients or a tag in the editor.' },
+    { value: 'active_clients', label: 'Clients', note: 'Your clients, subscribed or not: those with work in progress, or switch to all clients, a tag or pick them one by one in the editor.' },
     { value: 'prospects', label: 'Prospects', note: 'Everyone on the Prospects list (or a tag of them). Replies turn them into leads.' },
     { value: 'contacts', label: `Hand-picked${contactIds.length ? ` (${contactIds.length})` : ''}`, note: contactIds.length ? 'The people you selected.' : 'Select people on the Prospects page first.', disabled: !contactIds.length },
   ];

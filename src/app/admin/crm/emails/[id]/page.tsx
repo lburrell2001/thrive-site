@@ -46,6 +46,7 @@ const AUDIENCES: { group: string; options: { value: Audience; label: string }[] 
     { value: 'active_clients', label: 'Clients with work in progress' },
     { value: 'all_clients', label: 'All clients (past and current)' },
     { value: 'client_tag', label: 'Clients with a tag' },
+    { value: 'picked_clients', label: 'Pick clients one by one' },
   ] },
   { group: 'Outreach', options: [
     { value: 'prospects', label: 'All prospects' },
@@ -368,14 +369,17 @@ export default function EmailEditor({ params }: { params: Promise<{ id: string }
                 ))}
               </div>
             )}
-            {reach && reach.sample.length > 0 && draft.audience !== 'contacts' && (
+            {draft.audience === 'picked_clients' && (
+              <ClientPicker newsletterId={id} ids={draft.audience_contact_ids} locked={locked} onChange={(ids) => set('audience_contact_ids', ids)} />
+            )}
+            {reach && reach.sample.length > 0 && draft.audience !== 'contacts' && draft.audience !== 'picked_clients' && (
               <p className={w.muted} style={{ margin: 0, fontSize: 12.5 }}>
                 {reach.sample.map((x) => x.name).join(', ')}{reach.count > reach.sample.length ? ` and ${reach.count - reach.sample.length} more` : ''}
               </p>
             )}
             <p className={w.muted} style={{ margin: 0, fontSize: 12.5, lineHeight: 1.5 }}>
               {clientUpdate
-                ? `${draft.audience === 'active_clients' ? 'Clients with a portal project that isn’t archived or a won deal still running. ' : draft.audience === 'all_clients' ? 'Everyone with a portal login or a won deal. ' : ''}Clients get it whether or not they subscribed to the newsletter. Anyone who unsubscribed is never included, and replies are logged on them and forwarded to you.`
+                ? `${draft.audience === 'active_clients' ? 'Clients with a portal project that isn’t archived or a won deal still running. ' : draft.audience === 'all_clients' ? 'Everyone with a portal login or a won deal. ' : draft.audience === 'picked_clients' ? 'Only the clients you tick. ' : ''}Clients get it whether or not they subscribed to the newsletter. Anyone who unsubscribed is never included, and replies are logged on them and forwarded to you.`
                 : outreach
                 ? 'Nobody who unsubscribed is ever included. Each person’s replies are logged on them and forwarded to you; a prospect who replies becomes a New lead.'
                 : 'Only people who subscribed are included.'}
@@ -496,6 +500,71 @@ export default function EmailEditor({ params }: { params: Promise<{ id: string }
           </div>
         </>
       )}
+    </div>
+  );
+}
+
+type ClientRow = { id: string; name: string; email: string; company: string | null };
+
+/** Tick the clients an email goes to: everyone with a portal login or a won deal, searchable. */
+function ClientPicker({ newsletterId, ids, locked, onChange }: {
+  newsletterId: string; ids: string[]; locked: boolean; onChange: (ids: string[]) => void;
+}) {
+  const [all, setAll] = useState<ClientRow[] | null>(null);
+  const [active, setActive] = useState<string[]>([]);
+  const [q, setQ] = useState('');
+  const seeded = useRef(ids.length > 0);
+
+  useEffect(() => {
+    let cancelled = false;
+    const list = (audience: string) => apiGet<{ people?: ClientRow[] }>(`/api/newsletters/${newsletterId}/audience?audience=${audience}&full=1`).then((r) => r.people ?? []);
+    Promise.all([list('all_clients'), list('active_clients')])
+      .then(([everyone, working]) => {
+        if (cancelled) return;
+        setAll([...everyone].sort((a, b) => a.name.localeCompare(b.name)));
+        setActive(working.map((c) => c.id));
+        // A fresh pick starts with the clients who have work in progress ticked.
+        if (!seeded.current) { seeded.current = true; onChange(working.map((c) => c.id)); }
+      })
+      .catch(() => { if (!cancelled) setAll([]); });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [newsletterId]);
+
+  if (!all) return <p className={w.muted} style={{ margin: 0, fontSize: 12.5 }}>Loading your clients…</p>;
+  if (!all.length) return <p className={w.muted} style={{ margin: 0, fontSize: 12.5 }}>No clients with an email yet.</p>;
+
+  const chosen = new Set(ids);
+  const needle = q.trim().toLowerCase();
+  const shown = needle ? all.filter((c) => `${c.name} ${c.company ?? ''} ${c.email}`.toLowerCase().includes(needle)) : all;
+  const toggle = (id: string, on: boolean) => onChange(on ? [...ids, id] : ids.filter((x) => x !== id));
+
+  return (
+    <div style={{ display: 'grid', gap: 8 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+        <strong style={{ fontSize: 13 }}>{ids.filter((x) => all.some((c) => c.id === x)).length} of {all.length} ticked</strong>
+        {!locked && (
+          <>
+            <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => onChange(all.map((c) => c.id))}>All</button>
+            <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => onChange(active)} disabled={!active.length}>Work in progress</button>
+            <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => onChange([])}>None</button>
+          </>
+        )}
+      </div>
+      {all.length > 8 && <input className={p.input} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search clients" aria-label="Search clients" />}
+      <div style={{ maxHeight: 280, overflowY: 'auto', border: '1px solid #e6e6e6', borderRadius: 12 }}>
+        {shown.map((c) => (
+          <label key={c.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', borderBottom: '1px solid #f0f0f0', cursor: locked ? 'default' : 'pointer', fontSize: 13 }}>
+            <input type="checkbox" checked={chosen.has(c.id)} disabled={locked} onChange={(e) => toggle(c.id, e.target.checked)} style={{ width: 16, height: 16, accentColor: '#e50586' }} />
+            <span style={{ flex: 1, minWidth: 0 }}>
+              <strong>{c.name}</strong>{c.company ? ` · ${c.company}` : ''}
+              <span className={w.muted} style={{ display: 'block', fontSize: 12 }}>{c.email}</span>
+            </span>
+            {active.includes(c.id) && <span className={`${w.pill} ${w.pillClient}`}>Work in progress</span>}
+          </label>
+        ))}
+        {!shown.length && <p className={w.muted} style={{ margin: 0, padding: 12, fontSize: 12.5 }}>No client matches “{q}”.</p>}
+      </div>
     </div>
   );
 }

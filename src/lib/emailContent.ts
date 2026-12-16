@@ -19,15 +19,15 @@ export type EmailStyle = 'personal' | 'designed';
 
 /** Who an email to many people goes to. */
 export type Audience = 'subscribers' | 'clients' | 'leads' | 'tag' | 'prospects' | 'prospect_tag' | 'contacts'
-  | 'all_clients' | 'active_clients' | 'client_tag';
+  | 'all_clients' | 'active_clients' | 'client_tag' | 'picked_clients';
 
 /** Audiences of people who never subscribed: they get the outreach footer line. */
 export const OUTREACH: Audience[] = ['prospects', 'prospect_tag', 'contacts'];
 
 /** Client updates: every client (subscribed or not, never anyone who unsubscribed), with the client footer line. */
-export const CLIENT_AUDIENCES: Audience[] = ['all_clients', 'active_clients', 'client_tag'];
+export const CLIENT_AUDIENCES: Audience[] = ['all_clients', 'active_clients', 'client_tag', 'picked_clients'];
 
-export const ALL_AUDIENCES: Audience[] = ['subscribers', 'clients', 'leads', 'tag', 'prospects', 'prospect_tag', 'contacts', 'all_clients', 'active_clients', 'client_tag'];
+export const ALL_AUDIENCES: Audience[] = ['subscribers', 'clients', 'leads', 'tag', 'prospects', 'prospect_tag', 'contacts', 'all_clients', 'active_clients', 'client_tag', 'picked_clients'];
 
 /** The footer line for an audience. */
 export const reasonFor = (a: Audience): string =>

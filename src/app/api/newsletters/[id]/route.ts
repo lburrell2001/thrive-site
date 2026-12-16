@@ -12,7 +12,7 @@ const updateSchema = z.object({
   preheader: z.string().max(200),
   body: z.string().max(60_000),
   style: z.enum(['designed', 'personal']).nullable(),
-  audience: z.enum(['subscribers', 'clients', 'leads', 'tag', 'prospects', 'prospect_tag', 'contacts', 'all_clients', 'active_clients', 'client_tag']),
+  audience: z.enum(['subscribers', 'clients', 'leads', 'tag', 'prospects', 'prospect_tag', 'contacts', 'all_clients', 'active_clients', 'client_tag', 'picked_clients']),
   audience_contact_ids: z.array(z.string().uuid()).max(2000),
   audience_tag: z.string().trim().max(40).nullable().transform((v) => v || null),
   blocks: blocksSchema,

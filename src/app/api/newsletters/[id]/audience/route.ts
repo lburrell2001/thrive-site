@@ -8,7 +8,7 @@ import { ALL_AUDIENCES } from '@/lib/emailContent';
 const AUDIENCES: Audience[] = ALL_AUDIENCES;
 
 /**
- * How many people ?audience= (with ?tag=, or ?ids=a,b,c for hand-picked)
+ * How many people (?full=1 lists them all) ?audience= (with ?tag=, or ?ids=a,b,c for hand-picked)
  * reaches, and the first few of them, so the editor can show who it is.
  */
 export async function GET(req: Request) {
@@ -21,6 +21,11 @@ export async function GET(req: Request) {
   const people = await audienceFor(auth.db, { audience, audience_tag: url.searchParams.get('tag'), audience_contact_ids: ids });
   return NextResponse.json({
     ok: true,
-    data: { count: people.length, sample: people.slice(0, 6).map((p) => ({ id: p.id, name: p.name || p.email, company: p.company })) },
+    data: {
+      count: people.length,
+      sample: people.slice(0, 6).map((p) => ({ id: p.id, name: p.name || p.email, company: p.company })),
+      // ?full=1: everyone, for the editor's client picker.
+      ...(url.searchParams.get('full') ? { people: people.map((p) => ({ id: p.id, name: p.name || p.email, email: p.email, company: p.company })) } : {}),
+    },
   });
 }
