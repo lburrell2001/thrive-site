@@ -5,6 +5,8 @@
 // portal questionnaire page and the admin editor's live preview.
 
 import { UPLOAD_ACCEPT, isMulti, type AnswerValue, type Question, type UploadedFile } from '@/lib/questionnaires';
+import { cleanSwatches } from '@/lib/colorPalettes';
+import PaletteEditor from '@/components/palette/PaletteEditor';
 import s from './questionnaire.module.css';
 
 export default function QuestionField({ q, value, disabled, missing, uploading, onChange, onUpload, onRemove }: {
@@ -75,6 +77,10 @@ export default function QuestionField({ q, value, disabled, missing, uploading, 
           })}
         </div>
       );
+      break;
+    case 'color_palette':
+      // Saved like typing (debounced): dragging the picker fires many changes.
+      field = <PaletteEditor idPrefix={fid} value={cleanSwatches(value)} disabled={disabled} onChange={(next) => onChange(next.length ? next : null, true)} />;
       break;
     case 'file_upload': {
       const files = Array.isArray(value) ? (value as unknown as UploadedFile[]) : [];

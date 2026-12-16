@@ -22,6 +22,8 @@ import { STAGE_COLOR, avatarColor, initials, timeAgo } from './crm/shared';
 import type { ReminderPreview, ReminderResult, ReminderTarget } from '@/lib/reminders';
 import type { AdminSummary } from '@/types/adminSummary';
 import type { WorkRow } from './work/WorkLine';
+import { PaletteView } from '@/components/palette/PaletteEditor';
+import type { PaletteStatus, Swatch } from '@/lib/colorPalettes';
 import { CRM_STAGES, STAGE_LABEL, type CrmToday } from '@/types/crm';
 
 function greeting() {
@@ -48,6 +50,11 @@ interface WaitingAssets {
   status: 'open' | 'submitted'; done: number; total: number; due_date: string | null; created_at: string; submitted_at: string | null;
 }
 
+interface WaitingPalette {
+  id: string; client_id: string; client_name: string | null; company_name: string | null; title: string;
+  kind: 'request' | 'proposal'; status: PaletteStatus; colors: Swatch[]; created_at: string; responded_at: string | null;
+}
+
 export default function AdminHome() {
   const { openContact, contacts, version, refresh, notify } = useCrm();
   const [summary, setSummary] = useState<AdminSummary | null>(null);
@@ -57,6 +64,7 @@ export default function AdminHome() {
   const [sendingDigest, setSendingDigest] = useState(false);
   const [waitingQs, setWaitingQs] = useState<WaitingQuestionnaire[]>([]);
   const [waitingAssets, setWaitingAssets] = useState<WaitingAssets[]>([]);
+  const [waitingPalettes, setWaitingPalettes] = useState<WaitingPalette[]>([]);
   const [work, setWork] = useState<WorkRow[]>([]);
   // Contracts waiting to be signed (078).
   const [unsigned, setUnsigned] = useState<{ id: string; title: string; client_name: string | null; email: string | null; crm_contact_id: string | null; sent_at: string; status: string; held_invoices: number }[]>([]);
@@ -111,6 +119,13 @@ export default function AdminHome() {
     apiGet<{ requests: WaitingAssets[] }>('/api/admin/asset-requests')
       .then((r) => setWaitingAssets(r.requests))
       .catch(() => setWaitingAssets([]));
+  }, [version]);
+
+  // Color palettes (088): answered ones to look at, open ones waiting on the client.
+  useEffect(() => {
+    apiGet<{ palettes: WaitingPalette[] }>('/api/admin/color-palettes')
+      .then((r) => setWaitingPalettes(r.palettes))
+      .catch(() => setWaitingPalettes([]));
   }, [version]);
 
   useEffect(() => {
@@ -209,6 +224,7 @@ export default function AdminHome() {
           { id: 'contracts', title: 'Contracts to sign', count: unsigned.length, link: { href: '/admin/contracts', label: 'Contracts' }, note: 'Pay stays locked until they sign' },
           { id: 'invoices', title: 'Unpaid invoices', count: d.unpaidInvoices.length, hot: d.unpaidTotals.overdue_cents > 0, link: { href: '/admin/invoices', label: 'Invoices' } },
           { id: 'questionnaires', title: 'Questionnaires waiting', count: waitingQs.length, link: { href: '/admin/questionnaires', label: 'Questionnaires' } },
+          { id: 'palettes', title: 'Color palettes', count: waitingPalettes.length, hot: waitingPalettes.some((x) => x.status !== 'open'), note: 'Answered ones first: approve theirs or send a new version' },
           { id: 'assets', title: 'Files requested', count: waitingAssets.length, hot: waitingAssets.some((a) => a.status === 'submitted'), note: 'Sent back ones first: check them and mark received' },
           { id: 'quiet', title: 'Gone quiet', count: today.quiet.length, note: 'Open deals, nothing in 2+ weeks' },
           { id: 'reviews', title: 'Reviews', count: d.reviewsToApprove.length + d.reviewCandidates.length, link: { href: '/admin/reviews', label: 'Reviews' } },
@@ -376,6 +392,20 @@ export default function AdminHome() {
                   <span className={w.itemWhen}>{timeAgo(a.submitted_at ?? a.created_at)}</span>
                   {(a.status === 'open' || a.done < a.total) && <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => setReminding({ title: `Remind about ${a.title}`, target: { kind: 'asset_request', id: a.id } })}>Remind</button>}
                   {a.status !== 'open' && <button type="button" className={`${p.btn} ${p.btnSmall} ${p.btnPrimary}`} onClick={() => openClient(a.client_id)}>Check</button>}
+                </div>
+              ))}
+                      </>),
+          palettes: (<>
+              {waitingPalettes.map((x) => (
+                <div key={x.id} className={w.item} style={{ cursor: 'default', alignItems: 'center' }}>
+                  <button type="button" className={w.itemMain} style={{ all: 'unset', flex: 1, minWidth: 0, cursor: 'pointer' }} onClick={() => openClient(x.client_id)}>
+                    <span className={w.itemTitle}>{x.company_name || x.client_name || 'Client'} · {x.title}</span>
+                    <span className={w.itemSub}>{x.status === 'submitted' ? 'They sent a palette' : x.status === 'declined' ? 'They declined yours' : x.kind === 'request' && !x.colors.length ? 'Waiting on their colors' : 'Waiting on their approval'}</span>
+                    {x.colors.length > 0 && <span style={{ display: 'block', marginTop: 6 }}><PaletteView colors={x.colors} size="sm" /></span>}
+                  </button>
+                  <span className={w.itemWhen}>{timeAgo(x.responded_at ?? x.created_at)}</span>
+                  {x.status === 'open' && <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => setReminding({ title: `Remind about ${x.title}`, target: { kind: 'color_palette', id: x.id } })}>Remind</button>}
+                  {x.status !== 'open' && <button type="button" className={`${p.btn} ${p.btnSmall} ${p.btnPrimary}`} onClick={() => openClient(x.client_id)}>Look</button>}
                 </div>
               ))}
                       </>),

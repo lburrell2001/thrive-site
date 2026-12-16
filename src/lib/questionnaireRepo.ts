@@ -5,6 +5,7 @@
 // src/lib/questionnaires.ts.
 
 import 'server-only';
+import { cleanSwatches } from './colorPalettes';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { Resend } from 'resend';
 import { SITE_URL } from './seo';
@@ -523,6 +524,11 @@ function cleanValue(q: Question, value: unknown): AnswerValue {
     }
     case 'file_upload':
       throw new QuestionnaireError('Files are added with an upload');
+    case 'color_palette': {
+      if (!Array.isArray(value)) throw new QuestionnaireError('Expected a list of colors');
+      const colors = cleanSwatches(value);
+      return colors.length ? colors : null;
+    }
   }
 }
 

@@ -22,6 +22,8 @@ import { formatPhone, normalizePhone } from '@/lib/phone';
 import { isAnswered, isMulti, missingRequired, type AnswerValue, type Question, type Questionnaire } from '@/lib/questionnaires';
 import { ThriveIcon, type ThriveIconName } from '@/app/_site/ThriveIcons';
 import SmsOptInLabel from '../../../components/SmsOptInLabel';
+import PaletteEditor from '@/components/palette/PaletteEditor';
+import { cleanSwatches } from '@/lib/colorPalettes';
 import s from './welcome.module.css';
 
 /** An open questionnaire: its visible sections and any answers so far. */
@@ -574,6 +576,9 @@ function WelcomeQuestion({ q, value, missing, onChange }: {
       break;
     case 'file_upload':
       field = <p className={s.note}>You can upload files for this one from Onboarding in your portal.</p>;
+      break;
+    case 'color_palette':
+      field = <PaletteEditor idPrefix={id} value={cleanSwatches(value)} onChange={(next) => onChange(next.length ? next : null, true)} />;
       break;
   }
   const labelled = ['short_text', 'long_text', 'url', 'date'].includes(q.type);

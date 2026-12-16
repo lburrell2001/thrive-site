@@ -19,6 +19,7 @@ export const MAIN_TOUR: TourStep[] = [
   { target: nav('/portal/onboarding'), nav: true, title: 'Onboarding', body: 'Questionnaires and first steps for your project. Your answers save as you go, so you can come back to them.' },
   { target: nav('/portal/progress'), nav: true, title: 'My Projects', body: 'Each project’s progress, files, milestones and requests. Completion reports land here when a project wraps up.' },
   { target: nav('/portal/assets'), nav: true, title: 'File Requests', body: 'When I need logos, photos or copy from you, the list lands here. Upload, paste a link, or tell me you don’t have it.' },
+  { target: nav('/portal/colors'), nav: true, title: 'Color Palettes', body: 'Palettes I put together for you to approve, or a color picker to show me the colors you have in mind.' },
   { target: nav('/portal/proposals'), nav: true, title: 'Proposals', body: 'Read your proposals and sign them here. Signing sets up your invoice straight away.' },
   { target: nav('/portal/vault'), nav: true, title: 'Secure Vault', body: 'Share website, hosting or social logins safely, instead of texting or emailing passwords.' },
   { target: nav('/portal/invoices'), nav: true, title: 'Billing', body: 'Your invoices: accept or decline them, download PDFs and pay by card.' },
@@ -81,6 +82,14 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
     tour: [
       { target: { button: '↑ Upload files', up: 2 }, title: 'One item at a time', body: 'Upload files, paste a share link, add a note, or tell me you don’t have it. Everything saves as you go.' },
       { target: { button: 'Send' }, title: 'Send it over', body: 'When it’s all there, press Send and I’m told straight away. Forgot something? Add it and send the update.' },
+    ],
+  },
+  '/portal/colors': {
+    name: 'Color Palettes',
+    tips: ['Approve a palette, or tell me what isn’t working.', 'Make your own version: start from mine or from scratch.', 'Have hex codes already? Type them in.'],
+    tour: [
+      { target: { button: 'Approve' }, title: 'Your palette', body: 'Approve it if you love it, or tap Not for me and tell me why.' },
+      { target: { button: 'Make my own' }, title: 'Show me your colors', body: 'Pick your own with the color picker, starting from mine or from scratch, then send it to me.' },
     ],
   },
   '/portal/vault': {

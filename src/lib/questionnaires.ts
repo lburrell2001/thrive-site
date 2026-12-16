@@ -6,6 +6,10 @@
 // optional sections for them; the client's answers live in
 // questionnaire_answers, each with a copy of the question text they saw.
 // Tables: migration 046. Server side: src/lib/questionnaireRepo.ts.
+// color_palette (088): the client builds a palette with the color picker;
+// the answer is [{ hex, name }] (src/lib/colorPalettes.ts).
+
+import { isSwatchList, paletteText, type Swatch } from './colorPalettes';
 
 export const SERVICE_TYPES = {
   about_you: 'About You',
@@ -29,6 +33,7 @@ export const QUESTION_TYPES = {
   url: 'Link',
   date: 'Date',
   file_upload: 'File upload',
+  color_palette: 'Color palette',
 } as const;
 export type QuestionType = keyof typeof QUESTION_TYPES;
 
@@ -85,7 +90,7 @@ export type Questionnaire = {
 export type UploadedFile = { path: string; name: string; size: number; type: string; url?: string };
 
 /** What an answer's value holds, by question type. */
-export type AnswerValue = string | string[] | boolean | UploadedFile[] | null;
+export type AnswerValue = string | string[] | boolean | UploadedFile[] | Swatch[] | null;
 
 /** The sections a client sees: optional ones only when switched on for them. */
 export function visibleSections(sections: Section[], includeOptional: string[]): Section[] {
@@ -104,6 +109,7 @@ export function answerText(value: AnswerValue | undefined): string {
   if (!isAnswered(value)) return '—';
   if (typeof value === 'boolean') return value ? 'Yes' : 'No';
   if (typeof value === 'string') return value.trim();
+  if (isSwatchList(value)) return paletteText(value);
   return (value as (string | UploadedFile)[]).map((v) => (typeof v === 'string' ? v : v.name)).join(', ');
 }
 

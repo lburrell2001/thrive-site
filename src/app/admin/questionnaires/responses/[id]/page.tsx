@@ -15,6 +15,8 @@ import {
   type AnswerValue, type AssignmentStatus, type Questionnaire, type UploadedFile,
 } from '@/lib/questionnaires';
 import q from '../../questionnaires.module.css';
+import { PaletteView } from '@/components/palette/PaletteEditor';
+import { isSwatchList } from '@/lib/colorPalettes';
 
 type Detail = {
   assignment: {
@@ -109,7 +111,8 @@ export default function QuestionnaireResponses() {
             {s.questions.map((x) => {
               const a = d.answers[x.id];
               const edited = a && a.snapshot && a.snapshot !== x.prompt;
-              const files = Array.isArray(a?.value) && a!.value.length && typeof a!.value[0] === 'object' ? (a!.value as UploadedFile[]) : null;
+              const palette = isSwatchList(a?.value) ? a!.value : null;
+              const files = !palette && Array.isArray(a?.value) && a!.value.length && typeof a!.value[0] === 'object' ? (a!.value as UploadedFile[]) : null;
               return (
                 <div key={x.id} className={q.answer}>
                   <p className={q.answerQ}>
@@ -117,7 +120,9 @@ export default function QuestionnaireResponses() {
                     {x.is_required && <span className={q.reqDot}> *</span>}
                     {x.is_archived && <span className={q.archivedTag}>Removed question</span>}
                   </p>
-                  {files
+                  {palette
+                    ? <div style={{ margin: '6px 0 0' }}><PaletteView colors={palette} /></div>
+                    : files
                     ? <ul className={q.files}>{files.map((f) => <li key={f.path}><a href={f.url} target="_blank" rel="noreferrer">{f.name}</a></li>)}</ul>
                     : <p className={`${q.answerA} ${isAnswered(a?.value) ? '' : q.answerBlank}`}>{answerText(a?.value)}</p>}
                   {edited && <span className={q.edited}>You’ve edited this question since they answered. It now reads: “{x.prompt}”</span>}

@@ -1,0 +1,79 @@
+/* Color palette picker and strip (migration 088). Brand rules: black pill
+   buttons, no all-caps, Poppins from the page. */
+
+.editor { display: grid; gap: 14px; }
+
+.strip {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 8px;
+}
+.stripSm { grid-template-columns: repeat(auto-fill, 28px); gap: 4px; }
+.stripSm .swatch { height: 28px; min-height: 0; border-radius: 8px; }
+
+.swatch {
+  position: relative; min-height: 96px; border-radius: 16px;
+  border: 1px solid rgba(0, 0, 0, 0.12);
+  display: flex; align-items: flex-end; padding: 10px; box-sizing: border-box;
+  font: inherit; text-align: left;
+}
+.swatchBtn { cursor: pointer; transition: transform 0.12s ease; }
+.swatchBtn:hover { transform: translateY(-2px); }
+.swatchBtn:focus-visible { outline: 3px solid #3943b7; outline-offset: 2px; }
+.swatchOn { box-shadow: 0 0 0 3px #ffffff, 0 0 0 6px #0a0a0a; }
+
+.label { display: grid; gap: 1px; min-width: 0; }
+.name { font-size: 12.5px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hex { font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
+
+.addTile {
+  min-height: 96px; border-radius: 16px; border: 2px dashed #bfbfbf; background: #ffffff;
+  display: grid; place-content: center; justify-items: center; gap: 4px;
+  font: inherit; font-size: 12.5px; font-weight: 600; color: #0a0a0a; cursor: pointer;
+}
+.addTile:hover { border-color: #0a0a0a; }
+
+.panel {
+  border: 1px solid #e2e2e2; border-radius: 18px; padding: 14px; background: #ffffff;
+  display: grid; gap: 12px;
+}
+.pickRow { display: flex; gap: 14px; flex-wrap: wrap; align-items: stretch; }
+.picker {
+  position: relative; width: 120px; min-height: 104px; border-radius: 16px; flex-shrink: 0;
+  border: 1px solid rgba(0, 0, 0, 0.12); display: grid; place-items: end start; padding: 10px;
+  cursor: pointer; font-size: 12.5px; font-weight: 600; box-sizing: border-box;
+}
+.picker input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; border: 0; padding: 0; }
+.picker:focus-within { outline: 3px solid #3943b7; outline-offset: 2px; }
+
+.fields { flex: 1 1 200px; display: grid; gap: 8px; }
+.field { display: grid; gap: 4px; font-size: 12.5px; font-weight: 600; }
+.input {
+  font: inherit; font-size: 15px; padding: 9px 12px; border-radius: 12px; border: 1px solid #cfcfcf;
+  background: #ffffff; color: #0a0a0a; width: 100%; box-sizing: border-box;
+}
+.input:focus { outline: 2px solid #0a0a0a; outline-offset: 0; }
+
+.ideas { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.ideasLabel { font-size: 12.5px; color: #595959; margin-right: 2px; }
+.idea {
+  display: inline-flex; align-items: center; gap: 6px; font: inherit; font-size: 13px; font-weight: 600;
+  border: 1px solid #cfcfcf; background: #ffffff; color: #0a0a0a; border-radius: 999px; padding: 5px 12px 5px 6px; cursor: pointer;
+}
+.idea:hover { border-color: #0a0a0a; }
+.ideaDot { width: 18px; height: 18px; border-radius: 999px; border: 1px solid rgba(0, 0, 0, 0.15); }
+
+.actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.small {
+  font: inherit; font-size: 13px; font-weight: 600; border-radius: 999px; padding: 6px 14px;
+  border: 1px solid #0a0a0a; background: #ffffff; color: #0a0a0a; cursor: pointer;
+}
+.small:disabled { opacity: 0.35; cursor: default; }
+.remove { border-color: #e30585; color: #e30585; margin-left: auto; }
+
+.empty { margin: 0; font-size: 14px; color: #595959; }
+
+@media (max-width: 520px) {
+  .strip:not(.stripSm) { grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); }
+  .swatch, .addTile { min-height: 80px; }
+  .remove { margin-left: 0; }
+}

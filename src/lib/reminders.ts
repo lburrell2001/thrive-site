@@ -31,6 +31,8 @@ export const reminderTargetSchema = z.discriminatedUnion('kind', [
   z.object({ kind: z.literal('questionnaire'), id: z.string().uuid() }),
   // An asset request (075) still waiting on the client.
   z.object({ kind: z.literal('asset_request'), id: z.string().uuid() }),
+  // A color palette (088) waiting on the client: pick colors or approve hers.
+  z.object({ kind: z.literal('color_palette'), id: z.string().uuid() }),
   // A contract (078) waiting to be signed.
   z.object({ kind: z.literal('contract'), id: z.string().uuid() }),
   z.object({
@@ -303,6 +305,32 @@ async function prepare(db: SupabaseClient, target: ReminderTarget, site: string)
           ctaUrl: `${site}/portal/assets?r=${r.id}`,
           ctaLabel: 'Send the files',
           sms: `Friendly reminder, I still need a few files for ${r.title}${due}. Upload them in your client portal:`,
+        },
+      };
+    }
+
+    case 'color_palette': {
+      const { data: r } = await db.from('color_palettes').select('id, client_id, title, kind, status, colors').eq('id', target.id).maybeSingle();
+      if (!r) throw new ReminderError('Palette not found');
+      if (r.status !== 'open') throw new ReminderError('They’ve already answered this one');
+      const contact = await portalContact(db, r.client_id);
+      if (!contact) throw new ReminderError('Client not found');
+      const pick = r.kind === 'request' && !(Array.isArray(r.colors) && r.colors.length);
+      return {
+        contact,
+        targetType: 'color_palette',
+        targetId: r.id,
+        summary: `Color palette · ${r.title}`,
+        message: {
+          subject: `Reminder: ${pick ? 'pick your colors' : 'your color palette'} for ${r.title}`,
+          eyebrow: 'Friendly reminder',
+          headline: pick
+            ? `I’d still love to see the colors you have in mind for ${r.title}.`
+            : `Your color palette for ${r.title} is waiting for you. Approve it, or make your own version.`,
+          detail: 'It only takes a minute in your client portal.',
+          ctaUrl: `${site}/portal/colors?p=${r.id}`,
+          ctaLabel: pick ? 'Pick your colors' : 'See the palette',
+          sms: `Friendly reminder, your color palette for ${r.title} is waiting in your client portal:`,
         },
       };
     }

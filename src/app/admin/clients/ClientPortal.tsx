@@ -13,6 +13,7 @@ import w from '../crm/workspace.module.css';
 import { usePortalReminder, lastRemindedLabel } from '../ReminderDialog';
 import QuestionnairesSection from './QuestionnairesSection';
 import AssetRequestsSection from './AssetRequestsSection';
+import ColorPalettesSection from './ColorPalettesSection';
 import ProjectIntake from './ProjectIntake';
 import PortalSetup from './PortalSetup';
 import PortalActivity from './PortalActivity';
@@ -474,6 +475,8 @@ function ProfileTab({ clientId, data, api, onRefresh }: { clientId: string; data
       </div>
       <Divider />
       <AssetRequestsSection clientId={clientId} projects={data.projects} reminders={data.reminders} remind={remind} />
+      <Divider />
+      <ColorPalettesSection clientId={clientId} projects={data.projects} reminders={data.reminders} remind={remind} />
       <Divider />
       <OnboardingTab clientId={clientId} data={data} api={api} onRefresh={onRefresh} />
     </div>
