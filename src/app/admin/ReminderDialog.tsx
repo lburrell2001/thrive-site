@@ -1,7 +1,7 @@
 'use client';
 
-// The reminder dialog, shared by the client admin page (invoices, uploaded
-// proposals, onboarding, custom messages) and the proposal builder list.
+// The reminder dialog: every Remind button (invoices, proposals, contracts,
+// questionnaires, file requests, palettes, onboarding) and Message client.
 //
 // It opens on a preview from the server — who the reminder goes to and which
 // channels are actually possible — so admin never picks "Text" for a client
@@ -10,43 +10,21 @@
 import { useCallback, useEffect, useState } from 'react';
 import type { ReminderPreview, ReminderResult, ReminderTarget } from '@/lib/reminders';
 import { formatPhone } from '@/lib/phone';
-
-const FONT = `var(--font-inter), 'Inter', sans-serif`;
-const PINK = '#e50586';
-const DARK = '#0a0a0a';
-
-const input: React.CSSProperties = {
-  border: '1.5px solid #e5e5e5', borderRadius: 8, padding: '9px 12px', fontFamily: FONT,
-  fontSize: 14, outline: 'none', width: '100%', boxSizing: 'border-box', background: '#fff', color: DARK,
-};
-const label: React.CSSProperties = {
-  fontFamily: FONT, fontSize: 12.5, fontWeight: 600, color: '#2b2b2b',
-  display: 'block', marginBottom: 5,
-};
-
-function button(variant: 'primary' | 'ghost', disabled?: boolean): React.CSSProperties {
-  return {
-    fontFamily: FONT, fontSize: 13, fontWeight: 700, borderRadius: 8, padding: '9px 18px',
-    cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.5 : 1,
-    ...(variant === 'primary'
-      ? { background: PINK, color: '#fff', border: 'none' }
-      : { background: '#fff', color: DARK, border: '1.5px solid #e5e5e5' }),
-  };
-}
+import p from './proposals/proposals.module.css';
+import s from './crm/crm.module.css';
 
 function when(iso: string) {
   return new Date(iso).toLocaleString('en-US', { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
 function StatusLine({ channel, status, to, error }: { channel: string; status: string; to: string | null; error: string | null }) {
-  const color = status === 'sent' ? '#141414' : status === 'failed' ? PINK : '#808080';
   const text =
     status === 'sent' ? `sent${to ? ` to ${channel === 'Text' ? formatPhone(to) : to}` : ''}`
-    : status === 'failed' ? `failed — ${error ?? 'unknown error'}`
-    : error ? `not sent — ${error}` : 'not sent';
+    : status === 'failed' ? `failed: ${error ?? 'unknown error'}`
+    : error ? `not sent: ${error}` : 'not sent';
   return (
-    <div style={{ fontFamily: FONT, fontSize: 13, color }}>
-      <strong>{channel}:</strong> {text}
+    <div style={{ fontSize: 13.5, color: status === 'failed' ? 'var(--a-danger)' : status === 'sent' ? '#111' : '#808080' }}>
+      <strong>{channel}</strong> {text}
     </div>
   );
 }
@@ -63,7 +41,15 @@ export interface ReminderDialogProps {
   onSent?: () => void;
 }
 
-export function ReminderDialog({ title, custom, loadPreview, send, saveContact, onClose, onSent }: ReminderDialogProps) {
+/**
+ * What a reminder or message says and how it goes (email, a text where they
+ * agreed to texts), then what happened. The body of ReminderDialog, and the
+ * "Write" tab of the contact panel's message composer.
+ */
+export function ReminderBody({ custom, loadPreview, send, saveContact, onClose, onSent, onBusy }: Omit<ReminderDialogProps, 'title'> & {
+  /** Sending: the dialog shouldn't close on Escape or a click outside. */
+  onBusy?: (busy: boolean) => void;
+}) {
   const [preview, setPreview] = useState<ReminderPreview | null>(null);
   const [loadError, setLoadError] = useState('');
   const [email, setEmail] = useState(false);
@@ -85,13 +71,13 @@ export function ReminderDialog({ title, custom, loadPreview, send, saveContact, 
     let cancelled = false;
     (async () => {
       try {
-        const p = await loadPreview();
+        const pv = await loadPreview();
         if (cancelled) return;
         setLoadError('');
-        setPreview(p);
-        setEmail(Boolean(p.email));
-        setSms(p.smsAvailable);
-        setPhone(p.phone ? formatPhone(p.phone) : '');
+        setPreview(pv);
+        setEmail(Boolean(pv.email));
+        setSms(pv.smsAvailable);
+        setPhone(pv.phone ? formatPhone(pv.phone) : '');
       } catch (e) {
         if (!cancelled) setLoadError(e instanceof Error ? e.message : 'Could not load reminder');
       }
@@ -99,14 +85,8 @@ export function ReminderDialog({ title, custom, loadPreview, send, saveContact, 
     return () => { cancelled = true; };
   }, [loadPreview, reloadKey]);
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !sending) onClose(); };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, sending]);
-
   async function handleSend() {
-    setSending(true); setError('');
+    setSending(true); onBusy?.(true); setError('');
     try {
       const r = await send({ channels: { email, sms }, note: note.trim() || undefined, subject: custom ? subject.trim() : undefined });
       setResult(r);
@@ -114,7 +94,7 @@ export function ReminderDialog({ title, custom, loadPreview, send, saveContact, 
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not send');
     }
-    setSending(false);
+    setSending(false); onBusy?.(false);
   }
 
   async function handleSaveContact() {
@@ -137,126 +117,112 @@ export function ReminderDialog({ title, custom, loadPreview, send, saveContact, 
 
   const canSend = !sending && (email || sms) && (!custom || (subject.trim() && note.trim()));
 
-  return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-      onClick={(e) => { if (e.target === e.currentTarget && !sending) onClose(); }}
-      style={{ position: 'fixed', inset: 0, background: 'rgba(10,10,10,.45)', zIndex: 1000, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }}
-    >
-      <div style={{ background: '#fff', borderRadius: 12, width: '100%', maxWidth: 480, maxHeight: '90vh', overflowY: 'auto', boxShadow: '0 20px 60px rgba(0,0,0,.25)' }}>
-        <div style={{ height: 3, background: PINK, borderRadius: '12px 12px 0 0' }} />
-        <div style={{ padding: '20px 22px 22px', display: 'flex', flexDirection: 'column', gap: 14 }}>
-          <div>
-            <div style={{ fontFamily: FONT, fontSize: 17, fontWeight: 800, color: DARK }}>{title}</div>
-            {preview && (
-              <div style={{ fontFamily: FONT, fontSize: 13, color: '#808080', marginTop: 2 }}>
-                {preview.summary} · to {preview.recipient || 'client'}
-              </div>
-            )}
-          </div>
+  if (loadError) return <p style={{ color: 'var(--a-danger)', fontSize: 13.5 }}>{loadError}</p>;
+  if (!preview) return <p className={s.eventMeta}>Loading…</p>;
 
-          {loadError && <div style={{ fontFamily: FONT, fontSize: 13, color: PINK }}>{loadError}</div>}
-          {!preview && !loadError && <div style={{ fontFamily: FONT, fontSize: 13, color: '#bfbfbf' }}>Loading…</div>}
-
-          {preview && result && (
-            <>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, background: '#f9f9f9', borderRadius: 8, padding: '12px 14px' }}>
-                <StatusLine channel="Email" {...result.email} />
-                <StatusLine channel="Text" {...result.sms} />
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
-                <button type="button" style={button('primary')} onClick={onClose}>Done</button>
-              </div>
-            </>
-          )}
-
-          {preview && !result && (
-            <>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                <span style={label}>Send by</span>
-                <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontFamily: FONT, fontSize: 14, color: preview.email ? DARK : '#bfbfbf' }}>
-                  <input type="checkbox" checked={email} disabled={!preview.email} onChange={(e) => setEmail(e.target.checked)} />
-                  Email {preview.email ? <span style={{ color: '#808080' }}>· {preview.email}</span> : '· no email on file'}
-                </label>
-                <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontFamily: FONT, fontSize: 14, color: preview.smsAvailable ? DARK : '#bfbfbf' }}>
-                  <input type="checkbox" checked={sms} disabled={!preview.smsAvailable} onChange={(e) => setSms(e.target.checked)} />
-                  Text {preview.smsAvailable
-                    ? <span style={{ color: '#808080' }}>· {formatPhone(preview.phone)}</span>
-                    : `· ${preview.smsBlockedReason?.toLowerCase()}`}
-                </label>
-              </div>
-
-              {canEditContact && (
-                <div style={{ border: '1px dashed #e5e5e5', borderRadius: 8, padding: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>
-                  <span style={label}>Mobile number</span>
-                  <input style={input} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="(555) 123-4567" inputMode="tel" />
-                  <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontFamily: FONT, fontSize: 13, color: DARK }}>
-                    <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} style={{ marginTop: 2 }} />
-                    They agreed to receive text messages from Thrive Creative Studios
-                  </label>
-                  <div>
-                    <button type="button" style={button('ghost', savingContact || !phone.trim())} disabled={savingContact || !phone.trim()} onClick={handleSaveContact}>
-                      {savingContact ? 'Saving…' : 'Save number'}
-                    </button>
-                  </div>
-                </div>
-              )}
-
-              {custom && (
-                <div>
-                  <span style={label}>Subject</span>
-                  <input style={input} value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={160} placeholder="Quick question about your project" />
-                </div>
-              )}
-
-              <div>
-                <span style={label}>{custom ? 'Message' : 'Personal note (optional)'}</span>
-                <textarea
-                  style={{ ...input, minHeight: 84, resize: 'vertical' }}
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  maxLength={600}
-                  placeholder={custom ? 'Write your message…' : 'Just checking in — let me know if you have any questions!'}
-                />
-                {sms && (
-                  <div style={{ fontFamily: FONT, fontSize: 11, color: '#bfbfbf', marginTop: 4 }}>
-                    The note is included in the text, so keep it short.
-                  </div>
-                )}
-              </div>
-
-              {preview.history.length > 0 && (
-                <div>
-                  <span style={label}>Past reminders</span>
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-                    {preview.history.map((h) => (
-                      <div key={h.id} style={{ fontFamily: FONT, fontSize: 12, color: '#808080' }}>
-                        {when(h.created_at)} ·{' '}
-                        {[
-                          h.email_status !== 'skipped' && `email ${h.email_status}`,
-                          h.sms_status !== 'skipped' && `text ${h.sms_status}`,
-                        ].filter(Boolean).join(', ') || 'nothing sent'}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {error && <div style={{ fontFamily: FONT, fontSize: 13, color: PINK }}>{error}</div>}
-
-              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
-                <button type="button" style={button('ghost', sending)} disabled={sending} onClick={onClose}>Cancel</button>
-                <button type="button" style={button('primary', !canSend)} disabled={!canSend} onClick={handleSend}>
-                  {sending ? 'Sending…' : custom ? 'Send message' : 'Send reminder'}
-                </button>
-              </div>
-            </>
-          )}
+  if (result) {
+    return (
+      <>
+        <div style={{ display: 'grid', gap: 6, background: '#f6f6f6', borderRadius: 14, padding: '12px 14px' }}>
+          <StatusLine channel="Email" {...result.email} />
+          <StatusLine channel="Text" {...result.sms} />
         </div>
+        <p className={s.eventMeta} style={{ marginTop: 8 }}>It’s on their timeline.</p>
+        <div className={s.modalActions}>
+          <button type="button" className={`${p.btn} ${p.btnPrimary}`} onClick={onClose}>Done</button>
+        </div>
+      </>
+    );
+  }
+
+  return (
+    <div style={{ display: 'grid', gap: 14 }}>
+      <p className={s.eventMeta} style={{ margin: 0 }}>{preview.summary} · to {preview.recipient || 'client'}</p>
+
+      <div className={s.kindPicker} role="group" aria-label="Send by" style={{ margin: 0 }}>
+        <button type="button" aria-pressed={email} disabled={!preview.email} className={`${p.filterChip} ${email ? p.filterChipOn : ''}`} onClick={() => setEmail((v) => !v)}
+          title={preview.email ?? 'No email on file'}>
+          {email ? '✓ ' : ''}Email{preview.email ? ` · ${preview.email}` : ' · none on file'}
+        </button>
+        <button type="button" aria-pressed={sms} disabled={!preview.smsAvailable} className={`${p.filterChip} ${sms ? p.filterChipOn : ''}`} onClick={() => setSms((v) => !v)}
+          title={preview.smsAvailable ? formatPhone(preview.phone) : preview.smsBlockedReason ?? ''}>
+          {sms ? '✓ ' : ''}Text{preview.smsAvailable ? ` · ${formatPhone(preview.phone)}` : ` · ${preview.smsBlockedReason?.toLowerCase() ?? 'not available'}`}
+        </button>
+      </div>
+
+      {canEditContact && (
+        <div style={{ border: '1px dashed var(--a-border, #e5e5e5)', borderRadius: 14, padding: 12, display: 'grid', gap: 8 }}>
+          <span className={s.miniLabel}>Mobile number</span>
+          <input className={p.input} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="(555) 123-4567" inputMode="tel" />
+          <label style={{ display: 'flex', gap: 8, alignItems: 'flex-start', fontSize: 13 }}>
+            <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} style={{ marginTop: 2 }} />
+            They agreed to receive text messages from Thrive Creative Studios
+          </label>
+          <div>
+            <button type="button" className={`${p.btn} ${p.btnSmall}`} disabled={savingContact || !phone.trim()} onClick={handleSaveContact}>
+              {savingContact ? 'Saving…' : 'Save number'}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {custom && (
+        <label>
+          <span className={s.miniLabel}>Subject</span>
+          <input className={p.input} value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={160} placeholder="Quick question about your project" autoFocus />
+        </label>
+      )}
+
+      <label>
+        <span className={s.miniLabel}>{custom ? 'Message' : 'Personal note (optional)'}</span>
+        <textarea className={p.textarea} style={{ minHeight: 96 }} value={note} onChange={(e) => setNote(e.target.value)} maxLength={600}
+          placeholder={custom ? 'Write your message…' : 'Just checking in. Let me know if you have any questions!'} />
+        {sms && <span className={s.eventMeta}>The {custom ? 'message' : 'note'} goes in the text too, so keep it short.</span>}
+      </label>
+
+      {preview.history.length > 0 && (
+        <div>
+          <span className={s.miniLabel}>Sent before</span>
+          <div style={{ display: 'grid', gap: 3 }}>
+            {preview.history.map((h) => (
+              <span key={h.id} className={s.eventMeta}>
+                {when(h.created_at)} ·{' '}
+                {[h.email_status !== 'skipped' && `email ${h.email_status}`, h.sms_status !== 'skipped' && `text ${h.sms_status}`].filter(Boolean).join(', ') || 'nothing sent'}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {error && <p style={{ color: 'var(--a-danger)', fontSize: 13.5, margin: 0 }}>{error}</p>}
+
+      <div className={s.modalActions} style={{ marginTop: 0 }}>
+        <button type="button" className={p.btn} disabled={sending} onClick={onClose}>Cancel</button>
+        <button type="button" className={`${p.btn} ${p.btnPrimary}`} disabled={!canSend} onClick={handleSend}>
+          {sending ? 'Sending…' : custom ? 'Send message' : 'Send reminder'}
+        </button>
       </div>
     </div>
+  );
+}
+
+/** Remind (invoices, proposals, questionnaires, files, palettes, contracts) and Message client, everywhere. */
+export function ReminderDialog({ title, ...rest }: ReminderDialogProps) {
+  const [busy, setBusy] = useState(false);
+  const { onClose } = rest;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !busy) onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose, busy]);
+  return (
+    <>
+      <div className={s.backdrop} style={{ zIndex: 60 }} onClick={() => { if (!busy) onClose(); }} />
+      <div className={s.modal} style={{ zIndex: 61, width: 'min(520px, calc(100vw - 32px))' }} role="dialog" aria-modal="true" aria-label={title}>
+        <h2 className={s.modalTitle}>{title}</h2>
+        <ReminderBody {...rest} onBusy={setBusy} />
+      </div>
+    </>
   );
 }
 

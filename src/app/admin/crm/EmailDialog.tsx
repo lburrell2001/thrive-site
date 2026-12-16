@@ -22,8 +22,10 @@ interface Loaded {
   draft: ProspectDraft | null;
 }
 
-export function EmailDialog({ contactId, onClose, onDone }: {
+export function EmailDialog({ contactId, onClose, onDone, onBack }: {
   contactId: string;
+  /** Opened from the message composer: back to its other ways of reaching them. */
+  onBack?: () => void;
   onClose: () => void;
   /** Sent, scheduled or saved: the dialog is finished; show this message. */
   onDone: (message: string) => void;
@@ -107,6 +109,15 @@ export function EmailDialog({ contactId, onClose, onDone }: {
       setError(e instanceof Error ? e.message : 'Could not save the draft');
       setBusy('');
     }
+  }
+
+  // Back to the composer: keep what was written as their draft, quietly.
+  async function goBack() {
+    if (busy || !onBack) return;
+    if (touched && template) {
+      try { await saveDraft(draft?.status === 'scheduled' ? draft.scheduled_at : null); } catch { /* the draft is a convenience */ }
+    }
+    onBack();
   }
 
   async function schedule() {
@@ -195,6 +206,11 @@ export function EmailDialog({ contactId, onClose, onDone }: {
       <div className={s.modal} style={{ zIndex: 61, width: 'min(1120px, calc(100vw - 32px))' }} role="dialog" aria-modal="true" aria-labelledby="prospect-title">
         <h2 id="prospect-title" className={s.modalTitle}>
           Email {info ? info.contact.name || info.contact.email : ''}
+          {onBack && (
+            <button type="button" className={`${p.btn} ${p.btnSmall}`} style={{ marginLeft: 12, verticalAlign: 'middle' }} onClick={() => void goBack()}>
+              ← Write or text instead
+            </button>
+          )}
         </h2>
         {!info || !templates ? (
           <p className={s.eventMeta}>{loadError || 'Loading…'}</p>

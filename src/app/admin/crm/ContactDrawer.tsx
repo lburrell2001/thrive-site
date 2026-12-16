@@ -11,8 +11,6 @@ import { useRouter } from 'next/navigation';
 import p from '../proposals/proposals.module.css';
 import s from './crm.module.css';
 import { apiGet, apiSend, formatDate, formatMoneyCents } from '../proposals/adminApi';
-import { ReminderDialog } from '../ReminderDialog';
-import type { ReminderPreview, ReminderResult } from '@/lib/reminders';
 import { formatPhone } from '@/lib/phone';
 import {
   ACTIVITY_KINDS,
@@ -28,7 +26,7 @@ import {
 import { LIFECYCLE_LABEL, STAGE_COLOR, avatarColor, initials, lifecycleOf, parseDollars, timeAgo, todayIso } from './shared';
 import w from './workspace.module.css';
 import { ReviewRequestDialog } from './ReviewRequestDialog';
-import { EmailDialog } from './EmailDialog';
+import { MessageComposer, type ComposerMode } from './MessageComposer';
 import { ClientPortal } from '../clients/ClientPortal';
 import { runContactAction } from './contactActions';
 import { FitBadge, FitSection } from './FitScore';
@@ -117,8 +115,8 @@ export function ContactDrawer({ id, focusDealId, initialTab, onClose, onChanged,
   const router = useRouter();
   const [detail, setDetail] = useState<CrmContactDetail | null>(null);
   const [loadError, setLoadError] = useState('');
-  const [messaging, setMessaging] = useState(false);
-  const [prospecting, setProspecting] = useState(false);
+  // The message composer (Write · From a template · Google Voice text).
+  const [composing, setComposing] = useState<ComposerMode | null>(null);
   const [tabState, setTab] = useState<DrawerTab>(initialTab ?? 'overview');
   const asked = tabState === 'client' ? 'projects' : tabState;
   // Projects and Money are only for portal clients; anyone else opens on Overview.
@@ -154,10 +152,10 @@ export function ContactDrawer({ id, focusDealId, initialTab, onClose, onChanged,
   }, [id, reload, onChanged]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !messaging && !prospecting) onClose(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !composing) onClose(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, messaging, prospecting]);
+  }, [onClose, composing]);
 
   const save = useCallback(async (patch: Partial<CrmContact>, okMessage?: string) => {
     try {
@@ -186,11 +184,6 @@ export function ContactDrawer({ id, focusDealId, initialTab, onClose, onChanged,
       return false;
     }
   }, [notify, onChanged, reload]);
-
-  const loadPreview = useCallback(
-    () => apiSend<ReminderPreview>('/api/admin', 'POST', { action: 'reminder_preview', target: { kind: 'crm_contact', id } }),
-    [id],
-  );
 
   async function startProposal(dealId?: string) {
     setBusy('proposal');
@@ -292,20 +285,13 @@ export function ContactDrawer({ id, focusDealId, initialTab, onClose, onChanged,
               </div>
 
               <div className={s.actions}>
-                <button type="button" className={`${p.btn} ${p.btnSmall} ${p.btnPrimary}`} onClick={() => setProspecting(true)} disabled={!c.email}>
-                  ✉ Email
-                </button>
-                <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => setMessaging(true)} disabled={!c.email && !c.phone && !c.portal_client_id}>
-                  Quick message
+                <button type="button" className={`${p.btn} ${p.btnSmall} ${p.btnPrimary}`} onClick={() => setComposing('write')} disabled={!c.email && !c.phone && !c.portal_client_id}
+                  title="Email, text or a template email: one place, all on their timeline">
+                  ✉ Message
                 </button>
                 <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => { setTab('activity'); setLogKind('call'); setCallRequest((n) => n + 1); }}>
                   ☏ Log call
                 </button>
-                {c.phone && (
-                  <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => { setTab('activity'); setLogKind('text'); setCallRequest((n) => n + 1); }}>
-                    ✆ Text
-                  </button>
-                )}
                 {(c.instagram || c.facebook) && (
                   <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => { setTab('activity'); setLogKind('dm'); setCallRequest((n) => n + 1); }}>
                     💬 Log DM
@@ -468,32 +454,16 @@ export function ContactDrawer({ id, focusDealId, initialTab, onClose, onChanged,
         )}
       </aside>
 
-      {prospecting && c && (
-        <EmailDialog
+      {composing && c && (
+        <MessageComposer
           contactId={id}
-          onClose={() => setProspecting(false)}
-          onDone={(message) => { setProspecting(false); notify(message); void reload(); onChanged(); }}
-        />
-      )}
-
-      {messaging && c && (
-        <ReminderDialog
-          title={`Message ${c.name || c.email}`}
-          custom
-          loadPreview={loadPreview}
-          send={(input) =>
-            apiSend<ReminderResult>('/api/admin', 'POST', {
-              action: 'send_reminder',
-              target: { kind: 'crm_contact', id, subject: input.subject },
-              channels: input.channels,
-              note: input.note,
-            })
-          }
-          saveContact={async (proposalClientId, phone, smsOptIn) => {
-            await apiSend(`/api/proposal-clients/${proposalClientId}`, 'PATCH', { phone, sms_opt_in: smsOptIn });
-          }}
-          onClose={() => setMessaging(false)}
-          onSent={() => { void reload(); onChanged(); }}
+          name={c.name || c.email || 'them'}
+          email={c.email}
+          phone={c.phone}
+          canWrite={Boolean(c.email || c.phone || c.portal_client_id)}
+          initialMode={composing}
+          onClose={() => setComposing(null)}
+          onDone={(message) => { if (message) notify(message); void reload(); onChanged(); }}
         />
       )}
     </>
