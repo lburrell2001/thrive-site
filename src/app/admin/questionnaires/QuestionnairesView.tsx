@@ -1,6 +1,7 @@
 'use client';
 
-// Clients → Questionnaires: every questionnaire, with its service, number of
+// Projects → Questionnaires tab (its own page until 2026-12-16;
+// /admin/questionnaires redirects to /admin/projects?tab=questionnaires): every questionnaire, with its service, number of
 // questions and an active switch (inactive ones can't be assigned). Create,
 // edit, duplicate, delete — a questionnaire a client already has is archived
 // instead, so their answers stay. Assign them from a client's Client tab.
@@ -19,7 +20,7 @@ type Row = {
   sections: number; questions: number; assigned: number; waiting: number;
 };
 
-export default function QuestionnairesAdmin() {
+export function QuestionnairesView() {
   const router = useRouter();
   const [rows, setRows] = useState<Row[] | null>(null);
   const [error, setError] = useState('');
@@ -72,15 +73,10 @@ export default function QuestionnairesAdmin() {
   }
 
   return (
-    <div className={w.page}>
-      <div className={w.head}>
-        <div>
-          <h1 className={w.title}>Questionnaires</h1>
-          <p className={w.sub}>Onboarding questionnaires clients fill out in their portal. Assign them from a client’s Client tab.</p>
-        </div>
-        <div className={w.headActions}>
-          <button type="button" className={`${p.btn} ${p.btnPrimary}`} onClick={() => setCreating((v) => !v)}>New questionnaire</button>
-        </div>
+    <div>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
+        <p className={w.sub} style={{ margin: 0 }}>Onboarding questionnaires clients fill out in their portal. Assign one from a client’s Details tab, or file it under a project from the project’s From the client tab.</p>
+        <button type="button" className={`${p.btn} ${p.btnPrimary}`} onClick={() => setCreating((v) => !v)}>New questionnaire</button>
       </div>
       {error && <p className={q.error}>{error}</p>}
       {toast && <p className={q.ok}>{toast}</p>}

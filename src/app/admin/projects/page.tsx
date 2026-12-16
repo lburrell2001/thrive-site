@@ -5,6 +5,7 @@
 // Active ones first by when they were last worked on; Finished and Archived
 // in their own tabs.
 
+import { QuestionnairesView } from '../questionnaires/QuestionnairesView';
 import { useEffect, useMemo, useState } from 'react';
 import w from '../crm/workspace.module.css';
 import p from '../proposals/proposals.module.css';
@@ -18,7 +19,15 @@ type View = 'active' | 'finished' | 'archived';
 export default function ProjectsPage() {
   const [rows, setRows] = useState<WorkRow[] | null>(null);
   const [error, setError] = useState('');
-  const [view, setView] = useState<View>('active');
+  // ?tab=questionnaires opens the questionnaires (merged in 2026-12-16).
+  const [view, setViewState] = useState<View | 'questionnaires'>(() =>
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === 'questionnaires' ? 'questionnaires' : 'active');
+  function setView(v: View | 'questionnaires') {
+    setViewState(v);
+    const url = new URL(window.location.href);
+    if (v === 'questionnaires') url.searchParams.set('tab', v); else url.searchParams.delete('tab');
+    window.history.replaceState(null, '', url);
+  }
   const [q, setQ] = useState('');
   // A week ago (Dallas days), set once on arrival.
   const [weekAgo] = useState(() => new Date(Date.now() - 7 * 86_400_000).toISOString().slice(0, 10));
@@ -39,7 +48,7 @@ export default function ProjectsPage() {
   }, [rows]);
 
   const needle = q.trim().toLowerCase();
-  const shown = groups[view].filter((r) => !needle || `${r.name} ${r.client}`.toLowerCase().includes(needle));
+  const shown = (view === 'questionnaires' ? [] : groups[view]).filter((r) => !needle || `${r.name} ${r.client}`.toLowerCase().includes(needle));
   const active = groups.active;
   const quiet = active.filter((r) => r.in_work && (!r.last_worked_on || r.last_worked_on < weekAgo)).length;
   const ready = active.filter((r) => r.progress >= 100).length;
@@ -54,7 +63,7 @@ export default function ProjectsPage() {
         </div>
       </div>
 
-      {rows && (
+      {rows && view !== 'questionnaires' && (
         <div className={w.statRow}>
           <div className={w.stat}><p className={w.statLabel}>Active</p><p className={w.statValue}>{active.length}</p></div>
           <div className={w.stat}><p className={w.statLabel}>Logged on active</p><p className={w.statValue}>{logged ? hoursText(logged) : '0'}</p></div>
@@ -70,9 +79,14 @@ export default function ProjectsPage() {
               {v === 'active' ? 'Active' : v === 'finished' ? 'Finished' : 'Archived'}{rows ? ` · ${groups[v].length}` : ''}
             </button>
           ))}
+          <button type="button" role="tab" aria-selected={view === 'questionnaires'} className={`${w.tab} ${view === 'questionnaires' ? w.tabOn : ''}`} onClick={() => setView('questionnaires')}>
+            Questionnaires
+          </button>
         </div>
-        <input className={p.input} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search projects or clients" aria-label="Search projects" />
+        {view !== 'questionnaires' && <input className={p.input} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search projects or clients" aria-label="Search projects" />}
       </div>
+
+      {view === 'questionnaires' ? <QuestionnairesView /> : <>
 
       {error && <p className={k.error}>{error}</p>}
       {rows === null && !error && <p className={w.muted}>Loading…</p>}
@@ -82,6 +96,7 @@ export default function ProjectsPage() {
         </div>
       )}
       {shown.length > 0 && <div className={k.list}>{shown.map((r) => <WorkLine key={r.id} row={r} />)}</div>}
+      </>}
     </div>
   );
 }

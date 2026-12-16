@@ -30,7 +30,7 @@ const ACTIONS = [
   { label: 'Price list', hint: 'Services, add-ons and fees for estimates', href: '/admin/price-list' },
   { label: 'Clients', hint: 'People with a won deal or a portal login', href: '/admin/crm/contacts?view=client' },
   { label: 'Projects', hint: 'Every client project: work log, progress, money, files, completion summary', href: '/admin/projects' },
-  { label: 'Questionnaires', hint: 'Onboarding questionnaires and responses', href: '/admin/questionnaires' },
+  { label: 'Questionnaires', hint: 'Onboarding questionnaires and responses', href: '/admin/projects?tab=questionnaires' },
   { label: 'Portal welcome', hint: 'Preview what new clients see first', href: '/admin/welcome-preview' },
   { label: 'Emails', hint: 'Newsletters, outreach, templates', href: '/admin/crm/emails' },
   { label: 'Campaigns', hint: 'Print and email, and what came of them', href: '/admin/crm/campaigns' },

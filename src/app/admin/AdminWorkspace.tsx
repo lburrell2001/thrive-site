@@ -33,7 +33,6 @@ const NAV: { group: string | null; items: NavItem[] }[] = [
   },
   { group: 'Clients & projects', items: [
     { href: '/admin/projects', label: 'Projects', icon: 'work' },
-    { href: '/admin/questionnaires', label: 'Questionnaires', icon: 'questionnaires' },
     { href: '/admin/subcontracts', label: 'Subcontracts', icon: 'subcontract' },
   ] },
   {
@@ -85,7 +84,10 @@ function setUrl(contact: string | null, deal: string | null, panel: string | nul
 }
 
 const isActive = (pathname: string, href: string) =>
-  href === '/admin' ? pathname === '/admin' : pathname === href || pathname.startsWith(`${href}/`);
+  href === '/admin' ? pathname === '/admin'
+  // Questionnaires are a tab of Projects; their editor and responses pages too.
+  : href === '/admin/projects' && pathname.startsWith('/admin/questionnaires') ? true
+  : pathname === href || pathname.startsWith(`${href}/`);
 
 export function AdminWorkspace({ children, onSignOut }: { children: React.ReactNode; onSignOut: () => void }) {
   const pathname = usePathname() ?? '';

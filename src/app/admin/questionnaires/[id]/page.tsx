@@ -166,7 +166,7 @@ export default function QuestionnaireEditor() {
     <div className={`${w.page} ${w.pageWide}`}>
       <div className={q.bar}>
         <div>
-          <Link href="/admin/questionnaires" className={w.muted} style={{ fontSize: 13, textDecoration: 'none' }}>← Questionnaires</Link>
+          <Link href="/admin/projects?tab=questionnaires" className={w.muted} style={{ fontSize: 13, textDecoration: 'none' }}>← Questionnaires</Link>
           <h1 className={w.title} style={{ margin: '4px 0 0' }}>{draft.title || 'Untitled'}</h1>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
