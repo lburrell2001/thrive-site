@@ -99,6 +99,8 @@ const action = z.discriminatedUnion('action', [
     description: z.string().trim().min(1, 'Say what you worked on').max(2000), task_id: z.string().uuid().nullable().default(null),
     shared: z.boolean().default(true), done: z.boolean().default(false),
     attachments: z.array(attachment).max(20).default([]), progress: progress.nullable().default(null),
+    /** Checklist items this work finished: ticked off with it. */
+    done_task_ids: z.array(z.string().uuid()).max(100).default([]),
   }),
   z.object({
     action: z.literal('update_log'), log_id: z.string().uuid(), worked_on: day.optional(), minutes: z.number().int().min(1).max(1440).optional(),
@@ -202,9 +204,10 @@ export async function POST(req: Request, { params }: Ctx) {
         minutes: body.minutes, description: body.description, shared: body.shared, ...extra,
       });
       if (error) return badRequest(/attachments|progress/.test(error.message) ? 'Run migration 092 in Supabase to add pictures, links and progress.' : needs089(error.message));
-      // "This finished it": tick the checklist item too.
-      if (body.task_id && body.done) {
-        await db.from('project_tasks').update({ done_at: new Date().toISOString() }).eq('id', body.task_id).eq('project_id', id).is('done_at', null);
+      // "Finished today": tick those checklist items too.
+      const finished = [...new Set([...body.done_task_ids, ...(body.task_id && body.done ? [body.task_id] : [])])];
+      if (finished.length) {
+        await db.from('project_tasks').update({ done_at: new Date().toISOString() }).in('id', finished).eq('project_id', id).is('done_at', null);
         await syncProjectProgress(db, id);
       }
       // "Move the progress bar to": wins over the checklist.

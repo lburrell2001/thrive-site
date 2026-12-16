@@ -6,7 +6,7 @@
 // one per invoice, listing that invoice's items (done dates from the checklist).
 // The work log (089) records each day's work and hours for the client.
 
-import { use, useCallback, useEffect, useState } from 'react';
+import { use, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import p from '../../proposals/proposals.module.css';
 import w from '../../crm/workspace.module.css';
@@ -50,6 +50,9 @@ export default function ProjectWorkPage({ params }: { params: Promise<{ id: stri
   const [picked, setPicked] = useState<string | null>(null);
   // The progress slider while it's being dragged (saved on release).
   const [dragging, setDragging] = useState<number | null>(null);
+  // The finish section: open by itself at 100%, or when opened.
+  const [openFinish, setOpenFinish] = useState<boolean | null>(null);
+  const committing = useRef(false);
   const { toast, show } = useToast();
 
   const load = useCallback(async () => {
@@ -183,6 +186,17 @@ export default function ProjectWorkPage({ params }: { params: Promise<{ id: stri
     setBusy(false);
   }
 
+  function commitProgress() {
+    if (dragging === null || committing.current) return;
+    const to = dragging;
+    if (to === project.progress) { setDragging(null); return; }
+    committing.current = true;
+    void act({ action: 'set_progress', progress: to }, to === 100 ? 'At 100%. Send the completion summary.' : `Progress set to ${to}%.`).then(() => { setDragging(null); committing.current = false; });
+  }
+
+  const finishing = project.progress === 100 && !project.completed_at && !sentForThis.length;
+  const finishOpen = openFinish ?? finishing;
+
   return (
     <div className={w.page}>
       <Link href="/admin/work" className={k.back}>← Work in progress</Link>
@@ -198,30 +212,33 @@ export default function ProjectWorkPage({ params }: { params: Promise<{ id: stri
             <span className={k.progressBig}>{pct}%</span>
             <input type="range" min={0} max={100} step={5} value={pct} disabled={busy} aria-label="Project progress"
               onChange={(e) => setDragging(Number(e.target.value))}
-              onPointerUp={() => { if (dragging !== null && dragging !== project.progress) void act({ action: 'set_progress', progress: dragging }, dragging === 100 ? 'At 100%. Send the completion summary below.' : `Progress set to ${dragging}%.`).then(() => setDragging(null)); else setDragging(null); }}
-              onKeyUp={() => { if (dragging !== null && dragging !== project.progress) void act({ action: 'set_progress', progress: dragging }).then(() => setDragging(null)); }} />
+              onPointerUp={commitProgress} onKeyUp={commitProgress} onBlur={commitProgress} />
           </div>
           <span className={w.muted} style={{ fontSize: 12.5 }}>
-            The client’s progress bar (the same one on their profile).
-            {tasks.length ? ` Checklist: ${done} of ${tasks.length} done. Ticking items moves it up.` : ''}
+            The client’s progress bar, the same one on their profile.
+            {tasks.length ? ` Checklist ${done} of ${tasks.length} done.` : ''}
             {data.log.length ? ` ${hoursText(totalMinutes(data.log))} logged.` : ''}
           </span>
         </div>
       </div>
 
-      {project.progress === 100 && !project.completed_at && !sentForThis.length && (
+      {finishing && (
         <div className={k.finish}>
           <span>{project.name} is at 100%. Send {clientName} the completion summary: everything that was done{sharedLog.length ? `, the ${hoursText(totalMinutes(sharedLog))} of work day by day,` : ''} and what’s next.</span>
-          <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => document.getElementById('report')?.scrollIntoView({ behavior: 'smooth' })}>Write the summary</button>
+          <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => { setOpenFinish(true); setTimeout(() => document.getElementById('report')?.scrollIntoView({ behavior: 'smooth' }), 0); }}>Write the summary</button>
         </div>
       )}
 
-      <div className={k.grid}>
-        <section className={k.card}>
-          <div className={k.cardHead}>
-            <h2 className={k.cardTitle}>Checklist</h2>
-            <span className={w.muted}>The client sees the progress bar move</span>
-          </div>
+      <div className={k.layout}>
+        <WorkLogCard projectId={id} log={data.log} tasks={tasks} ready={data.log_ready} busy={busy} clientEmail={client.email}
+          progress={project.progress ?? 0} act={act} notify={(m, kind) => show(m, kind)} />
+
+        <aside className={k.side}>
+          <section className={`${k.card} ${k.sideCard}`}>
+            <div className={k.cardHead}>
+              <h2 className={k.cardTitle}>Checklist</h2>
+              {tasks.length > 0 && <span className={k.count}>{done} of {tasks.length}</span>}
+            </div>
           {tasks.length === 0 && <p className={w.muted}>No checklist yet. Add items below, or fill it from an estimate.</p>}
           <ul className={k.tasks}>
             {tasks.map((t) => (
@@ -229,7 +246,7 @@ export default function ProjectWorkPage({ params }: { params: Promise<{ id: stri
                 <input type="checkbox" checked={!!t.done_at} disabled={busy} aria-label={`Done: ${t.title}`}
                   onChange={(e) => act({ action: 'update_task', task_id: t.id, done: e.target.checked })} />
                 <span className={k.taskText}>
-                  <strong>{t.title}</strong>
+                  <strong title={t.description || undefined}>{t.title}</strong>
                   {t.description && <span>{t.description}</span>}
                   {t.done_at && <span>Done {formatDate(t.done_at)}</span>}
                 </span>
@@ -262,9 +279,17 @@ export default function ProjectWorkPage({ params }: { params: Promise<{ id: stri
               </select>
             </div>
           )}
-        </section>
+            {!social && (
+              <button type="button" className={k.socialLink} style={{ marginTop: 12 }} disabled={busy} onClick={() => act({ action: 'set_social', social: true })}>
+                Social media project? Track follower growth
+              </button>
+            )}
+          </section>
+        </aside>
+      </div>
 
-        <section className={k.card}>
+      {social && (
+        <section className={k.card} style={{ marginTop: 16 }}>
           <div className={k.cardHead}>
             <h2 className={k.cardTitle}>Social growth</h2>
             <label className={k.check}>
@@ -282,16 +307,23 @@ export default function ProjectWorkPage({ params }: { params: Promise<{ id: stri
             </>
           )}
         </section>
-      </div>
-
-      <WorkLogCard projectId={id} log={data.log} tasks={tasks} ready={data.log_ready} busy={busy} clientEmail={client.email}
-        progress={project.progress ?? 0} act={act} notify={(m, kind) => show(m, kind)} />
+      )}
 
       <section id="report" className={k.card} style={{ marginTop: 16, scrollMarginTop: 20 }}>
-        <div className={k.cardHead}>
-          <h2 className={k.cardTitle}>{data.invoices.length > 1 ? 'Completion reports' : 'Completion report'}</h2>
-          {sentForThis[0] && <span className={k.flagDone}>Sent {formatDate(sentForThis[0].sent_at)}</span>}
+        <div className={k.finishHead} role="button" tabIndex={0} aria-expanded={finishOpen}
+          onClick={() => setOpenFinish(!finishOpen)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpenFinish(!finishOpen); } }}>
+          <div>
+            <h2 className={k.cardTitle}>Finish the project</h2>
+            <p>
+              {data.reports.length
+                ? data.reports.map((r) => `${data.invoices.find((i) => i.id === r.invoice_id)?.invoice_number ?? 'Summary'} sent ${formatDate(r.sent_at)}`).join(' · ')
+                : finishing ? 'Ready: write what’s next and send the completion summary.' : `The completion summary: what was delivered${sharedLog.length ? ', the work day by day' : ''} and what’s next. Usually sent at 100%.`}
+            </p>
+          </div>
+          <span className={k.textBtn}>{finishOpen ? 'Close' : sentForThis.length ? 'Open' : 'Write it'}</span>
         </div>
+        {finishOpen && (
+          <div style={{ marginTop: 16 }}>
         {data.invoices.length > 0 && (
           <div className={k.invoicePick} role="radiogroup" aria-label="Which invoice the report is for">
             <span className={p.label}>{data.invoices.length > 1 ? 'Each invoice gets its own report, listing its items' : 'The report lists this invoice’s items'}</span>
@@ -350,6 +382,8 @@ export default function ProjectWorkPage({ params }: { params: Promise<{ id: stri
         </div>
         {data.reports.length > 0 && (
           <p className={k.sent}>{data.reports.map((r) => `${data.invoices.find((i) => i.id === r.invoice_id)?.invoice_number ?? 'Project'} sent ${formatDate(r.sent_at)}${r.sent_to ? ` to ${r.sent_to}` : ''}`).join(' · ')}. The client can download each from My Projects in their portal.{othersLeft.length > 0 ? ' The project finishes once every invoice has its report.' : ''}</p>
+        )}
+          </div>
         )}
       </section>
       <Toast toast={toast} />

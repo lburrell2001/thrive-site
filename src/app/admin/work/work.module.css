@@ -221,3 +221,77 @@
   margin: 0 0 16px; padding: 14px 18px; border-radius: 18px; background: #e30585; color: #fff; font-size: 14px; font-weight: 600;
 }
 .finish button { background: #fff !important; color: #141414 !important; border-color: #fff !important; }
+
+/* ── Daily flow (composer → feed → update bar) ── */
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 16px; align-items: start; }
+.side { display: grid; gap: 16px; position: sticky; top: 16px; }
+@media (max-width: 1100px) { .layout { grid-template-columns: minmax(0, 1fr); } .side { position: static; } }
+
+.logCol { display: grid; gap: 16px; min-width: 0; }
+
+.composer { display: grid; gap: 12px; transition: box-shadow 0.15s, border-color 0.15s; }
+.composer:focus-within { border-color: #141414; }
+.composerOver { border-color: #e50586; box-shadow: 0 0 0 3px rgba(229, 5, 134, 0.15); }
+.composerText {
+  width: 100%; min-height: 76px; padding: 4px 2px; border: 0; resize: vertical; outline: none; background: transparent;
+  font: inherit; font-size: 16px; line-height: 1.5; color: inherit;
+}
+.composerText::placeholder { color: #9a9a9a; }
+.composerRow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.rowLabel { min-width: 62px; font-size: 12px; font-weight: 700; color: #6b6b6b; }
+.chipInput {
+  width: 70px; padding: 2px 9px; border: 1px solid var(--a-border, #e6e6e6); border-radius: 999px;
+  background: #fff; font: inherit; font-size: 12px; font-weight: 600; outline: none;
+}
+.chipInput:focus, .chipInputOn { border-color: #141414; }
+.chipInput[aria-invalid='true'] { border-color: #e50586; }
+.chipDone, .chipDone:hover { background: #0cf574; border-color: #0cf574; color: #141414; }
+.hiddenDate { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.progressInline { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.progressInline input[type='range'] { flex: 1; min-width: 140px; max-width: 280px; accent-color: #e50586; }
+.progressInline strong { min-width: 38px; font-size: 13px; }
+
+.composerFoot {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+  padding-top: 12px; border-top: 1px solid #f0f0f0;
+}
+.toolBtn {
+  padding: 5px 12px; border: 1px solid var(--a-border, #e6e6e6); border-radius: 999px; background: #fff;
+  font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer;
+}
+.toolBtn:hover { background: #141414; border-color: #141414; color: #fff; }
+.toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.toggle input { width: 16px; height: 16px; accent-color: #e50586; }
+.footHint { margin-left: auto; font-size: 12px; color: #8a8a8a; }
+.linkRow { display: flex; gap: 8px; }
+.linkRow input { flex: 1; }
+
+.feed { display: grid; gap: 10px; }
+.feedHead { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
+.feedEmpty { margin: 0; padding: 18px 20px; border: 1px dashed var(--a-border, #d6d6d6); border-radius: 22px; color: #6b6b6b; font-size: 13.5px; }
+.feed .entry { grid-template-columns: 70px minmax(0, 1fr) auto; }
+.feed .entry .textBtn { opacity: 0; }
+.feed .entry:hover .textBtn, .feed .entry .textBtn:focus-visible { opacity: 1; }
+@media (hover: none) { .feed .entry .textBtn { opacity: 1; } }
+.editEntry .composerText { font-size: 14px; min-height: 56px; padding: 8px 10px; border: 1px solid var(--a-border, #e6e6e6); border-radius: 12px; background: #fff; }
+.dangerText { border: 0; background: none; padding: 4px 6px; font: inherit; font-size: 12px; font-weight: 600; color: #e30585; cursor: pointer; }
+
+.updateBar {
+  position: sticky; bottom: 16px; z-index: 5; display: grid; gap: 10px;
+  padding: 12px 14px 12px 18px; border-radius: 18px; background: #141414; color: #fff; font-size: 13.5px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.18);
+}
+.updateMain { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; }
+.updateMain input { flex: 1; min-width: 200px; }
+.updateBar button:not(.textBtnLight) { background: #fff; color: #141414; border-color: #fff; }
+.updateBar button:not(.textBtnLight):hover { background: #e50586; color: #fff; border-color: #e50586; }
+.textBtnLight { border: 0; background: none; color: #d4d4d4; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+
+.sideCard { padding: 16px 18px; }
+.sideCard .task { padding: 7px 0; }
+.sideCard .taskText span { display: none; }
+.sideCard .taskText strong { font-size: 13.5px; }
+.socialLink { border: 0; background: none; padding: 0; font: inherit; font-size: 12.5px; font-weight: 600; color: #6b6b6b; text-decoration: underline; cursor: pointer; justify-self: start; }
+
+.finishHead { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; }
+.finishHead p { margin: 4px 0 0; font-size: 13px; color: #6b6b6b; }

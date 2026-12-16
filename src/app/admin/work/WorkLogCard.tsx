@@ -1,12 +1,12 @@
 'use client';
 
-// A project's work log (migrations 089, 092): what was done each day, how
-// long it took, pictures/files and links, and where it moved the progress bar
-// (the same bar the client sees and the Client tab edits). Shared entries show
-// on the client's My Projects; "Email the update" sends the ones they haven't
-// been emailed yet.
+// A project's work log (migrations 089, 092), built around the daily habit:
+// one composer — type what you did, pick the hours, paste or drop pictures,
+// tick what it finished, nudge the progress bar, ⌘↵ — then the feed of every
+// day's work, and a bar that stays in view while the client hasn't been
+// emailed the latest entries. Shared entries show on the client's My Projects.
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import p from '../proposals/proposals.module.css';
 import w from '../crm/workspace.module.css';
 import k from './work.module.css';
@@ -20,7 +20,12 @@ import {
 type Act = (body: Record<string, unknown>, done?: string) => Promise<boolean>;
 
 const QUICK = ['0.5', '1', '1.5', '2', '3', '4'];
-const STEPS = [10, 25, 50, 75, 90, 100];
+
+const shiftDay = (iso: string, by: number) => {
+  const d = new Date(`${iso}T12:00:00`);
+  d.setDate(d.getDate() + by);
+  return d.toISOString().slice(0, 10);
+};
 
 function weekStart(): string {
   const d = new Date(`${dallasToday()}T12:00:00`);
@@ -28,247 +33,301 @@ function weekStart(): string {
   return d.toISOString().slice(0, 10);
 }
 
+/** What the server stores: no preview link. */
+const stripUrl = (a: WorkLogAttachment): WorkLogAttachment => (a.type === 'file' ? { type: 'file', path: a.path, name: a.name, size: a.size, mime: a.mime } : a);
+
 export default function WorkLogCard({ projectId, log, tasks, ready, busy, clientEmail, progress, act, notify }: {
   projectId: string; log: WorkLogEntry[]; tasks: ProjectTask[]; ready: boolean; busy: boolean; clientEmail: string | null;
   /** The project's progress bar now. */
   progress: number;
   act: Act; notify: (msg: string, kind?: 'error') => void;
 }) {
-  const [day, setDay] = useState(dallasToday);
-  const [hours, setHours] = useState('');
-  const [text, setText] = useState('');
-  const [taskId, setTaskId] = useState('');
-  const [finished, setFinished] = useState(false);
-  const [shared, setShared] = useState(true);
-  const [files, setFiles] = useState<WorkLogAttachment[]>([]);
-  const [moveTo, setMoveTo] = useState<number | null>(null);
-  const [note, setNote] = useState('');
-  const [editing, setEditing] = useState<string | null>(null);
-  const [uploading, setUploading] = useState(false);
+  const [uploading, setUploading] = useState(0);
 
-  const minutes = parseHours(hours);
-  const canAdd = !!day && !!minutes && !!text.trim() && day <= dallasToday() && !uploading;
-  const total = totalMinutes(log);
-  const week = totalMinutes(log.filter((e) => e.worked_on >= weekStart()));
-  const unsent = log.filter((e) => e.shared && !e.sent_at);
-  const unsentMinutes = totalMinutes(unsent);
-  const days = byDay(log);
-  const taskTitle = (id: string | null) => tasks.find((t) => t.id === id)?.title ?? null;
-  const openTasks = tasks.filter((t) => !t.done_at || t.id === taskId);
-
-  async function upload(list: FileList | null, onto: (a: WorkLogAttachment) => void) {
-    if (!list?.length) return;
-    setUploading(true);
-    for (const file of Array.from(list)) {
+  async function upload(list: File[], onto: (a: WorkLogAttachment) => void) {
+    for (const file of list) {
       if (!LOG_FILE_TYPES[file.type]) { notify(`${file.name}: pictures (PNG, JPG, WebP, GIF) and PDFs only`, 'error'); continue; }
       if (file.size > LOG_FILE_MAX) { notify(`${file.name} is over 15 MB`, 'error'); continue; }
+      setUploading((n) => n + 1);
       try {
         const { signedUrl, path } = await apiSend<{ signedUrl: string; path: string }>(`/api/work/${projectId}`, 'POST', {
-          action: 'log_upload_url', name: file.name, mime: file.type, size: file.size,
+          action: 'log_upload_url', name: file.name || 'pasted-picture.png', mime: file.type, size: file.size,
         });
         const up = await fetch(signedUrl, { method: 'PUT', headers: { 'Content-Type': file.type }, body: file });
-        if (!up.ok) throw new Error(`Upload failed (${up.status})`);
-        onto({ type: 'file', path, name: file.name, size: file.size, mime: file.type, url: URL.createObjectURL(file) });
+        if (!up.ok) throw new Error(`upload failed (${up.status})`);
+        onto({ type: 'file', path, name: file.name || 'Picture', size: file.size, mime: file.type, url: URL.createObjectURL(file) });
       } catch (e) {
-        notify(e instanceof Error ? `${file.name}: ${e.message}` : `${file.name} didn’t upload`, 'error');
+        notify(`${file.name || 'The picture'} didn’t upload${e instanceof Error ? `: ${e.message}` : ''}`, 'error');
       }
+      setUploading((n) => n - 1);
     }
-    setUploading(false);
   }
 
-  async function add() {
-    if (!canAdd) return;
+  const unsent = log.filter((e) => e.shared && !e.sent_at);
+
+  return (
+    <div className={k.logCol}>
+      {!ready && <p className={k.prompt}>Run migration 089 in Supabase to start the work log.</p>}
+      <Composer projectId={projectId} tasks={tasks} busy={busy || !ready} progress={progress} uploading={uploading > 0}
+        upload={upload} act={act} />
+      <Feed log={log} tasks={tasks} busy={busy} uploading={uploading > 0} upload={upload} act={act} />
+      {unsent.length > 0 && <UpdateBar unsent={unsent} clientEmail={clientEmail} busy={busy} act={act} />}
+    </div>
+  );
+}
+
+// ─────────────────────────────────────────────────────────── composer
+
+function Composer({ projectId, tasks, busy, progress, uploading, upload, act }: {
+  projectId: string; tasks: ProjectTask[]; busy: boolean; progress: number; uploading: boolean;
+  upload: (files: File[], onto: (a: WorkLogAttachment) => void) => Promise<void>; act: Act;
+}) {
+  const draftKey = `thrive-worklog-${projectId}`;
+  const [text, setText] = useState('');
+  const [hours, setHours] = useState('');
+  const [day, setDay] = useState(dallasToday);
+  const [files, setFiles] = useState<WorkLogAttachment[]>([]);
+  const [finished, setFinished] = useState<string[]>([]);
+  const [moveTo, setMoveTo] = useState<number | null>(null);
+  const [shared, setShared] = useState(true);
+  const [linkOpen, setLinkOpen] = useState(false);
+  const [link, setLink] = useState('');
+  const [over, setOver] = useState(false);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const box = useRef<HTMLTextAreaElement>(null);
+
+  // The typed words and hours survive a reload or a wander off the page.
+  useEffect(() => {
+    const t = setTimeout(() => {
+      try {
+        const saved = JSON.parse(localStorage.getItem(draftKey) ?? 'null') as { text?: string; hours?: string } | null;
+        if (saved?.text) setText(saved.text);
+        if (saved?.hours) setHours(saved.hours);
+      } catch { /* no draft */ }
+    }, 0);
+    return () => clearTimeout(t);
+  }, [draftKey]);
+  useEffect(() => {
+    if (text || hours) localStorage.setItem(draftKey, JSON.stringify({ text, hours }));
+    else localStorage.removeItem(draftKey);
+  }, [draftKey, text, hours]);
+
+  const today = dallasToday();
+  const yesterday = shiftDay(today, -1);
+  const minutes = parseHours(hours);
+  const custom = !!hours && !QUICK.includes(hours);
+  const openTasks = tasks.filter((t) => !t.done_at);
+  const missing = !text.trim() ? 'Say what you did' : !minutes ? 'Pick the hours' : null;
+  const canLog = !missing && !uploading && !busy && day <= today;
+  const addFiles = (list: File[]) => upload(list, (a) => setFiles((cur) => [...cur, a]));
+  // Ticking everything left finishes the checklist: suggest 100%.
+  const finishesAll = openTasks.length > 0 && finished.length === openTasks.length;
+
+  async function submit() {
+    if (!canLog) return;
     const saved = await act({
-      action: 'add_log', worked_on: day, minutes, description: text.trim(), task_id: taskId || null, shared, done: !!taskId && finished,
-      attachments: files.map(stripUrl), progress: moveTo,
-    }, moveTo === 100 ? 'Logged, and the project is at 100%. Send the completion summary below.' : shared ? 'Logged. The client sees it in My Projects.' : 'Logged (just for you).');
-    if (saved) { setHours(''); setText(''); setTaskId(''); setFinished(false); setFiles([]); setMoveTo(null); }
+      action: 'add_log', worked_on: day, minutes, description: text.trim(), shared,
+      task_id: finished[0] ?? null, done_task_ids: finished, attachments: files.map(stripUrl), progress: moveTo,
+    }, moveTo === 100 || finishesAll ? 'Logged. The project is at 100%: send the completion summary.' : shared ? 'Logged. The client can see it in My Projects.' : 'Logged, just for you.');
+    if (saved) {
+      setText(''); setHours(''); setFiles([]); setFinished([]); setMoveTo(null); setDay(today); setLink(''); setLinkOpen(false);
+      box.current?.focus();
+    }
   }
 
-  async function sendUpdate() {
-    if (!window.confirm(`Email ${clientEmail ?? 'the client'} the ${unsent.length} entr${unsent.length === 1 ? 'y' : 'ies'} they haven’t had yet (${hoursText(unsentMinutes)})?`)) return;
-    if (await act({ action: 'send_update', note: note.trim() || undefined }, `Update emailed to ${clientEmail ?? 'the client'}.`)) setNote('');
+  function addLink() {
+    const url = cleanUrl(link);
+    if (!url) return;
+    setFiles((cur) => [...cur, { type: 'link', url, label: '' }]);
+    setLink(''); setLinkOpen(false);
   }
 
   return (
-    <section className={k.card} style={{ marginTop: 16 }}>
-      <div className={k.cardHead}>
-        <h2 className={k.cardTitle}>Work log</h2>
-        {total > 0 && (
-          <span className={k.logTotals}>
-            <span className={k.pillBlue}>{hoursText(total)} total</span>
-            {week > 0 && <span className={k.pillGreen}>{hoursText(week)} this week</span>}
-          </span>
-        )}
-      </div>
-      {!ready && <p className={k.prompt}>Run migration 089 in Supabase to start the work log.</p>}
-      <p className={w.muted} style={{ margin: '0 0 12px' }}>What you did, how long it took, and pictures or links to show it. The client sees each day with its hours under this project in My Projects.</p>
+    <section
+      className={`${k.card} ${k.composer} ${over ? k.composerOver : ''}`}
+      onDragOver={(e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); setOver(true); } }}
+      onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node)) setOver(false); }}
+      onDrop={(e) => { if (e.dataTransfer.files.length) { e.preventDefault(); setOver(false); void addFiles(Array.from(e.dataTransfer.files)); } }}
+    >
+      <textarea
+        ref={box}
+        className={k.composerText}
+        value={text}
+        rows={3}
+        placeholder={day === today ? 'What did you work on today?' : `What did you work on ${dayLabel(day)}?`}
+        aria-label="What you did"
+        onChange={(e) => setText(e.target.value)}
+        onPaste={(e) => {
+          const pics = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith('image/'));
+          if (pics.length) { e.preventDefault(); void addFiles(pics); }
+        }}
+        onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); void submit(); } }}
+      />
 
-      <form onSubmit={(e) => { e.preventDefault(); void add(); }}>
-        <div className={k.logForm}>
-          <label>
-            <span className={p.label}>Day</span>
-            <input type="date" className={p.input} value={day} max={dallasToday()} onChange={(e) => setDay(e.target.value)} />
-          </label>
-          <label>
-            <span className={p.label}>Hours</span>
-            <input className={p.input} value={hours} inputMode="decimal" placeholder="1.5 or 1:30" onChange={(e) => setHours(e.target.value)}
-              aria-invalid={!!hours && !minutes} />
-            <span className={k.chips}>
-              {QUICK.map((q) => (
-                <button key={q} type="button" className={`${k.chip} ${hours === q ? k.chipOn : ''}`} onClick={() => setHours(q)}>{q}</button>
-              ))}
-            </span>
-            {hours && !minutes && <span className={k.error} style={{ fontSize: 12 }}>Try 1.5, 1:30 or 45m</span>}
-          </label>
-          <label>
-            <span className={p.label}>What you did</span>
-            <textarea className={p.textarea} rows={3} value={text} placeholder="Set up the product pages and loaded the first 6 products"
-              onChange={(e) => setText(e.target.value)} />
-          </label>
-        </div>
-
-        <Attachments list={files} onChange={setFiles} uploading={uploading} onFiles={(l) => upload(l, (a) => setFiles((cur) => [...cur, a]))} />
-
-        <div className={k.progressPick}>
-          <span className={p.label}>Move the progress bar to</span>
-          <span className={k.chips}>
-            <button type="button" className={`${k.chip} ${moveTo === null ? k.chipOn : ''}`} onClick={() => setMoveTo(null)}>Leave at {progress}%</button>
-            {STEPS.filter((s) => s > progress).map((s) => (
-              <button key={s} type="button" className={`${k.chip} ${moveTo === s ? k.chipOn : ''}`} onClick={() => setMoveTo(s)}>{s === 100 ? 'Done (100%)' : `${s}%`}</button>
-            ))}
-          </span>
-          <input type="range" min={0} max={100} step={5} value={moveTo ?? progress} aria-label="Progress after this"
-            onChange={(e) => setMoveTo(Number(e.target.value) === progress ? null : Number(e.target.value))} />
-          {moveTo !== null && <strong style={{ fontSize: 13 }}>{moveTo}%</strong>}
-        </div>
-
-        <div className={k.logOptions}>
-          {openTasks.length > 0 && (
-            <select className={p.select} value={taskId} aria-label="Checklist item"
-              onChange={(e) => { setTaskId(e.target.value); setFinished(false); if (e.target.value && !text.trim()) setText(taskTitle(e.target.value) ?? ''); }}>
-              <option value="">Checklist item (optional)</option>
-              {openTasks.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
-            </select>
-          )}
-          {taskId && (
-            <label className={k.check}>
-              <input type="checkbox" checked={finished} onChange={(e) => setFinished(e.target.checked)} />
-              This finished it (tick it off)
-            </label>
-          )}
-          <label className={k.check}>
-            <input type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} />
-            Show the client
-          </label>
-          <button type="submit" className={`${p.btn} ${p.btnPrimary} ${p.btnSmall}`} disabled={busy || !canAdd || !ready}>{uploading ? 'Uploading…' : 'Log it'}</button>
-        </div>
-      </form>
-
-      {unsent.length > 0 && (
-        <div className={k.update}>
-          <p><strong>{unsent.length} entr{unsent.length === 1 ? 'y' : 'ies'} ({hoursText(unsentMinutes)})</strong> the client hasn’t been emailed yet. They can already see them in their portal.</p>
-          <input className={p.input} value={note} placeholder="A note with the update (optional)" onChange={(e) => setNote(e.target.value)} aria-label="Note with the update" />
-          <div>
-            <button type="button" className={`${p.btn} ${p.btnSmall}`} disabled={busy || !clientEmail} onClick={sendUpdate}>
-              Email the update{clientEmail ? ` to ${clientEmail}` : ''}
-            </button>
-          </div>
+      {(files.length > 0 || uploading) && (
+        <div className={k.attachList}>
+          {files.map((a, i) => <AttachmentChip key={a.type === 'file' ? a.path : `${a.url}-${i}`} a={a} onRemove={() => setFiles(files.filter((_, j) => j !== i))} />)}
+          {uploading && <span className={k.attachItem}><span className={k.attachIcon}>…</span><span className={k.attachName}>Uploading</span></span>}
         </div>
       )}
 
-      {days.length === 0 ? (
-        ready && <p className={w.muted} style={{ marginTop: 12 }}>Nothing logged yet.</p>
-      ) : (
-        <div className={k.days}>
-          {days.map((d) => (
-            <div key={d.day} className={k.day}>
-              <div className={k.dayHead}>
-                <span>{dayLabel(d.day)}</span>
-                <span className={k.pillBlack}>{hoursText(d.minutes)}</span>
-              </div>
-              <ul className={k.entries}>
-                {d.entries.map((e) => editing === e.id ? (
-                  <EditEntry key={e.id} entry={e} tasks={tasks} busy={busy} uploading={uploading}
-                    onFiles={upload}
-                    onCancel={() => setEditing(null)}
-                    onSave={async (patch) => { if (await act({ action: 'update_log', log_id: e.id, ...patch }, 'Saved.')) setEditing(null); }} />
-                ) : (
-                  <li key={e.id} className={k.entry}>
-                    <span className={k.entryHours}>{hoursText(e.minutes)}</span>
-                    <span className={k.entryText}>
-                      {e.description}
-                      <AttachmentView list={e.attachments ?? []} />
-                      <span className={k.entryMeta}>
-                        {typeof e.progress === 'number' && <span className={k.flagPink}>Moved to {e.progress}%</span>}
-                        {taskTitle(e.task_id) && <span>For: {taskTitle(e.task_id)}</span>}
-                        {!e.shared ? <span className={k.flagDone}>Only you</span>
-                          : e.sent_at ? <span>Emailed {formatDate(e.sent_at)}</span>
-                          : <span className={k.flag}>Not emailed yet</span>}
-                      </span>
-                    </span>
-                    <span className={k.entryActions}>
-                      <button type="button" className={k.textBtn} onClick={() => setEditing(e.id)}>Edit</button>
-                      <button type="button" className={k.iconBtn} aria-label="Delete this entry" disabled={busy}
-                        onClick={() => { if (window.confirm(`Delete “${e.description.slice(0, 60)}” (${hoursText(e.minutes)})${(e.attachments ?? []).some((a) => a.type === 'file') ? ' and its pictures' : ''}?`)) void act({ action: 'delete_log', log_id: e.id }, 'Deleted.'); }}>×</button>
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            </div>
+      {linkOpen && (
+        <div className={k.linkRow}>
+          <input className={p.input} autoFocus value={link} placeholder="Paste a link, e.g. their staging site" aria-label="Link"
+            onChange={(e) => setLink(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addLink(); } if (e.key === 'Escape') setLinkOpen(false); }} />
+          <button type="button" className={`${p.btn} ${p.btnSmall}`} disabled={!cleanUrl(link)} onClick={addLink}>Add</button>
+        </div>
+      )}
+
+      <div className={k.composerRow}>
+        <span className={k.rowLabel}>Hours</span>
+        <span className={k.chips}>
+          {QUICK.map((q) => (
+            <button key={q} type="button" className={`${k.chip} ${hours === q ? k.chipOn : ''}`} aria-pressed={hours === q} onClick={() => setHours(hours === q ? '' : q)}>{q}</button>
           ))}
+          <input className={`${k.chipInput} ${custom ? k.chipInputOn : ''}`} value={custom ? hours : ''} placeholder="Other" aria-label="Other hours, e.g. 1:15"
+            onChange={(e) => setHours(e.target.value)} aria-invalid={custom && !minutes} />
+        </span>
+      </div>
+
+      <div className={k.composerRow}>
+        <span className={k.rowLabel}>Day</span>
+        <span className={k.chips}>
+          <button type="button" className={`${k.chip} ${day === today ? k.chipOn : ''}`} onClick={() => setDay(today)}>Today</button>
+          <button type="button" className={`${k.chip} ${day === yesterday ? k.chipOn : ''}`} onClick={() => setDay(yesterday)}>Yesterday</button>
+          <label className={`${k.chip} ${day !== today && day !== yesterday ? k.chipOn : ''}`} style={{ position: 'relative' }}>
+            {day !== today && day !== yesterday ? dayLabel(day).replace(/^\w+, /, '') : 'Earlier…'}
+            <input type="date" className={k.hiddenDate} value={day} max={today} aria-label="Pick the day" onChange={(e) => e.target.value && setDay(e.target.value)} />
+          </label>
+        </span>
+      </div>
+
+      {openTasks.length > 0 && (
+        <div className={k.composerRow}>
+          <span className={k.rowLabel}>Finished</span>
+          <span className={k.chips}>
+            {openTasks.map((t) => {
+              const on = finished.includes(t.id);
+              return (
+                <button key={t.id} type="button" className={`${k.chip} ${on ? k.chipDone : ''}`} aria-pressed={on}
+                  onClick={() => setFinished(on ? finished.filter((x) => x !== t.id) : [...finished, t.id])}>
+                  {on ? '✓ ' : ''}{t.title}
+                </button>
+              );
+            })}
+          </span>
         </div>
       )}
+
+      <div className={k.composerRow}>
+        <span className={k.rowLabel}>Progress</span>
+        <span className={k.progressInline}>
+          <input type="range" min={0} max={100} step={5} value={moveTo ?? (finishesAll ? 100 : progress)} aria-label="Progress after this"
+            onChange={(e) => setMoveTo(Number(e.target.value) === progress ? null : Number(e.target.value))} />
+          <strong>{moveTo ?? (finishesAll ? 100 : progress)}%</strong>
+          {moveTo !== null
+            ? <button type="button" className={k.textBtn} onClick={() => setMoveTo(null)}>Keep {progress}%</button>
+            : <span className={w.muted} style={{ fontSize: 12 }}>{finishesAll ? 'Finishing the checklist takes it to 100%' : 'Drag to move the client’s bar'}</span>}
+        </span>
+      </div>
+
+      <div className={k.composerFoot}>
+        <input ref={fileInput} type="file" accept={Object.keys(LOG_FILE_TYPES).join(',')} multiple hidden
+          onChange={(e) => { void addFiles(Array.from(e.target.files ?? [])); e.target.value = ''; }} />
+        <button type="button" className={k.toolBtn} onClick={() => fileInput.current?.click()} title="Or paste / drop pictures into the box">+ Pictures</button>
+        <button type="button" className={k.toolBtn} onClick={() => setLinkOpen((v) => !v)}>+ Link</button>
+        <label className={k.toggle}>
+          <input type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} />
+          <span>{shared ? 'Client sees this' : 'Only you'}</span>
+        </label>
+        <span className={k.footHint}>{missing ?? (uploading ? 'Uploading…' : '⌘↵ to log')}</span>
+        <button type="button" className={`${p.btn} ${p.btnPrimary}`} disabled={!canLog} onClick={submit}>
+          Log{minutes ? ` ${hoursText(minutes)}` : ''}
+        </button>
+      </div>
     </section>
   );
 }
 
-/** What the server stores: no preview link. */
-const stripUrl = (a: WorkLogAttachment): WorkLogAttachment => (a.type === 'file' ? { type: 'file', path: a.path, name: a.name, size: a.size, mime: a.mime } : a);
+function AttachmentChip({ a, onRemove }: { a: WorkLogAttachment; onRemove: () => void }) {
+  const name = a.type === 'link' ? linkLabel(a) : a.name;
+  return (
+    <span className={k.attachItem}>
+      {a.type === 'file' && a.mime.startsWith('image/') && a.url
+        // eslint-disable-next-line @next/next/no-img-element
+        ? <img src={a.url} alt="" />
+        : <span className={k.attachIcon}>{a.type === 'link' ? '↗' : 'PDF'}</span>}
+      <span className={k.attachName}>{name}</span>
+      <button type="button" className={k.iconBtn} aria-label={`Remove ${name}`} onClick={onRemove}>×</button>
+    </span>
+  );
+}
 
-/** Pictures/PDFs (upload) and links (typed), with remove. */
-function Attachments({ list, onChange, onFiles, uploading }: {
-  list: WorkLogAttachment[]; onChange: (l: WorkLogAttachment[]) => void; onFiles: (l: FileList | null) => void; uploading: boolean;
+// ─────────────────────────────────────────────────────────────── feed
+
+function Feed({ log, tasks, busy, uploading, upload, act }: {
+  log: WorkLogEntry[]; tasks: ProjectTask[]; busy: boolean; uploading: boolean;
+  upload: (files: File[], onto: (a: WorkLogAttachment) => void) => Promise<void>; act: Act;
 }) {
-  const [url, setUrl] = useState('');
-  const [label, setLabel] = useState('');
-  const input = useRef<HTMLInputElement>(null);
-  const clean = cleanUrl(url);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [showAll, setShowAll] = useState(false);
+  const days = byDay(log);
+  const shown = showAll ? days : days.slice(0, 10);
+  const total = totalMinutes(log);
+  const week = totalMinutes(log.filter((e) => e.worked_on >= weekStart()));
+  const taskTitle = (id: string | null) => tasks.find((t) => t.id === id)?.title ?? null;
 
-  function addLink() {
-    if (!clean) return;
-    onChange([...list, { type: 'link', url: clean, label: label.trim() }]);
-    setUrl(''); setLabel('');
-  }
+  if (!days.length) return <p className={k.feedEmpty}>Nothing logged yet. Your first entry shows up here, and in the client’s portal.</p>;
 
   return (
-    <div className={k.attach}>
-      <span className={p.label}>Pictures, files and links (optional)</span>
-      {list.length > 0 && (
-        <div className={k.attachList}>
-          {list.map((a, i) => (
-            <span key={a.type === 'file' ? a.path : `${a.url}-${i}`} className={k.attachItem}>
-              {a.type === 'file' && a.mime.startsWith('image/') && a.url
-                // eslint-disable-next-line @next/next/no-img-element
-                ? <img src={a.url} alt="" />
-                : <span className={k.attachIcon}>{a.type === 'link' ? '↗' : 'PDF'}</span>}
-              <span className={k.attachName}>{a.type === 'link' ? linkLabel(a) : a.name}</span>
-              <button type="button" className={k.iconBtn} aria-label={`Remove ${a.type === 'link' ? linkLabel(a) : a.name}`} onClick={() => onChange(list.filter((_, j) => j !== i))}>×</button>
-            </span>
-          ))}
-        </div>
-      )}
-      <div className={k.attachRow}>
-        <input ref={input} type="file" accept={Object.keys(LOG_FILE_TYPES).join(',')} multiple hidden onChange={(e) => { onFiles(e.target.files); e.target.value = ''; }} />
-        <button type="button" className={`${p.btn} ${p.btnSmall}`} disabled={uploading} onClick={() => input.current?.click()}>{uploading ? 'Uploading…' : '+ Pictures or PDF'}</button>
-        <input className={p.input} value={url} placeholder="Link, e.g. their staging site" aria-label="Link"
-          onChange={(e) => setUrl(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addLink(); } }} />
-        <input className={p.input} value={label} placeholder="Label (optional)" aria-label="Link label" style={{ maxWidth: 200 }}
-          onChange={(e) => setLabel(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addLink(); } }} />
-        <button type="button" className={`${p.btn} ${p.btnSmall}`} disabled={!clean} onClick={addLink}>Add link</button>
+    <section className={k.feed} aria-label="Work log">
+      <div className={k.feedHead}>
+        <h2 className={k.cardTitle}>Work log</h2>
+        <span className={k.logTotals}>
+          <span className={k.pillBlue}>{hoursText(total)} total</span>
+          {week > 0 && <span className={k.pillGreen}>{hoursText(week)} this week</span>}
+          <span className={k.pillBlack}>{days.length} day{days.length === 1 ? '' : 's'}</span>
+        </span>
       </div>
-      {url && !clean && <span className={k.error} style={{ fontSize: 12 }}>That doesn’t look like a web address</span>}
-    </div>
+      {shown.map((d) => (
+        <div key={d.day} className={k.day}>
+          <div className={k.dayHead}>
+            <span>{d.day === dallasToday() ? 'Today' : d.day === shiftDay(dallasToday(), -1) ? 'Yesterday' : dayLabel(d.day)}</span>
+            <span className={k.pillBlack}>{hoursText(d.minutes)}</span>
+          </div>
+          <ul className={k.entries}>
+            {d.entries.map((e) => editing === e.id ? (
+              <EditEntry key={e.id} entry={e} tasks={tasks} busy={busy} uploading={uploading} upload={upload}
+                onCancel={() => setEditing(null)}
+                onSave={async (patch) => { if (await act({ action: 'update_log', log_id: e.id, ...patch }, 'Saved.')) setEditing(null); }}
+                onDelete={async () => { if (await act({ action: 'delete_log', log_id: e.id }, 'Deleted.')) setEditing(null); }} />
+            ) : (
+              <li key={e.id} className={k.entry}>
+                <span className={k.entryHours}>{hoursText(e.minutes)}</span>
+                <span className={k.entryText}>
+                  {e.description}
+                  <AttachmentView list={e.attachments ?? []} />
+                  <span className={k.entryMeta}>
+                    {typeof e.progress === 'number' && <span className={k.flagPink}>{e.progress}% complete</span>}
+                    {taskTitle(e.task_id) && <span>For: {taskTitle(e.task_id)}</span>}
+                    {!e.shared ? <span className={k.flagDone}>Only you</span>
+                      : e.sent_at ? <span>Emailed {formatDate(e.sent_at)}</span>
+                      : <span>In their portal · not emailed yet</span>}
+                  </span>
+                </span>
+                <button type="button" className={k.textBtn} onClick={() => setEditing(e.id)} aria-label={`Edit: ${e.description.slice(0, 40)}`}>Edit</button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      ))}
+      {days.length > 10 && (
+        <button type="button" className={`${p.btn} ${p.btnSmall}`} style={{ justifySelf: 'start' }} onClick={() => setShowAll((v) => !v)}>
+          {showAll ? 'Show the last 10 days' : `Show all ${days.length} days`}
+        </button>
+      )}
+    </section>
   );
 }
 
@@ -291,11 +350,11 @@ function AttachmentView({ list }: { list: WorkLogAttachment[] }) {
   );
 }
 
-function EditEntry({ entry, tasks, busy, uploading, onFiles, onSave, onCancel }: {
+function EditEntry({ entry, tasks, busy, uploading, upload, onSave, onCancel, onDelete }: {
   entry: WorkLogEntry; tasks: ProjectTask[]; busy: boolean; uploading: boolean;
-  onFiles: (l: FileList | null, onto: (a: WorkLogAttachment) => void) => void;
-  onSave: (patch: { worked_on: string; minutes: number; description: string; task_id: string | null; shared: boolean; attachments?: WorkLogAttachment[] }) => void;
-  onCancel: () => void;
+  upload: (files: File[], onto: (a: WorkLogAttachment) => void) => Promise<void>;
+  onSave: (patch: Record<string, unknown>) => void;
+  onCancel: () => void; onDelete: () => void;
 }) {
   const [day, setDay] = useState(entry.worked_on);
   const [hours, setHours] = useState(hoursInput(entry.minutes));
@@ -303,41 +362,98 @@ function EditEntry({ entry, tasks, busy, uploading, onFiles, onSave, onCancel }:
   const [taskId, setTaskId] = useState(entry.task_id ?? '');
   const [shared, setShared] = useState(entry.shared);
   const [files, setFiles] = useState<WorkLogAttachment[]>(entry.attachments ?? []);
+  const [link, setLink] = useState('');
+  const fileInput = useRef<HTMLInputElement>(null);
   const minutes = parseHours(hours);
   const ok = !!day && !!minutes && !!text.trim() && !uploading;
 
+  function save() {
+    if (!ok || !minutes) return;
+    onSave({
+      worked_on: day, minutes, description: text.trim(), task_id: taskId || null, shared,
+      ...(entry.attachments !== undefined || files.length ? { attachments: files.map(stripUrl) } : {}),
+    });
+  }
+
   return (
-    <li className={k.editEntry}>
-      <div className={k.logForm}>
-        <label>
-          <span className={p.label}>Day</span>
-          <input type="date" className={p.input} value={day} max={dallasToday()} onChange={(e) => setDay(e.target.value)} />
-        </label>
-        <label>
-          <span className={p.label}>Hours</span>
-          <input className={p.input} value={hours} onChange={(e) => setHours(e.target.value)} aria-invalid={!minutes} />
-        </label>
-        <label>
-          <span className={p.label}>What you did</span>
-          <textarea className={p.textarea} rows={2} value={text} onChange={(e) => setText(e.target.value)} />
-        </label>
-      </div>
-      <Attachments list={files} onChange={setFiles} uploading={uploading} onFiles={(l) => onFiles(l, (a) => setFiles((cur) => [...cur, a]))} />
-      <div className={k.logOptions}>
+    <li className={k.editEntry} onKeyDown={(e) => { if (e.key === 'Escape') onCancel(); if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save(); }}>
+      <textarea className={k.composerText} rows={2} value={text} autoFocus onChange={(e) => setText(e.target.value)} aria-label="What you did"
+        onPaste={(e) => {
+          const pics = Array.from(e.clipboardData.files).filter((f) => f.type.startsWith('image/'));
+          if (pics.length) { e.preventDefault(); void upload(pics, (a) => setFiles((cur) => [...cur, a])); }
+        }} />
+      {files.length > 0 && (
+        <div className={k.attachList}>
+          {files.map((a, i) => <AttachmentChip key={a.type === 'file' ? a.path : `${a.url}-${i}`} a={a} onRemove={() => setFiles(files.filter((_, j) => j !== i))} />)}
+        </div>
+      )}
+      <div className={k.composerRow}>
+        <span className={k.rowLabel}>Hours</span>
+        <input className={k.chipInput} style={{ width: 80 }} value={hours} onChange={(e) => setHours(e.target.value)} aria-label="Hours" aria-invalid={!minutes} />
+        <span className={k.rowLabel}>Day</span>
+        <input type="date" className={k.chipInput} style={{ width: 150 }} value={day} max={dallasToday()} onChange={(e) => setDay(e.target.value)} aria-label="Day" />
         {tasks.length > 0 && (
-          <select className={p.select} value={taskId} aria-label="Checklist item" onChange={(e) => setTaskId(e.target.value)}>
+          <select className={k.chipInput} style={{ width: "auto", maxWidth: 260 }} value={taskId} aria-label="Checklist item" onChange={(e) => setTaskId(e.target.value)}>
             <option value="">No checklist item</option>
             {tasks.map((t) => <option key={t.id} value={t.id}>{t.title}</option>)}
           </select>
         )}
-        <label className={k.check}>
+      </div>
+      <div className={k.composerFoot}>
+        <input ref={fileInput} type="file" accept={Object.keys(LOG_FILE_TYPES).join(',')} multiple hidden
+          onChange={(e) => { void upload(Array.from(e.target.files ?? []), (a) => setFiles((cur) => [...cur, a])); e.target.value = ''; }} />
+        <button type="button" className={k.toolBtn} onClick={() => fileInput.current?.click()}>+ Pictures</button>
+        <input className={k.chipInput} value={link} placeholder="+ Link" aria-label="Add a link" style={{ width: 170 }}
+          onChange={(e) => setLink(e.target.value)}
+          onKeyDown={(e) => { const url = cleanUrl(link); if (e.key === 'Enter' && url) { e.preventDefault(); setFiles((cur) => [...cur, { type: 'link', url, label: '' }]); setLink(''); } }} />
+        <label className={k.toggle}>
           <input type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} />
-          Show the client
+          <span>{shared ? 'Client sees this' : 'Only you'}</span>
         </label>
+        <button type="button" className={k.dangerText} disabled={busy}
+          onClick={() => { if (window.confirm(`Delete this entry${(entry.attachments ?? []).some((a) => a.type === 'file') ? ' and its pictures' : ''}?`)) onDelete(); }}>Delete</button>
+        <span className={k.footHint}>Esc to cancel</span>
         <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={onCancel}>Cancel</button>
-        <button type="button" className={`${p.btn} ${p.btnPrimary} ${p.btnSmall}`} disabled={busy || !ok}
-          onClick={() => minutes && onSave({ worked_on: day, minutes, description: text.trim(), task_id: taskId || null, shared, ...(entry.attachments !== undefined || files.length ? { attachments: files.map(stripUrl) } : {}) })}>Save</button>
+        <button type="button" className={`${p.btn} ${p.btnPrimary} ${p.btnSmall}`} disabled={busy || !ok} onClick={save}>Save</button>
       </div>
     </li>
+  );
+}
+
+// ───────────────────────────────────────────────────────── update bar
+
+/** Stays in view while there are shared entries the client hasn't been emailed. */
+function UpdateBar({ unsent, clientEmail, busy, act }: { unsent: WorkLogEntry[]; clientEmail: string | null; busy: boolean; act: Act }) {
+  const [open, setOpen] = useState(false);
+  const [note, setNote] = useState('');
+  const mins = totalMinutes(unsent);
+  const days = byDay(unsent).length;
+
+  async function send() {
+    if (await act({ action: 'send_update', note: note.trim() || undefined }, `Update emailed to ${clientEmail ?? 'the client'}.`)) { setNote(''); setOpen(false); }
+  }
+
+  return (
+    <div className={k.updateBar} role="region" aria-label="Email the client an update">
+      <div className={k.updateMain}>
+        <span>
+          <strong>{unsent.length} new entr{unsent.length === 1 ? 'y' : 'ies'}</strong> · {hoursText(mins)}{days > 1 ? ` over ${days} days` : ''} · not emailed yet
+        </span>
+        {open ? (
+          <button type="button" className={k.textBtnLight} onClick={() => setOpen(false)}>Not now</button>
+        ) : (
+          <button type="button" className={`${p.btn} ${p.btnSmall}`} disabled={busy || !clientEmail} onClick={() => setOpen(true)}>
+            {clientEmail ? 'Email the update' : 'No email on file'}
+          </button>
+        )}
+      </div>
+      {open && (
+        <div className={k.updateMain}>
+          <input className={p.input} value={note} autoFocus placeholder="Add a note (optional)" aria-label="Note with the update"
+            onChange={(e) => setNote(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); void send(); } }} />
+          <button type="button" className={`${p.btn} ${p.btnSmall}`} disabled={busy} onClick={send}>Send to {clientEmail}</button>
+        </div>
+      )}
+    </div>
   );
 }
