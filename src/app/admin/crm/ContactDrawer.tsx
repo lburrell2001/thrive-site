@@ -4,6 +4,7 @@
 // notes and calls, and a timeline of everything that has happened with them
 // across the site — inquiries, messages, proposals, invoices.
 
+import { BookCallDialog } from './BookCallDialog';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import DealSubcontract from '../subcontracts/DealSubcontract';
@@ -117,6 +118,7 @@ export function ContactDrawer({ id, focusDealId, initialTab, onClose, onChanged,
   const [loadError, setLoadError] = useState('');
   // The message composer (Write · From a template · Google Voice text).
   const [composing, setComposing] = useState<ComposerMode | null>(null);
+  const [booking, setBooking] = useState(false);
   const [tabState, setTab] = useState<DrawerTab>(initialTab ?? 'overview');
   const asked = tabState === 'client' ? 'projects' : tabState;
   // Projects and Money are only for portal clients; anyone else opens on Overview.
@@ -152,10 +154,10 @@ export function ContactDrawer({ id, focusDealId, initialTab, onClose, onChanged,
   }, [id, reload, onChanged]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !composing) onClose(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape' && !composing && !booking) onClose(); };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [onClose, composing]);
+  }, [onClose, composing, booking]);
 
   const save = useCallback(async (patch: Partial<CrmContact>, okMessage?: string) => {
     try {
@@ -291,6 +293,9 @@ export function ContactDrawer({ id, focusDealId, initialTab, onClose, onChanged,
                 </button>
                 <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => { setTab('activity'); setLogKind('call'); setCallRequest((n) => n + 1); }}>
                   ☏ Log call
+                </button>
+                <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => setBooking(true)} title="Book a call: on your calendar, with an invite to them">
+                  📅 Book call
                 </button>
                 {(c.instagram || c.facebook) && (
                   <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => { setTab('activity'); setLogKind('dm'); setCallRequest((n) => n + 1); }}>
@@ -454,6 +459,9 @@ export function ContactDrawer({ id, focusDealId, initialTab, onClose, onChanged,
         )}
       </aside>
 
+      {booking && c && (
+        <BookCallDialog contactId={id} onClose={() => setBooking(false)} onBooked={(message) => { notify(message); void reload(); onChanged(); }} />
+      )}
       {composing && c && (
         <MessageComposer
           contactId={id}

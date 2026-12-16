@@ -3,6 +3,7 @@
 // Every phone call: ones logged by hand from a contact's panel or here, and
 // ones booked through /book. Booked calls coming up are listed first.
 
+import { BookCallDialog } from '../BookCallDialog';
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import p from '../../proposals/proposals.module.css';
@@ -48,6 +49,8 @@ export default function CallsPage() {
   const [filter, setFilter] = useState<Filter>('all');
   const [q, setQ] = useState('');
   const [logging, setLogging] = useState(false);
+  // ⌘K "Book a call" arrives with ?book=1.
+  const [booking, setBooking] = useState(() => typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('book') === '1');
 
   useEffect(() => {
     let cancelled = false;
@@ -102,11 +105,12 @@ export default function CallsPage() {
       <div className={w.head}>
         <div>
           <h1 className={w.title}>Calls</h1>
-          <p className={w.sub}>Calls you’ve made and taken, and calls booked through the website. Log one here or from anyone’s panel.</p>
+          <p className={w.sub}>Calls you’ve made and taken, calls booked through the website and calls you booked. Log or book one here or from anyone’s panel.</p>
         </div>
         <div className={w.headActions}>
           <Link href="/admin/settings?tab=booking" className={p.btn}>Booking hours</Link>
-          <button type="button" className={`${p.btn} ${p.btnPrimary}`} onClick={() => setLogging(true)} disabled={!contacts?.length}>☏ Log a call</button>
+          <button type="button" className={p.btn} onClick={() => setLogging(true)} disabled={!contacts?.length}>☏ Log a call</button>
+          <button type="button" className={`${p.btn} ${p.btnPrimary}`} onClick={() => setBooking(true)} disabled={!contacts?.length}>📅 Book a call</button>
         </div>
       </div>
 
@@ -197,6 +201,7 @@ export default function CallsPage() {
         ))}
       </div>
 
+      {booking && <BookCallDialog onClose={() => setBooking(false)} onBooked={(message) => { notify(message); refresh(); }} />}
       {logging && contacts && (
         <LogCallDialog
           contacts={contacts}

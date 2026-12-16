@@ -35,6 +35,7 @@ const ACTIONS = [
   { label: 'Emails', hint: 'Newsletters, outreach, templates', href: '/admin/crm/emails' },
   { label: 'Campaigns', hint: 'Print and email, and what came of them', href: '/admin/crm/campaigns' },
   { label: 'Log a print campaign', hint: 'Postcard, flyer, mailer…', href: '/admin/crm/campaigns?new=1' },
+  { label: 'Book a call', hint: 'With a client, lead, prospect or contact: on your calendar, invite emailed', href: '/admin/crm/calls?book=1' },
   { label: 'Calls', hint: 'Logged and booked calls', href: '/admin/crm/calls' },
   { label: 'Analytics', hint: 'Traffic, sources, visitors', href: '/admin/analytics' },
   { label: 'Journal', hint: 'Articles', href: '/admin/journal' },

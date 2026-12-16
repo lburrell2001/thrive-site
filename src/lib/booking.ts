@@ -376,3 +376,103 @@ export async function cancelBooking(
     cancelledBy === 'visitor' ? textAgency(`Call cancelled: ${booking.name} — ${studioTime}`) : Promise.resolve(),
   ]);
 }
+
+// ---------------------------------------------------------------- booked by Lauren
+
+export const adminBookSchema = z.object({
+  contact_id: z.string().uuid(),
+  starts_at: z.string().datetime(),
+  duration_minutes: z.number().int().min(10).max(240),
+  title: z.string().trim().min(2).max(80),
+  notes: z.string().trim().max(2000).optional().transform((v) => v || null),
+  deal_id: z.string().uuid().nullish(),
+  /** Email them the invite (.ics) with a cancel-or-rebook link. */
+  notify: z.boolean(),
+  /** Book even though it overlaps another booking or something on Outlook. */
+  force: z.boolean().optional(),
+});
+
+/**
+ * Lauren books a call with someone already in the CRM (a client, lead,
+ * prospect or contact) from admin: any time, any length, her own topic. It's
+ * a booking like one made on /book (Calls page, timeline, Outlook calendar,
+ * cancel link, a task on the day) but makes no inquiry and texts no one.
+ * Overlaps are refused unless `force`.
+ */
+export async function bookForContact(db: SupabaseClient, input: z.infer<typeof adminBookSchema>, site: string) {
+  const settings = await loadSettings(db);
+  const { data: contact } = await db.from('crm_contacts').select('id, name, email, phone, company').eq('id', input.contact_id).maybeSingle();
+  if (!contact) throw new BookingError('That person was not found.');
+  if (input.notify && !contact.email) throw new BookingError('They have no email address for the invite. Add one, or turn off “Email them the invite”.');
+
+  const startsAt = new Date(input.starts_at).toISOString();
+  if (Date.parse(startsAt) < Date.now() - 5 * 60_000) throw new BookingError('That time has passed. To record a call that happened, use Log call.');
+  const endsAt = new Date(Date.parse(startsAt) + input.duration_minutes * 60_000).toISOString();
+
+  if (!input.force) {
+    const { data: overlap } = await db.from('bookings').select('name, starts_at').eq('status', 'confirmed')
+      .lt('starts_at', endsAt).gt('ends_at', startsAt).limit(1);
+    if (overlap?.length) throw new BookingError(`CLASH:It overlaps your call with ${overlap[0].name} at ${describeTime(overlap[0].starts_at, settings.timezone).split(' at ')[1]}.`);
+    const outlookSettings = { ...settings, buffer_minutes: 0 };
+    if (await clashesWithCalendarNow(db, outlookSettings, startsAt, endsAt)) throw new BookingError('CLASH:Something on your Outlook calendar is at that time.');
+  }
+
+  // Their open deal, unless one was picked.
+  let dealId = input.deal_id ?? null;
+  if (!dealId) {
+    const { data: deal } = await db.from('crm_deals').select('id').eq('contact_id', contact.id).is('closed_at', null)
+      .not('stage', 'in', '(won,lost)').order('updated_at', { ascending: false }).limit(1).maybeSingle();
+    dealId = deal?.id ?? null;
+  }
+
+  const name = contact.name || contact.company || contact.email || 'Client';
+  const token = randomBytes(24).toString('base64url');
+  const { data: booking, error } = await db.from('bookings').insert({
+    token, starts_at: startsAt, ends_at: endsAt,
+    name, email: contact.email ?? '', company: contact.company, phone: contact.phone,
+    notes: [input.title, input.notes].filter(Boolean).join('\n\n'),
+    visitor_tz: settings.timezone,
+    crm_contact_id: contact.id, crm_deal_id: dealId,
+  }).select('*').single();
+  if (error) {
+    if (error.code === '23505') throw new BookingError('CLASH:Another call already starts at exactly that time.');
+    throw new BookingError(error.message);
+  }
+
+  const studioTime = describeTime(startsAt, settings.timezone);
+  const { data: task } = await db.from('crm_tasks')
+    .insert({ contact_id: contact.id, title: `${input.title}: ${studioTime.split(' at ')[1]}`, due_date: localDate(Date.parse(startsAt), settings.timezone) })
+    .select('id').single();
+  await db.from('bookings').update({ crm_task_id: task?.id ?? null }).eq('id', booking.id);
+  await db.from('crm_activities').insert({
+    contact_id: contact.id, deal_id: dealId, kind: 'note',
+    body: `Booked a call for ${studioTime} (${input.duration_minutes} min): ${input.title}${input.notify ? '. Invite emailed to them.' : '.'}`,
+  });
+  // A lead moves to Call (never backward); clients and won deals stay put.
+  await advanceLead(db, dealId, 'call');
+
+  await addBookingToCalendar(db, { ...booking, crm_contact_id: contact.id }, { ...settings, title: input.title });
+
+  if (input.notify && contact.email) {
+    const where = settings.meeting_link ?? settings.meeting_note;
+    const manage = `${site}/book/${token}`;
+    const first = (contact.name || '').split(' ')[0];
+    await sendEmail(
+      contact.email,
+      `Booked: ${input.title} on ${studioTime}`,
+      emailHtml(
+        first ? `You're booked, ${first}!` : 'You’re booked!',
+        [
+          `${input.title} with Lauren at Thrive Creative Studios.`,
+          ...(input.notes ? [input.notes] : []),
+          'The calendar invite is attached. If the time doesn’t work, you can cancel or pick a new time below.',
+        ],
+        { href: manage, label: 'Cancel or rebook' },
+        { details: [{ label: 'When', value: `${studioTime} (Central)` }, { label: 'Where', value: where }], toClient: true },
+      ),
+      `You're booked: ${input.title}\nWhen: ${studioTime} (Central)\nWhere: ${where}\n\nCancel or rebook: ${manage}`,
+      ics(booking, `${input.title} — Thrive Creative Studios`, `${input.title} with Lauren at Thrive Creative Studios.\n${where}\n\nCancel or rebook: ${manage}`, settings.meeting_link),
+    );
+  }
+  return { id: booking.id as string, starts_at: startsAt, studioTime };
+}

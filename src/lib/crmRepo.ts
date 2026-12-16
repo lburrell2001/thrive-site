@@ -244,7 +244,7 @@ export async function loadContactDetail(db: SupabaseClient, id: string): Promise
     db.from('prospect_emails').select('id, subject, body, style, status, error, sent_at').eq('contact_id', id).order('sent_at', { ascending: false }).limit(100),
     db.from('email_replies').select('id, subject, text, from_email, received_at').eq('contact_id', id).order('received_at', { ascending: false }).limit(100),
     db.from('marketing_recipients').select('id, outcome, note, created_at, marketing_campaigns ( id, name, piece, sent_on )').eq('contact_id', id),
-    db.from('bookings').select('id, starts_at, ends_at, status, notes, crm_deal_id').eq('crm_contact_id', id).order('starts_at', { ascending: false }).limit(50),
+    db.from('bookings').select('id, starts_at, ends_at, status, notes, crm_deal_id, inquiry_id').eq('crm_contact_id', id).order('starts_at', { ascending: false }).limit(50),
     // Mail Lauren sent them from Outlook herself (migration 040).
     db.from('outlook_sent').select('id, subject, preview, web_link, sent_at').eq('contact_id', id).order('sent_at', { ascending: false }).limit(100),
     // Meetings on Lauren's Outlook calendar (migration 043).
@@ -375,7 +375,7 @@ export async function loadContactDetail(db: SupabaseClient, id: string): Promise
     });
   }
 
-  // Calls booked through /book. The booking's inquiry shows separately.
+  // Calls booked through /book (the booking's inquiry shows separately) or by Lauren from admin (no inquiry).
   for (const b of bookings.data ?? []) {
     const minutes = Math.round((Date.parse(b.ends_at) - Date.parse(b.starts_at)) / 60_000);
     const upcoming = b.status === 'confirmed' && Date.parse(b.starts_at) > Date.now();
@@ -384,7 +384,7 @@ export async function loadContactDetail(db: SupabaseClient, id: string): Promise
       kind: 'call',
       at: b.starts_at,
       title: b.status === 'cancelled' ? 'Booked call · cancelled' : upcoming ? 'Booked call · coming up' : 'Booked call',
-      meta: `${minutes} min, booked through the website`,
+      meta: `${minutes} min, ${b.inquiry_id ? 'booked through the website' : 'booked by you'}`,
       body: b.notes || null,
       dealId: b.crm_deal_id,
     });
