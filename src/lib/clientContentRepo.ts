@@ -71,9 +71,12 @@ async function childFolder(db: SupabaseClient, parent: string, name: string): Pr
 type FolderRow = { client_id: string; root_id: string; root_path: string; edited_id: string | null; web_url: string | null };
 
 async function clientRow(db: SupabaseClient, clientId: string) {
-  const { data } = await db.from('portal_clients').select('id, full_name, company_name, email').eq('id', clientId).maybeSingle();
+  // portal_clients has no email column: it's on their sign-in.
+  const { data, error } = await db.from('portal_clients').select('id, full_name, company_name').eq('id', clientId).maybeSingle();
+  if (error) throw new ContentError(error.message, 500);
   if (!data) throw new ContentError('Client not found', 404);
-  return data as { id: string; full_name: string | null; company_name: string | null; email: string | null };
+  const user = await db.auth.admin.getUserById(clientId).catch(() => null);
+  return { ...data, email: user?.data.user?.email ?? null } as { id: string; full_name: string | null; company_name: string | null; email: string | null };
 }
 
 /** The client's folder in OneDrive (made the first time). */
@@ -418,10 +421,10 @@ export async function contentOverview(db: SupabaseClient): Promise<{ ready: bool
   for (const f of folders.data ?? []) if (by.has(f.client_id)) row(f.client_id).folder_url = f.web_url;
   const ids = [...by.keys()];
   if (ids.length) {
-    const { data } = await db.from('portal_clients').select('id, full_name, company_name, email').in('id', ids);
+    const { data } = await db.from('portal_clients').select('id, full_name, company_name').in('id', ids);
     for (const c of data ?? []) {
       const r = by.get(c.id)!;
-      r.name = c.full_name || c.email || 'Client';
+      r.name = c.full_name || c.company_name || 'Client';
       r.company = c.company_name;
     }
   }
