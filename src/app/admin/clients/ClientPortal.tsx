@@ -20,7 +20,7 @@ import PortalActivity from './PortalActivity';
 import { useCrm } from '../crm/CrmContext';
 import { formatPhone } from '@/lib/phone';
 import { adminHeaders } from '@/lib/adminSession';
-import { depositLabel, dueNow } from '@/lib/invoiceDeposit';
+import { depositLabel, dueNow, remainingCents } from '@/lib/invoiceDeposit';
 
 const F = {
   inter: 'var(--a-font)',
@@ -81,7 +81,7 @@ interface Subscription { id: string; client_id: string; project_name: string; in
 interface Credential { id: string; project_id: string | null; label: string; category: string; site_url: string; username: string; has_secret: boolean; has_notes: boolean; last_viewed_at: string | null; last_viewed_by: string | null; created_at: string; updated_at: string; }
 interface ClientEstimate { id: string; estimate_number: string; title: string; status: string; total_cents: number; issue_date: string; crm_deal_id: string | null; sent_to: string | null; accepted_at: string | null; decline_reason: string | null; }
 interface ClientData { estimates?: ClientEstimate[]; profile: Client | null; projects: Project[]; requests: Request[]; invoices: Invoice[]; files: PortalFile[]; milestones: Milestone[]; onboarding: OnboardingStep[]; activity: Activity[]; proposals: Proposal[]; subscriptions: Subscription[]; credentials: Credential[]; reminders?: ReminderLog[]; }
-type Tab = 'profile' | 'projects';
+type Tab = 'profile' | 'projects' | 'money';
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 function fmtAmount(cents: number) { return (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' }); }
@@ -293,10 +293,17 @@ export async function clientApi(body: Record<string, unknown>): Promise<Record<s
  * files, milestones, requests and activity). Shown as the Client tab of the
  * contact panel (ContactDrawer), which already shows who they are.
  */
-export function ClientPortal({ clientId, onDeleted }: { clientId: string; onDeleted: () => void }) {
+/** The panel's tabs show one part each; with no view (a client with no CRM contact) it has its own tabs. */
+export type ClientView = 'projects' | 'money' | 'portal';
+
+export function ClientPortal({ clientId, onDeleted, view, onPortalTab }: {
+  clientId: string; onDeleted: () => void; view?: ClientView;
+  /** Portal setup's questionnaire step: the panel switches to the tab with the questionnaires. */
+  onPortalTab?: () => void;
+}) {
   const [clientData, setClientData] = useState<ClientData | null>(null);
   const [failed, setFailed] = useState('');
-  const [activeTab, setActiveTab] = useState<Tab>('profile');
+  const [activeTab, setActiveTab] = useState<Tab>('projects');
   const { notify } = useCrm();
 
   const api = clientApi;
@@ -306,6 +313,7 @@ export function ClientPortal({ clientId, onDeleted }: { clientId: string; onDele
   function goTo(where: 'questionnaires' | 'milestones', projectId: string) {
     if (where === 'milestones') { router.push(`/admin/projects/${projectId}?tab=details`); return; }
     setActiveTab('profile');
+    onPortalTab?.();
     setTimeout(() => document.getElementById('client-questionnaires')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 80);
   }
 
@@ -327,10 +335,35 @@ export function ClientPortal({ clientId, onDeleted }: { clientId: string; onDele
   if (!clientData) return <p className={w.empty}>{failed || 'Loading…'}</p>;
 
   const TABS: { id: Tab; label: string; count?: number }[] = [
-    { id: 'profile', label: 'Profile' },
     { id: 'projects', label: 'Projects', count: clientData.projects.filter((pr) => !pr.archived).length },
+    { id: 'money', label: 'Money' },
+    { id: 'profile', label: 'Portal' },
   ];
-  const unpaid = clientData.invoices.filter((i) => i.status !== 'paid');
+  const unpaid = clientData.invoices.filter((i) => i.status !== 'paid' && !(i as { declined_at?: string | null }).declined_at);
+  const shown: ClientView = view ?? (activeTab === 'profile' ? 'portal' : activeTab);
+  const dangerZone = (
+    <ClientDangerZone api={api} clientId={clientId} clientName={clientData.profile?.full_name ?? 'this client'}
+      clientEmail={clientData.profile?.email ?? null} onRefresh={refreshClientData} onDeleted={onDeleted} />
+  );
+
+  if (view) return (
+    <div style={{ display: 'grid', gap: 16 }}>
+      {view === 'projects' && <>
+        <PortalSetup clientId={clientId} version={clientData} onGo={goTo} notify={notify} />
+        <div className={w.card} style={{ padding: 22 }}>
+          <ProjectsTab clientId={clientId} data={clientData} api={api} onRefresh={refreshClientData} />
+        </div>
+      </>}
+      {view === 'money' && <MoneyView clientId={clientId} data={clientData} api={api} onRefresh={refreshClientData} />}
+      {view === 'portal' && <>
+        <PortalActivity clientId={clientId} />
+        <div className={w.card} style={{ padding: 22 }}>
+          <ProfileTab clientId={clientId} data={clientData} api={api} onRefresh={refreshClientData} />
+        </div>
+        {dangerZone}
+      </>}
+    </div>
+  );
 
   return (
     <div style={{ display: 'grid', gap: 16 }}>
@@ -352,12 +385,12 @@ export function ClientPortal({ clientId, onDeleted }: { clientId: string; onDele
       </div>
 
       <div className={w.card} style={{ padding: 22 }}>
-        {activeTab === 'profile' && <ProfileTab clientId={clientId} data={clientData} api={api} onRefresh={refreshClientData} />}
-        {activeTab === 'projects' && <ProjectsTab clientId={clientId} data={clientData} api={api} onRefresh={refreshClientData} />}
+        {shown === 'portal' && <ProfileTab clientId={clientId} data={clientData} api={api} onRefresh={refreshClientData} />}
+        {shown === 'projects' && <ProjectsTab clientId={clientId} data={clientData} api={api} onRefresh={refreshClientData} />}
       </div>
+      {shown === 'money' && <MoneyView clientId={clientId} data={clientData} api={api} onRefresh={refreshClientData} />}
 
-      <ClientDangerZone api={api} clientId={clientId} clientName={clientData.profile?.full_name ?? 'this client'}
-        clientEmail={clientData.profile?.email ?? null} onRefresh={refreshClientData} onDeleted={onDeleted} />
+      {dangerZone}
     </div>
   );
 }
@@ -459,12 +492,7 @@ function ProfileTab({ clientId, data, api, onRefresh }: { clientId: string; data
       </form>
       {dialog}
       <Divider />
-      <RequestInboxSection clientId={clientId} data={data} api={api} onRefresh={onRefresh} />
-      <Divider />
       <CredentialsSection clientId={clientId} data={data} api={api} onRefresh={onRefresh} />
-      <Divider />
-      {/* Every proposal for this client — project-attached ones included. */}
-      <ProposalsSection clientId={clientId} proposals={data.proposals} projects={data.projects} reminders={data.reminders} api={api} onRefresh={onRefresh} />
       <Divider />
       <ActivitySection activity={data.activity} />
       <Divider />
@@ -1095,11 +1123,6 @@ function ProjectsTab({ clientId, data, api, onRefresh }: {
 
   const active   = data.projects.filter(p => !p.archived);
   const archived = data.projects.filter(p => p.archived);
-  const projectNames = new Set(data.projects.map(p => p.name));
-  const projectDeals = new Set(data.projects.map(p => p.crm_deal_id).filter(Boolean));
-  const standaloneInvoices = data.invoices.filter(i => !projectDeals.has((i as { crm_deal_id?: string | null }).crm_deal_id ?? null)
-    && (!i.project_name || !projectNames.has(i.project_name)));
-  const standaloneRequests = data.requests.filter(r => !r.project_name || !projectNames.has(r.project_name));
 
   async function handleAdd(e: React.FormEvent) {
     e.preventDefault();
@@ -1118,8 +1141,6 @@ function ProjectsTab({ clientId, data, api, onRefresh }: {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
       <SectionHead title="Projects" action={<Btn onClick={() => setShowForm(!showForm)}>{showForm ? 'Cancel' : '+ Add Project'}</Btn>} />
-
-      <SubscriptionsList data={data} api={api} onRefresh={onRefresh} />
 
       {showForm && (
         <div style={{ background: 'var(--a-surface-2)', borderRadius: 10, border: '1px solid var(--a-border)', padding: 20, marginBottom: 20 }}>
@@ -1171,51 +1192,60 @@ function ProjectsTab({ clientId, data, api, onRefresh }: {
         </div>
       )}
 
-      {/* Standalone invoices — not linked to any project */}
-      {standaloneInvoices.length > 0 && (
-        <div style={{ marginTop: 28 }}>
-          <div style={{ fontFamily: F.inter, fontSize: 11, fontWeight: 700, color: '#bfbfbf', marginBottom: 10 }}>
-            Standalone Invoices
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {standaloneInvoices.map(inv => (
-              <div key={inv.id} style={{ border: '1px solid var(--a-border)', borderRadius: 8, padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 8, background: '#fff', flexWrap: 'wrap' }}>
-                <span style={{ fontFamily: F.inter, fontSize: 13, fontWeight: 700, color: DARK, minWidth: 70 }}>{inv.invoice_number}</span>
-                <span style={{ fontFamily: F.inter, fontSize: 13, fontWeight: 700, color: DARK, flex: 1 }}>{fmtAmount(inv.amount_cents)}</span>
-                {inv.project_name && <span style={{ fontFamily: F.inter, fontSize: 12, color: '#808080' }}>{inv.project_name}</span>}
-                {inv.due_date && <span style={{ fontFamily: F.inter, fontSize: 11, color: '#808080', background: '#f5f5f5', padding: '2px 8px', borderRadius: 999 }}>Due {fmtDate(inv.due_date)}</span>}
-                <Badge status={inv.status} />
-                {depositLabel(inv) && <span style={{ fontFamily: F.inter, fontSize: 11, fontWeight: 700, color: '#fff', background: dueNow(inv).kind === 'held' ? DARK : '#fd6100', padding: '2px 8px', borderRadius: 999 }}>{depositLabel(inv)}</span>}
-                {inv.subscription_id && <RecurringBadge />}
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+      <Divider />
+      <RequestInboxSection clientId={clientId} data={data} api={api} onRefresh={onRefresh} />
+    </div>
+  );
+}
 
-      {/* Standalone requests — submitted by client without a project */}
-      {standaloneRequests.length > 0 && (
-        <div style={{ marginTop: 20 }}>
-          <div style={{ fontFamily: F.inter, fontSize: 11, fontWeight: 700, color: '#bfbfbf', marginBottom: 10 }}>
-            Standalone Requests
-          </div>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            {standaloneRequests.map(req => {
-              const PRIORITY: Record<string, { color: string; bg: string }> = { high: { color: '#fff', bg: PINK }, normal: { color: '#fff', bg: BLUE }, low: { color: DARK, bg: '#f5f5f5' } };
-              const pr = PRIORITY[req.priority] ?? PRIORITY.normal;
-              return (
-                <div key={req.id} style={{ border: '1px solid var(--a-border)', borderRadius: 8, padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 8, background: '#fff', flexWrap: 'wrap' }}>
-                  <span style={{ fontFamily: F.inter, fontSize: 11, fontWeight: 700, background: pr.bg, color: pr.color, padding: '2px 8px', borderRadius: 999, textTransform: 'capitalize', flexShrink: 0 }}>{req.priority}</span>
-                  <span style={{ fontFamily: F.inter, fontSize: 13, fontWeight: 700, color: DARK, flex: 1 }}>{req.title}</span>
-                  {req.type && <span style={{ fontFamily: F.inter, fontSize: 12, color: '#808080' }}>{req.type}</span>}
-                  <Badge status={req.status} />
-                  <Btn variant="danger" style={{ padding: '3px 8px', fontSize: 11 }} onClick={async () => { if (!confirm('Delete?')) return; await api({ action: 'delete_request', id: req.id }); onRefresh(); }}>Delete</Btn>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      )}
+// ── Money: everything billed, by project ───────────────────────────────────────
+function MoneyView({ clientId, data, api, onRefresh }: {
+  clientId: string; data: ClientData; api: (b: Record<string, unknown>) => Promise<Record<string, unknown>>; onRefresh: () => void;
+}) {
+  const key = (v: string | null | undefined) => (v ?? '').trim().toLowerCase();
+  const dealOf = (i: Invoice) => (i as { crm_deal_id?: string | null }).crm_deal_id ?? null;
+  const belongs = (project: Project, deal: string | null | undefined, name: string | null | undefined) =>
+    (!!project.crm_deal_id && deal === project.crm_deal_id) || (!!key(name) && key(name) === key(project.name));
+  const estimates = data.estimates ?? [];
+  const groups = [...data.projects].sort((a, b) => Number(!!a.archived) - Number(!!b.archived)).map((project) => ({
+    project,
+    invoices: data.invoices.filter((i) => belongs(project, dealOf(i), i.project_name)),
+    estimates: estimates.filter((e) => belongs(project, e.crm_deal_id, e.title)),
+  })).filter((g) => g.invoices.length || g.estimates.length);
+  const loose = {
+    invoices: data.invoices.filter((i) => !data.projects.some((pr) => belongs(pr, dealOf(i), i.project_name))),
+    estimates: estimates.filter((e) => !data.projects.some((pr) => belongs(pr, e.crm_deal_id, e.title))),
+  };
+  const open = data.invoices.filter((i) => i.status !== 'paid' && !(i as { declined_at?: string | null }).declined_at);
+  const paid = data.invoices.filter((i) => !(i as { declined_at?: string | null }).declined_at)
+    .reduce((sum, i) => sum + i.amount_cents - (i.status === 'paid' ? 0 : remainingCents(i as Parameters<typeof remainingCents>[0])), 0);
+  const none: Project = { id: '', name: '', status: '', progress: 0, color: '' };
+
+  return (
+    <div style={{ display: 'grid', gap: 16 }}>
+      <div className={w.statRow} style={{ marginBottom: 0 }}>
+        <div className={w.stat}><p className={w.statLabel}>Still owed</p><p className={w.statValue}>{fmtAmount(open.reduce((sum, i) => sum + remainingCents(i as Parameters<typeof remainingCents>[0]), 0))}</p><p className={w.statNote}>{open.length} unpaid invoice{open.length === 1 ? '' : 's'}</p></div>
+        <div className={w.stat}><p className={w.statLabel}>Paid</p><p className={w.statValue}>{fmtAmount(paid)}</p></div>
+        <div className={w.stat}><p className={w.statLabel}>Estimates</p><p className={w.statValue}>{estimates.length}</p></div>
+      </div>
+      <div style={{ borderRadius: 18, border: '1px solid var(--a-border)', overflow: 'hidden', background: '#fff' }}>
+        {groups.length === 0 && loose.invoices.length === 0 && loose.estimates.length === 0 && (
+          <ProjectSubInvoices project={none} invoices={[]} estimates={[]} clientId={clientId} data={data} api={api} onRefresh={onRefresh} title="Nothing billed yet" />
+        )}
+        {groups.map((g) => (
+          <ProjectSubInvoices key={g.project.id} project={g.project} invoices={g.invoices} estimates={g.estimates} clientId={clientId} data={data} api={api} onRefresh={onRefresh}
+            title={`${g.project.name}${g.project.archived ? ' (archived)' : ''}`}
+            action={<Link href={`/admin/projects/${g.project.id}?tab=money`} className={p.btn} style={{ padding: '3px 8px', fontSize: 11 }}>Open project</Link>} />
+        ))}
+        {(loose.invoices.length > 0 || loose.estimates.length > 0) && (
+          <ProjectSubInvoices project={none} invoices={loose.invoices} estimates={loose.estimates} clientId={clientId} data={data} api={api} onRefresh={onRefresh} title="Not on a project" />
+        )}
+      </div>
+      <SubscriptionsList data={data} api={api} onRefresh={onRefresh} />
+      <div className={w.card} style={{ padding: 22 }}>
+        {/* Uploaded PDF proposals; builder proposals are on the Overview tab's deals. */}
+        <ProposalsSection clientId={clientId} proposals={data.proposals} projects={data.projects} reminders={data.reminders} api={api} onRefresh={onRefresh} />
+      </div>
     </div>
   );
 }
@@ -1774,7 +1804,7 @@ const EST_STATUS: Record<string, { label: string; bg: string; fg: string }> = {
   invoiced: { label: 'Invoiced', bg: DARK, fg: '#fff' },
 };
 
-function ProjectSubInvoices({ project, invoices, estimates = [], clientId, data, api, onRefresh }: SubProps & { invoices: Invoice[]; estimates?: ClientEstimate[]; data: ClientData }) {
+function ProjectSubInvoices({ project, invoices, estimates = [], clientId, data, api, onRefresh, title = 'Estimates & invoices', action }: SubProps & { invoices: Invoice[]; estimates?: ClientEstimate[]; data: ClientData; title?: string; action?: React.ReactNode }) {
   const { remind, dialog } = usePortalReminder(api, onRefresh);
   const [editId,    setEditId]    = useState<string | null>(null);
   const [editVals,  setEditVals]  = useState<Partial<Invoice>>({});
@@ -1823,7 +1853,7 @@ function ProjectSubInvoices({ project, invoices, estimates = [], clientId, data,
     const baseDate = inv.due_date || inv.invoice_date || todayIso();
     const next = addIntervalClient(baseDate, preset.count, preset.unit);
     const dayOfMonth = parseInt(next.slice(8, 10), 10);
-    const sub = await api({ action: 'add_subscription', clientId, project_name: project.name, invoice_prefix: extractPrefix(inv.invoice_number), amount_cents: inv.amount_cents, day_of_month: dayOfMonth, next_due_date: next, interval_count: preset.count, interval_unit: preset.unit }) as { error?: string; data?: { id?: string } };
+    const sub = await api({ action: 'add_subscription', clientId, project_name: project.name || inv.project_name || '', invoice_prefix: extractPrefix(inv.invoice_number), amount_cents: inv.amount_cents, day_of_month: dayOfMonth, next_due_date: next, interval_count: preset.count, interval_unit: preset.unit }) as { error?: string; data?: { id?: string } };
     if (sub.error) { alert(sub.error); return; }
     // Link this invoice to the schedule so the button goes away (no duplicate schedules).
     if (sub.data?.id) await api({ action: 'update_invoice', id: inv.id, subscription_id: sub.data.id });
@@ -1832,7 +1862,7 @@ function ProjectSubInvoices({ project, invoices, estimates = [], clientId, data,
 
   async function handleEditSave(inv: Invoice) {
     setSaving(true);
-    await api({ action: 'update_invoice', id: inv.id, invoice_number: editVals.invoice_number ?? inv.invoice_number, project_name: project.name, amount_cents: editVals.amount_cents !== undefined ? Number(editVals.amount_cents) : inv.amount_cents, due_date: editVals.due_date ?? inv.due_date, status: editVals.status ?? inv.status });
+    await api({ action: 'update_invoice', id: inv.id, invoice_number: editVals.invoice_number ?? inv.invoice_number, project_name: project.name || inv.project_name, amount_cents: editVals.amount_cents !== undefined ? Number(editVals.amount_cents) : inv.amount_cents, due_date: editVals.due_date ?? inv.due_date, status: editVals.status ?? inv.status });
     setEditId(null); setEditVals({}); setSaving(false); onRefresh();
   }
 
@@ -1844,8 +1874,9 @@ function ProjectSubInvoices({ project, invoices, estimates = [], clientId, data,
   return (
     <div style={{ padding: 16, background: 'var(--a-surface-2)', borderBottom: '1px solid var(--a-border)' }}>
       {dialog}
-      <SubSectionHead title="Estimates & invoices" action={
+      <SubSectionHead title={title} action={
         <span style={{ display: 'flex', gap: 6 }}>
+          {action}
           <Link href={`/admin/invoices?mode=estimate&client=${clientId}&project=${encodeURIComponent(project.name)}`} className={p.btn} style={{ padding: '3px 8px', fontSize: 11 }}>+ Estimate</Link>
           <Link href={`/admin/invoices?mode=invoice&client=${clientId}&project=${encodeURIComponent(project.name)}`} className={`${p.btn} ${p.btnPrimary}`} style={{ padding: '3px 8px', fontSize: 11 }}>+ Invoice</Link>
         </span>

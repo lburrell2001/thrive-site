@@ -219,7 +219,7 @@ export async function loadContactDetail(db: SupabaseClient, id: string): Promise
   ].filter(Boolean).join(',');
 
   const none = Promise.resolve({ data: [] as never[] });
-  const [deals, tasks, activities, inquiries, reminders, proposals, portalProfile, portalProposals, invoices, portalProjects, newsletters, prospects, replies, print, bookings, outlookSent, meetings, estimates] = await Promise.all([
+  const [deals, tasks, activities, inquiries, reminders, proposals, portalProfile, portalProposals, invoices, portalProjects, newsletters, prospects, replies, print, bookings, outlookSent, meetings, estimates, portalRequests, portalActivity, workLog] = await Promise.all([
     db.from('crm_deals').select('*').eq('contact_id', id).order('created_at', { ascending: false }),
     db.from('crm_tasks').select('*').eq('contact_id', id)
       .order('completed_at', { ascending: false, nullsFirst: true })
@@ -253,9 +253,24 @@ export async function loadContactDetail(db: SupabaseClient, id: string): Promise
     // crm_deal_id (migration 049) comes back once it exists.
     db.from('estimates').select('*').or(portalId ? `crm_contact_id.eq.${id},portal_client_id.eq.${portalId}` : `crm_contact_id.eq.${id}`)
       .order('created_at', { ascending: false }).limit(100),
+    // Their portal side, so the panel's Activity is the whole story: brain
+    // dumps and requests, the portal's own log, and the days of work logged (089).
+    portalId ? db.from('portal_requests').select('*').eq('client_id', portalId).order('created_at', { ascending: false }).limit(100) : none,
+    portalId ? db.from('portal_activity').select('*').eq('client_id', portalId).order('created_at', { ascending: false }).limit(150) : none,
+    portalId
+      ? db.from('project_work_log').select('id, project_id, worked_on, minutes, description, shared, sent_at, created_at').eq('client_id', portalId)
+          .order('worked_on', { ascending: false }).limit(200).then((r) => (r.error ? { data: [] as never[] } : r))
+      : none,
   ]);
 
   const timeline: TimelineItem[] = [];
+  // A project's page, by id, deal or name: where its work, money and files live.
+  const projectRows = (portalProjects.data ?? []) as { id: string; name: string; crm_deal_id?: string | null }[];
+  const projectHref = (dealId: string | null | undefined, name: string | null | undefined, tab?: string) => {
+    const key = (name ?? '').trim().toLowerCase();
+    const found = projectRows.find((p) => (dealId && p.crm_deal_id === dealId)) ?? projectRows.find((p) => key && p.name.trim().toLowerCase() === key);
+    return found ? `/admin/projects/${found.id}${tab ? `?tab=${tab}` : ''}` : null;
+  };
 
   for (const a of activities.data ?? []) {
     if (a.kind === 'stage' && (a.metadata?.closed || a.metadata?.reopened)) {
@@ -441,6 +456,7 @@ export async function loadContactDetail(db: SupabaseClient, id: string): Promise
       at: p.created_at,
       title: `Project added · ${p.name}`,
       meta: PROJECT_STATUS[p.status] ?? p.status,
+      href: `/admin/projects/${p.id}`,
       dealId: p.crm_deal_id ?? null,
     });
   }
@@ -544,6 +560,7 @@ export async function loadContactDetail(db: SupabaseClient, id: string): Promise
       at: inv.created_at,
       title: `Invoice ${inv.invoice_number}${inv.project_name ? ` · ${inv.project_name}` : ''}`,
       meta: `${money(inv.amount_cents)} · ${inv.status}`,
+      href: projectHref(inv.crm_deal_id, inv.project_name, 'money'),
       dealId: inv.crm_deal_id ?? null,
     });
   }
@@ -558,6 +575,55 @@ export async function loadContactDetail(db: SupabaseClient, id: string): Promise
       meta: `${money(est.total_cents)} · ${ESTIMATE_STATUS[est.status] ?? est.status}`,
       href: `/admin/invoices?estimate=${est.id}`,
       dealId: est.crm_deal_id ?? null,
+    });
+  }
+
+  for (const r of (portalRequests.data ?? []) as { id: string; title: string; type?: string; status: string; description?: string | null; project_name?: string | null; created_at: string }[]) {
+    timeline.push({
+      key: `request:${r.id}`,
+      kind: 'request',
+      at: r.created_at,
+      title: `${r.type === 'Brain dump' || !r.type ? 'Brain dump' : r.type} · ${r.title}`,
+      body: r.description ? r.description.slice(0, 600) : null,
+      meta: [r.project_name || 'Not filed under a project', PROJECT_STATUS[r.status] ?? r.status].join(' · '),
+      href: projectHref(null, r.project_name, 'client'),
+    });
+  }
+
+  for (const a of (portalActivity.data ?? []) as { id: string; text: string; created_at: string; project_name?: string | null }[]) {
+    timeline.push({
+      key: `portal_activity:${a.id}`,
+      kind: 'portal',
+      at: a.created_at,
+      title: a.text,
+      meta: a.project_name ? `Portal · ${a.project_name}` : 'Portal',
+    });
+  }
+
+  // Work logged: one entry per project per day.
+  const workDays = new Map<string, { project_id: string; day: string; minutes: number; items: string[]; at: string; unsent: boolean; shared: boolean }>();
+  for (const e of (workLog.data ?? []) as { project_id: string; worked_on: string; minutes: number; description: string; shared: boolean; sent_at: string | null; created_at: string }[]) {
+    const k = `${e.project_id}:${e.worked_on}`;
+    const day = workDays.get(k) ?? { project_id: e.project_id, day: e.worked_on, minutes: 0, items: [], at: e.created_at, unsent: false, shared: false };
+    day.minutes += e.minutes;
+    day.items.push(e.description);
+    if (e.created_at > day.at) day.at = e.created_at;
+    if (e.shared) { day.shared = true; if (!e.sent_at) day.unsent = true; }
+    workDays.set(k, day);
+  }
+  for (const [k, d] of workDays) {
+    const project = projectRows.find((p) => p.id === d.project_id);
+    const hrs = d.minutes / 60;
+    timeline.push({
+      key: `work:${k}`,
+      kind: 'work',
+      // On the day worked (noon Dallas), not when it was typed in.
+      at: `${d.day}T18:00:00.000Z`,
+      title: `Worked on ${project?.name ?? 'a project'} · ${Number.isInteger(hrs) ? hrs : hrs.toFixed(1)} hr${hrs === 1 ? '' : 's'}`,
+      body: d.items.join('\n').slice(0, 600),
+      meta: !d.shared ? 'Not shared with them' : d.unsent ? 'In their portal · not emailed yet' : 'In their portal · emailed',
+      href: `/admin/projects/${d.project_id}`,
+      dealId: project?.crm_deal_id ?? null,
     });
   }
 

@@ -26,7 +26,7 @@ const NAV: { group: string | null; items: NavItem[] }[] = [
     items: [
       { href: '/admin/crm/pipeline', label: 'Pipeline', icon: 'pipeline' },
       { href: '/admin/crm/prospects', label: 'Prospects', icon: 'prospects' },
-      { href: '/admin/crm/contacts', label: 'Contacts', icon: 'contacts' },
+      { href: '/admin/crm/contacts', label: 'People', icon: 'contacts' },
       { href: '/admin/crm/proposals', label: 'Proposals', icon: 'proposals' },
       { href: '/admin/invoices', label: 'Estimates & invoices', icon: 'invoices' },
       { href: '/admin/price-list', label: 'Price list', icon: 'pricelist' },
@@ -35,7 +35,6 @@ const NAV: { group: string | null; items: NavItem[] }[] = [
     ],
   },
   { group: 'Clients', items: [
-    { href: '/admin/clients', label: 'Clients', icon: 'clients' },
     { href: '/admin/projects', label: 'Projects', icon: 'work' },
     { href: '/admin/questionnaires', label: 'Questionnaires', icon: 'questionnaires' },
   ] },
@@ -112,7 +111,8 @@ export function AdminWorkspace({ children, onSignOut }: { children: React.ReactN
   // ?portal=<portal client id> (or the old /admin/clients?client=<id>): open
   // their contact on the Client tab.
   useEffect(() => {
-    const portal = urlParam('portal') ?? (pathname === '/admin/clients' ? urlParam('client') : null);
+    // /admin/clients now redirects to People (?view=client), keeping ?client=.
+    const portal = urlParam('portal') ?? (pathname === '/admin/clients' || pathname === '/admin/crm/contacts' ? urlParam('client') : null);
     if (!portal || urlParam('contact')) return;
     apiGet<CrmContactRow[]>('/api/crm/contacts')
       .then((list) => {

@@ -70,6 +70,9 @@ const EVENT_COLOR: Record<TimelineKind, string> = {
   reply: '#0a8f4f',
   print: '#9409ce',
   visit: '#b8b2a7',
+  request: '#3943b7',
+  portal: '#808080',
+  work: '#0cf574',
 };
 
 /** How a deal came to be, for "Opened … from …". Manual deals say nothing. */
@@ -94,7 +97,9 @@ function dollars(cents: number | null) {
   return cents == null ? '' : String(cents / 100);
 }
 
-export type DrawerTab = 'overview' | 'activity' | 'details' | 'client';
+// 'client' is the old name of Projects (URLs and links still say panel=client).
+export type DrawerTab = 'overview' | 'projects' | 'money' | 'activity' | 'details' | 'client';
+const TAB_LABEL: Record<Exclude<DrawerTab, 'client'>, string> = { overview: 'Overview', projects: 'Projects', money: 'Money', activity: 'Activity', details: 'Details' };
 
 export function ContactDrawer({ id, focusDealId, initialTab, onClose, onChanged, onDeleted, notify }: {
   id: string;
@@ -113,7 +118,8 @@ export function ContactDrawer({ id, focusDealId, initialTab, onClose, onChanged,
   const [loadError, setLoadError] = useState('');
   const [messaging, setMessaging] = useState(false);
   const [prospecting, setProspecting] = useState(false);
-  const [tab, setTab] = useState<DrawerTab>(initialTab ?? 'overview');
+  const [tabState, setTab] = useState<DrawerTab>(initialTab ?? 'overview');
+  const tab = tabState === 'client' ? 'projects' : tabState;
   // Bumped by the header's Log call button to open the call form.
   const [callRequest, setCallRequest] = useState(0);
   const [logKind, setLogKind] = useState<'call' | 'dm' | 'text'>('call');
@@ -205,8 +211,8 @@ export function ContactDrawer({ id, focusDealId, initialTab, onClose, onChanged,
       notify(r.moved_deal ? `Portal account created. “${r.moved_deal}” moved to Quote sent. Set up their portal below.` : 'Portal account created. Set up their portal below.');
       await reload();
       onChanged();
-      // The portal setup checklist is on the Client tab.
-      setTab('client');
+      // The portal setup checklist is on the Projects tab.
+      setTab('projects');
     } catch (error) {
       notify(error instanceof Error ? error.message : 'Could not create portal account', 'error');
     }
@@ -251,7 +257,7 @@ export function ContactDrawer({ id, focusDealId, initialTab, onClose, onChanged,
   return (
     <>
       <div className={s.backdrop} onClick={onClose} />
-      <aside className={`${s.drawer} ${s.panel} ${tab === 'client' && detail?.portal ? s.drawerWide : ''}`} role="dialog" aria-modal="true" aria-labelledby="crm-drawer-title">
+      <aside className={`${s.drawer} ${s.panel} ${(tab === 'projects' || tab === 'money' || tab === 'details') && detail?.portal ? s.drawerWide : ''}`} role="dialog" aria-modal="true" aria-labelledby="crm-drawer-title">
         {!detail ? (
           <div className={s.drawerHead}>
             <div className={s.drawerTitleRow}>
@@ -305,9 +311,7 @@ export function ContactDrawer({ id, focusDealId, initialTab, onClose, onChanged,
                 <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => startProposal()} disabled={busy === 'proposal'}>
                   New proposal
                 </button>
-                {detail.portal ? (
-                  <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => setTab('client')}>Projects &amp; invoices</button>
-                ) : stage === 'prospect' ? (
+                {detail.portal ? null : stage === 'prospect' ? (
                   <>
                     <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => moveTo('lead')} disabled={busy === 'move'}>Move to Leads</button>
                     <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => setProspect(false)}>Not a prospect</button>
@@ -341,9 +345,10 @@ export function ContactDrawer({ id, focusDealId, initialTab, onClose, onChanged,
               </div>
 
               <div className={w.tabs} role="tablist" aria-label="Contact" style={{ margin: '14px 0 0' }}>
-                {(detail.portal ? ['overview', 'client', 'activity', 'details'] as const : ['overview', 'activity', 'details'] as const).map((t) => (
+                {(detail.portal ? ['overview', 'projects', 'money', 'activity', 'details'] as const : ['overview', 'activity', 'details'] as const).map((t) => (
                   <button key={t} type="button" role="tab" aria-selected={tab === t} className={`${w.tab} ${tab === t ? w.tabOn : ''}`} onClick={() => setTab(t)}>
-                    {t === 'overview' ? 'Overview' : t === 'client' ? 'Client' : t === 'activity' ? `Activity${detail.timeline.length ? ` · ${detail.timeline.length}` : ''}` : 'Details'}
+                    {TAB_LABEL[t]}{t === 'activity' && detail.timeline.length ? ` · ${detail.timeline.length}` : ''}
+                    {t === 'money' && detail.portal?.outstanding_cents ? ' · due' : ''}
                   </button>
                 ))}
               </div>
@@ -374,7 +379,7 @@ export function ContactDrawer({ id, focusDealId, initialTab, onClose, onChanged,
                     detail={detail}
                     focusDealId={focusDealId ?? null}
                     onStartProposal={(dealId) => startProposal(dealId)}
-                    onOpenClient={() => setTab('client')}
+                    onOpenClient={() => setTab('money')}
                     startingProposal={busy === 'proposal'}
                     onSave={saveDeal}
                     onChange={async () => { await reload(); onChanged(); }}
@@ -410,10 +415,12 @@ export function ContactDrawer({ id, focusDealId, initialTab, onClose, onChanged,
                 </section>
               )}
 
-              {tab === 'client' && detail.portal && (
+              {(tab === 'projects' || tab === 'money') && detail.portal && (
                 <ClientPortal
-                  key={detail.portal.id}
+                  key={`${detail.portal.id}-${tab}`}
                   clientId={detail.portal.id}
+                  view={tab}
+                  onPortalTab={() => setTab('details')}
                   onDeleted={async () => { setTab('overview'); await reload(); onChanged(); notify('Portal login deleted.'); }}
                 />
               )}
@@ -422,6 +429,17 @@ export function ContactDrawer({ id, focusDealId, initialTab, onClose, onChanged,
                 <>
                   <DetailsSection key={c.updated_at} contact={c} onSave={(patch) => save(patch, 'Details saved.')} />
                   <NewsletterSection contact={c} onChange={async () => { await reload(); onChanged(); }} notify={notify} />
+                  {detail.portal && (
+                    <section className={s.section}>
+                      <div className={s.sectionHead}><h3 className={s.sectionTitle}>Their portal</h3></div>
+                      <ClientPortal
+                        key={`${detail.portal.id}-portal`}
+                        clientId={detail.portal.id}
+                        view="portal"
+                        onDeleted={async () => { setTab('overview'); await reload(); onChanged(); notify('Portal login deleted.'); }}
+                      />
+                    </section>
+                  )}
                   <section className={s.section}>
                     <button type="button" className={`${p.btn} ${p.btnSmall} ${p.btnDanger}`} onClick={remove} disabled={busy === 'delete'}>
                       Delete contact
@@ -1221,13 +1239,33 @@ function LogForm({ contactId, contactName, instagram, facebook, phone, prospect,
   );
 }
 
+/** The timeline's filters: everything that happened with them, by what it was about. */
+const TIMELINE_GROUPS: { id: string; label: string; kinds: TimelineKind[] | null }[] = [
+  { id: 'all', label: 'All', kinds: null },
+  { id: 'talk', label: 'Conversations', kinds: ['note', 'call', 'text', 'dm', 'meeting', 'email', 'reply', 'message', 'inquiry', 'newsletter', 'prospect', 'print', 'visit'] },
+  { id: 'money', label: 'Deals & money', kinds: ['stage', 'proposal', 'portal_proposal', 'estimate', 'invoice', 'review'] },
+  { id: 'work', label: 'Projects & portal', kinds: ['work', 'request', 'portal'] },
+];
+
 function Timeline({ detail, onDelete }: { detail: CrmContactDetail; onDelete: (activityId: string) => void }) {
+  const [group, setGroup] = useState('all');
   if (detail.timeline.length === 0) {
     return <p className={s.eventMeta}>Nothing yet.</p>;
   }
+  const kinds = TIMELINE_GROUPS.find((g) => g.id === group)?.kinds ?? null;
+  const items = kinds ? detail.timeline.filter((i) => kinds.includes(i.kind)) : detail.timeline;
+  const count = (g: (typeof TIMELINE_GROUPS)[number]) => (g.kinds ? detail.timeline.filter((i) => g.kinds!.includes(i.kind)).length : detail.timeline.length);
   return (
+    <>
+    <div className={w.chips} role="group" aria-label="Show" style={{ margin: '14px 0 4px' }}>
+      {TIMELINE_GROUPS.filter((g) => g.id === 'all' || count(g) > 0).map((g) => (
+        <button key={g.id} type="button" className={`${w.chip} ${group === g.id ? w.chipOn : ''}`} aria-pressed={group === g.id} onClick={() => setGroup(g.id)}>
+          {g.label} <span style={{ opacity: 0.6 }}>{count(g)}</span>
+        </button>
+      ))}
+    </div>
     <ol className={s.timeline}>
-      {detail.timeline.map((item) => (
+      {items.map((item) => (
         <li key={item.key} className={s.event}>
           <span className={s.eventDot} style={{ background: EVENT_COLOR[item.kind] }} />
           <div style={{ minWidth: 0 }}>
@@ -1255,5 +1293,6 @@ function Timeline({ detail, onDelete }: { detail: CrmContactDetail; onDelete: (a
         </li>
       ))}
     </ol>
+    </>
   );
 }
