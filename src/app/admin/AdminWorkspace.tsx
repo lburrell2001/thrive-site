@@ -64,6 +64,10 @@ const FULL_SCREEN = /^\/admin\/crm\/proposals\/[^/]+\/(edit|preview|tune)/;
 
 const urlParam = (key: string) => (typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get(key));
 
+/** Which tab of the contact panel a link opens ('client' = Projects, its old name). */
+type PanelTab = 'client' | 'projects' | 'money' | 'activity' | 'details';
+const PANEL_TABS: PanelTab[] = ['client', 'projects', 'money', 'activity', 'details'];
+
 function setUrl(contact: string | null, deal: string | null, panel: string | null) {
   const url = new URL(window.location.href);
   url.searchParams.delete('portal');
@@ -80,9 +84,9 @@ const isActive = (pathname: string, href: string) =>
 export function AdminWorkspace({ children, onSignOut }: { children: React.ReactNode; onSignOut: () => void }) {
   const pathname = usePathname() ?? '';
   // Whoever the URL names opens straight away.
-  const [open, setOpen] = useState<{ contact: string; deal: string | null; panel: 'client' | null } | null>(() => {
+  const [open, setOpen] = useState<{ contact: string; deal: string | null; panel: PanelTab | null } | null>(() => {
     const contact = urlParam('contact');
-    return contact ? { contact, deal: urlParam('deal'), panel: urlParam('panel') === 'client' ? 'client' : null } : null;
+    return contact ? { contact, deal: urlParam('deal'), panel: PANEL_TABS.includes(urlParam('panel') as PanelTab) ? urlParam('panel') as PanelTab : null } : null;
   });
   const [version, setVersion] = useState(0);
   const [contacts, setContacts] = useState<CrmContactRow[] | null>(null);
@@ -95,7 +99,7 @@ export function AdminWorkspace({ children, onSignOut }: { children: React.ReactN
 
   const refresh = useCallback(() => setVersion((v) => v + 1), []);
 
-  const openContact = useCallback((contact: string | null, deal: string | null = null, panel: 'client' | null = null) => {
+  const openContact = useCallback((contact: string | null, deal: string | null = null, panel: PanelTab | null = null) => {
     setOpen(contact ? { contact, deal, panel } : null);
     setUrl(contact, deal, panel);
   }, []);

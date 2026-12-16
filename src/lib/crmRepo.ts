@@ -219,7 +219,7 @@ export async function loadContactDetail(db: SupabaseClient, id: string): Promise
   ].filter(Boolean).join(',');
 
   const none = Promise.resolve({ data: [] as never[] });
-  const [deals, tasks, activities, inquiries, reminders, proposals, portalProfile, portalProposals, invoices, portalProjects, newsletters, prospects, replies, print, bookings, outlookSent, meetings, estimates, portalRequests, portalActivity, workLog] = await Promise.all([
+  const [deals, tasks, activities, inquiries, reminders, proposals, portalProfile, portalProposals, invoices, portalProjects, newsletters, prospects, replies, print, bookings, outlookSent, meetings, estimates, portalRequests, portalActivity, workLog, contracts] = await Promise.all([
     db.from('crm_deals').select('*').eq('contact_id', id).order('created_at', { ascending: false }),
     db.from('crm_tasks').select('*').eq('contact_id', id)
       .order('completed_at', { ascending: false, nullsFirst: true })
@@ -261,6 +261,10 @@ export async function loadContactDetail(db: SupabaseClient, id: string): Promise
       ? db.from('project_work_log').select('id, project_id, worked_on, minutes, description, shared, sent_at, created_at').eq('client_id', portalId)
           .order('worked_on', { ascending: false }).limit(200).then((r) => (r.error ? { data: [] as never[] } : r))
       : none,
+    // Their agreements (migration 078; nothing before it).
+    db.from('contracts').select('id, kind, title, status, sent_at, signed_at, signed_name, estimate_id, crm_deal_id')
+      .or(portalId ? `crm_contact_id.eq.${id},portal_client_id.eq.${portalId}` : `crm_contact_id.eq.${id}`)
+      .order('sent_at', { ascending: false }).limit(20).then((r) => (r.error ? { data: [] as never[] } : r)),
   ]);
 
   const timeline: TimelineItem[] = [];
@@ -627,6 +631,12 @@ export async function loadContactDetail(db: SupabaseClient, id: string): Promise
     });
   }
 
+  type ContractLine = { id: string; kind: string; title: string; status: string; sent_at: string; signed_at: string | null; signed_name: string | null; crm_deal_id: string | null };
+  for (const k of (contracts.data ?? []) as ContractLine[]) {
+    timeline.push({ key: `contract:${k.id}:sent`, kind: 'contract', at: k.sent_at, title: `Agreement sent · ${k.title}`, href: `/admin/contracts?id=${k.id}`, dealId: k.crm_deal_id });
+    if (k.signed_at) timeline.push({ key: `contract:${k.id}:signed`, kind: 'contract', at: k.signed_at, title: `Agreement signed · ${k.title}`, meta: k.signed_name ? `Signed by ${k.signed_name}` : null, href: `/admin/contracts?id=${k.id}`, dealId: k.crm_deal_id });
+  }
+
   timeline.sort((a, b) => b.at.localeCompare(a.at));
 
   return {
@@ -642,6 +652,7 @@ export async function loadContactDetail(db: SupabaseClient, id: string): Promise
       id: pid, crm_deal_id, title, status, total_cents, currency, updated_at,
     })),
     proposal_client_id: recipientIds[0] ?? null,
+    contracts: ((contracts.data ?? []) as ContractLine[]).map(({ id: cid, kind, title, status, sent_at, signed_at }) => ({ id: cid, kind, title, status, sent_at, signed_at })),
     portal: portalProfile.data
       ? { id: portalProfile.data.id, name: portalProfile.data.full_name, paid_cents: paid, outstanding_cents: outstanding }
       : null,

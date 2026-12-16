@@ -316,10 +316,10 @@ export default function AdminHome() {
           invoices: (<>
               {d.unpaidInvoices.map((inv) => (
                 <div key={inv.id} className={w.item} style={{ cursor: 'default', alignItems: 'center' }}>
-                  <button type="button" className={w.itemMain} style={{ all: 'unset', flex: 1, minWidth: 0, cursor: 'pointer' }} onClick={() => openClient(inv.client_id)}>
+                  <Link href={`/admin/invoices/${inv.id}`} className={w.itemMain} style={{ flex: 1, minWidth: 0, color: 'inherit', textDecoration: 'none' }}>
                     <span className={w.itemTitle}>{inv.client_name} · {formatMoneyCents(inv.amount_cents)}</span>
                     <span className={w.itemSub}>{[inv.invoice_number, inv.project_name, inv.last_reminded_at && `reminded ${timeAgo(inv.last_reminded_at)}`].filter(Boolean).join(' · ')}</span>
-                  </button>
+                  </Link>
                   <span className={w.itemWhen} style={inv.overdue ? { color: 'var(--a-danger)', fontWeight: 700 } : undefined}>{inv.overdue ? 'Overdue' : 'Due'} {formatDate(inv.due_date)}</span>
                   <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => setReminding({ title: 'Remind about invoice', target: { kind: 'invoice', id: inv.id } })}>Remind</button>
                 </div>

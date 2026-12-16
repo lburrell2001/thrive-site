@@ -190,7 +190,7 @@ export interface CrmTask {
 export type TimelineKind =
   | 'note' | 'call' | 'text' | 'dm' | 'meeting' | 'email' | 'stage'
   | 'inquiry' | 'message' | 'proposal' | 'portal_proposal' | 'invoice' | 'estimate' | 'review' | 'newsletter' | 'prospect' | 'reply' | 'print' | 'visit'
-  | 'request' | 'portal' | 'work';
+  | 'request' | 'portal' | 'work' | 'contract';
 
 export interface TimelineItem {
   /** Unique across sources, e.g. "activity:<uuid>". */
@@ -250,6 +250,8 @@ export interface CrmContactDetail {
   /** The proposal recipient record to preselect when starting a proposal. */
   proposal_client_id: string | null;
   portal: { id: string; name: string; paid_cents: number; outstanding_cents: number } | null;
+  /** Their agreements (migration 078): sent, signed, replaced or cancelled. */
+  contracts?: { id: string; kind: string; title: string; status: string; sent_at: string; signed_at: string | null }[];
 }
 
 /** A row on the Prospects list. */

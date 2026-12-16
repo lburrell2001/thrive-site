@@ -17,6 +17,9 @@ import type { ProposalStatus } from '@/types/proposal';
 import type { ReminderPreview, ReminderResult } from '@/lib/reminders';
 import { ReminderDialog } from '../ReminderDialog';
 import { adminHeaders } from '@/lib/adminSession';
+import { useCrm } from '../crm/CrmContext';
+
+interface Uploaded { id: string; name: string; status: 'pending' | 'signed'; created_at: string; client: string; contact_id: string | null; project_id: string | null }
 
 interface ProposalRow {
   id: string;
@@ -39,7 +42,8 @@ interface ProposalRow {
   estimate_id?: string | null;
   phased?: boolean;
   ranged?: boolean;
-  proposal_clients: { id: string; name: string; company: string | null } | null;
+  crm_deal_id?: string | null;
+  proposal_clients: { id: string; name: string; company: string | null; crm_contact_id?: string | null } | null;
 }
 
 type Tab = 'open' | 'signed' | 'closed' | 'all';
@@ -84,6 +88,14 @@ export default function ProposalsListPage() {
 
   const [reloadKey, setReloadKey] = useState(0);
   const reload = useCallback(() => setReloadKey((key) => key + 1), []);
+  const { openContact } = useCrm();
+  // PDF proposals uploaded to a client's portal (signed there), listed with these.
+  const [uploaded, setUploaded] = useState<Uploaded[]>([]);
+  useEffect(() => {
+    let cancelled = false;
+    apiGet<Uploaded[]>('/api/proposals/uploaded').then((d) => { if (!cancelled) setUploaded(d); }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [reloadKey]);
 
   useEffect(() => {
     let cancelled = false;
@@ -234,6 +246,12 @@ export default function ProposalsListPage() {
                 </Link>
                 <span className={b.docAmount}>{row.phased ? 'Phased' : formatMoneyCents(row.total_cents, row.currency)}</span>
                 <div className={b.docActions}>
+                  {row.proposal_clients?.crm_contact_id && (
+                    <button type="button" className={`${s.btn} ${s.btnSmall}`} title="Open them: their deals, projects, money and history"
+                      onClick={() => openContact(row.proposal_clients!.crm_contact_id!, row.crm_deal_id ?? null)}>
+                      {row.proposal_clients.name || 'Person'} →
+                    </button>
+                  )}
                   {(row.status === 'sent' || row.status === 'viewed') && (
                     <button type="button" className={`${s.btn} ${s.btnSmall}`} onClick={() => setReminding(row)}>Remind</button>
                   )}
@@ -256,6 +274,35 @@ export default function ProposalsListPage() {
           })}
         </ul>
       )}
+
+      {(() => {
+        const shownUploaded = uploaded.filter((u) => (tab === 'all' || (tab === 'open' && u.status === 'pending') || (tab === 'signed' && u.status === 'signed'))
+          && (!q || `${u.name} ${u.client}`.toLowerCase().includes(q)));
+        if (!shownUploaded.length) return null;
+        return (
+          <>
+            <h2 className={b.listGroup} style={{ marginTop: 24 }}>Uploaded PDFs</h2>
+            <ul className={b.docList}>
+              {shownUploaded.map((u) => (
+                <li key={u.id} className={b.doc}>
+                  <button type="button" className={b.docMain} disabled={!u.contact_id}
+                    onClick={() => u.contact_id && openContact(u.contact_id, null, 'money')}>
+                    <span className={b.docTop}>
+                      <span className={`${b.status} ${u.status === 'signed' ? STATUS.signed.cls : STATUS.sent.cls}`}>{u.status === 'signed' ? 'Signed' : 'Waiting on signature'}</span>
+                      <span className={b.docNumber}>PDF in their portal</span>
+                    </span>
+                    <span className={b.docWho}>{u.name}</span>
+                    <span className={b.docMeta}>{u.client} · uploaded {formatDate(u.created_at)}</span>
+                  </button>
+                  <div className={b.docActions}>
+                    {u.project_id && <Link href={`/admin/projects/${u.project_id}?tab=money`} className={`${s.btn} ${s.btnSmall}`}>Project</Link>}
+                  </div>
+                </li>
+              ))}
+            </ul>
+          </>
+        );
+      })()}
 
       {reminding && (
         <ReminderDialog

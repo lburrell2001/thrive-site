@@ -54,6 +54,8 @@ interface ClientRow {
   id: string;
   name: string;
   company: string | null;
+  /** Their CRM contact, for the link back to them. */
+  crm_contact_id?: string | null;
   /** Their CRM contact is marked nonprofit (080). */
   is_nonprofit?: boolean;
 }
@@ -579,6 +581,14 @@ export default function ProposalBuilderPage({ params }: { params: Promise<{ id: 
                   </select>
                 )}
               </Field>
+              {(() => {
+                const picked = clients.find((c) => c.id === doc.clientId);
+                return picked?.crm_contact_id ? (
+                  <p style={{ margin: '-6px 0 12px', fontSize: 12.5 }}>
+                    <Link href={`/admin/crm/contacts?contact=${picked.crm_contact_id}`}>Open {picked.name}: deals, projects, money and history →</Link>
+                  </p>
+                ) : null;
+              })()}
 
               <div className={s.inlineRow}>
                 <Field label="Date">

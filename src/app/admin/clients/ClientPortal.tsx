@@ -85,7 +85,8 @@ type Tab = 'profile' | 'projects' | 'money';
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 function fmtAmount(cents: number) { return (cents / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD' }); }
-function fmtDate(s: string) { if (!s) return '—'; return new Date(s).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); }
+// A date-only value (YYYY-MM-DD) is that day wherever you are, not UTC midnight (which shows the day before in Dallas).
+function fmtDate(s: string) { if (!s) return '—'; return new Date(/^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s}T12:00:00` : s).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); }
 type IntervalUnit = 'week' | 'month' | 'year';
 function addIntervalClient(dateStr: string, count: number, unit: IntervalUnit): string {
   const d = new Date(dateStr + 'T00:00:00Z');
@@ -1198,6 +1199,15 @@ function ProjectsTab({ clientId, data, api, onRefresh }: {
   );
 }
 
+/** One invoice's actions (mark paid, deposits, remind, recurring, PDF, edit, reopen, delete): its own page. */
+export function InvoiceActions({ clientId, data, invoiceId, onRefresh }: { clientId: string; data: ClientData; invoiceId: string; onRefresh: () => void }) {
+  const inv = data.invoices.find((i) => i.id === invoiceId);
+  if (!inv) return null;
+  const project = data.projects.find((pr) => (pr.crm_deal_id && pr.crm_deal_id === (inv as { crm_deal_id?: string | null }).crm_deal_id) || pr.name === inv.project_name)
+    ?? { id: '', name: '', status: '', progress: 0, color: '' };
+  return <ProjectSubInvoices project={project} invoices={[inv]} clientId={clientId} data={data} api={clientApi} onRefresh={onRefresh} bare />;
+}
+
 // ── Money: everything billed, by project ───────────────────────────────────────
 function MoneyView({ clientId, data, api, onRefresh }: {
   clientId: string; data: ClientData; api: (b: Record<string, unknown>) => Promise<Record<string, unknown>>; onRefresh: () => void;
@@ -1804,7 +1814,7 @@ const EST_STATUS: Record<string, { label: string; bg: string; fg: string }> = {
   invoiced: { label: 'Invoiced', bg: DARK, fg: '#fff' },
 };
 
-function ProjectSubInvoices({ project, invoices, estimates = [], clientId, data, api, onRefresh, title = 'Estimates & invoices', action }: SubProps & { invoices: Invoice[]; estimates?: ClientEstimate[]; data: ClientData; title?: string; action?: React.ReactNode }) {
+function ProjectSubInvoices({ project, invoices, estimates = [], clientId, data, api, onRefresh, title = 'Estimates & invoices', action, bare = false }: SubProps & { invoices: Invoice[]; estimates?: ClientEstimate[]; data: ClientData; title?: string; action?: React.ReactNode; /** Just the rows (an invoice's own page). */ bare?: boolean }) {
   const { remind, dialog } = usePortalReminder(api, onRefresh);
   const [editId,    setEditId]    = useState<string | null>(null);
   const [editVals,  setEditVals]  = useState<Partial<Invoice>>({});
@@ -1872,15 +1882,15 @@ function ProjectSubInvoices({ project, invoices, estimates = [], clientId, data,
   }
 
   return (
-    <div style={{ padding: 16, background: 'var(--a-surface-2)', borderBottom: '1px solid var(--a-border)' }}>
+    <div style={bare ? undefined : { padding: 16, background: 'var(--a-surface-2)', borderBottom: '1px solid var(--a-border)' }}>
       {dialog}
-      <SubSectionHead title={title} action={
+      {!bare && <SubSectionHead title={title} action={
         <span style={{ display: 'flex', gap: 6 }}>
           {action}
           <Link href={`/admin/invoices?mode=estimate&client=${clientId}&project=${encodeURIComponent(project.name)}`} className={p.btn} style={{ padding: '3px 8px', fontSize: 11 }}>+ Estimate</Link>
           <Link href={`/admin/invoices?mode=invoice&client=${clientId}&project=${encodeURIComponent(project.name)}`} className={`${p.btn} ${p.btnPrimary}`} style={{ padding: '3px 8px', fontSize: 11 }}>+ Invoice</Link>
         </span>
-      } />
+      } />}
       {estimates.length > 0 && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginBottom: 8 }}>
           {estimates.map((e) => {
@@ -1912,7 +1922,9 @@ function ProjectSubInvoices({ project, invoices, estimates = [], clientId, data,
             </div>
           ) : (
             <div key={inv.id} style={{ border: '1px solid var(--a-border)', borderRadius: 8, padding: '10px 14px', display: 'flex', alignItems: 'center', gap: 8, background: '#fff', flexWrap: 'wrap' }}>
-              <span style={{ fontFamily: F.inter, fontSize: 13, fontWeight: 700, color: DARK, minWidth: 70 }}>{inv.invoice_number}</span>
+              {bare
+                ? <span style={{ fontFamily: F.inter, fontSize: 13, fontWeight: 700, color: DARK, minWidth: 70 }}>{inv.invoice_number}</span>
+                : <Link href={`/admin/invoices/${inv.id}`} style={{ fontFamily: F.inter, fontSize: 13, fontWeight: 700, color: DARK, minWidth: 70 }} title="Open the invoice">{inv.invoice_number}</Link>}
               <span style={{ fontFamily: F.inter, fontSize: 13, fontWeight: 700, color: DARK, flex: 1 }}>{fmtAmount(inv.amount_cents)}</span>
               {inv.due_date && <span style={{ fontFamily: F.inter, fontSize: 11, color: '#808080', background: '#f5f5f5', padding: '2px 8px', borderRadius: 999 }}>Due {fmtDate(inv.due_date)}</span>}
               <Badge status={inv.status} />
@@ -1927,7 +1939,7 @@ function ProjectSubInvoices({ project, invoices, estimates = [], clientId, data,
                 <span style={{ fontFamily: F.inter, fontSize: 11, fontWeight: 700, color: DARK, background: '#0cf574', padding: '2px 8px', borderRadius: 999 }}>Accepted {fmtDate(inv.accepted_at)}</span>
               )}
               {inv.contract_hold_id && inv.status !== 'paid' && (
-                <a href="/admin/contracts" style={{ fontFamily: F.inter, fontSize: 11, fontWeight: 700, color: '#fff', background: '#3943b7', padding: '2px 8px', borderRadius: 999, textDecoration: 'none' }} title="Pay is locked until they sign their agreement">Waiting on contract</a>
+                <a href={`/admin/contracts?id=${inv.contract_hold_id}`} style={{ fontFamily: F.inter, fontSize: 11, fontWeight: 700, color: '#fff', background: '#3943b7', padding: '2px 8px', borderRadius: 999, textDecoration: 'none' }} title="Pay is locked until they sign their agreement">Waiting on contract</a>
               )}
               {inv.declined_at && (
                 <span style={{ flexBasis: '100%', fontFamily: F.inter, fontSize: 12.5, color: '#fff', background: PINK, padding: '6px 10px', borderRadius: 10 }}>

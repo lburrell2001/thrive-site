@@ -11,6 +11,7 @@
 // a live paper preview, and a bar pinned to the bottom with the total and the
 // main action). On phones the preview opens as a sheet.
 
+import { useCrm } from '../crm/CrmContext';
 import { Fragment, useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -195,9 +196,11 @@ function invoiceMeta(inv: InvoiceRow): string {
 export default function InvoiceBuilder() {
   const router = useRouter();
   const [data, setData] = useState<BillingData | null>(null);
+  const { openContact } = useCrm();
   const [failed, setFailed] = useState('');
   const [view, setView] = useState<'list' | 'edit'>('list');
-  const [tab, setTab] = useState<'estimates' | 'invoices'>('estimates');
+  const [tab, setTab] = useState<'estimates' | 'invoices'>(() =>
+    typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('tab') === 'invoices' ? 'invoices' : 'estimates');
   const [query, setQuery] = useState('');
   const [draft, setDraft] = useState<Draft>(storedDraft);
   // The saved estimate being edited, and the estimate an invoice came from.
@@ -1478,14 +1481,14 @@ export default function InvoiceBuilder() {
                 const client = clientNameById.get(inv.client_id) ?? '';
                 return (
                   <li key={inv.id} className={s.doc}>
-                    <Link href={`/admin/clients?client=${inv.client_id}`} className={s.docMain}>
+                    <Link href={`/admin/invoices/${inv.id}`} className={s.docMain}>
                       <span className={s.docTop}>
                         <span className={s.docNumber}>{inv.invoice_number}</span>
                         <span className={`${s.status} ${st.cls}`}>{st.label}</span>
                       </span>
                       <span className={s.docWho}>{client || 'Client'}</span>
                       <span className={s.docMeta}>{[inv.project_name, invoiceMeta(inv), inv.accepted_at && !inv.declined_at && inv.status !== 'paid' ? `accepted ${formatDate(inv.accepted_at)}` : ''].filter(Boolean).join(' · ')}</span>
-                      {inv.declined_at && <span className={s.docMeta} style={{ color: '#e50586' }}>Declined: “{inv.decline_reason}”. Reopen it from the client’s Client tab.</span>}
+                      {inv.declined_at && <span className={s.docMeta} style={{ color: '#e50586' }}>Declined: “{inv.decline_reason}”. Open it to reopen.</span>}
                     </Link>
                     <span className={s.docAmount}>{formatLineMoney(inv.amount_cents)}</span>
                     <div className={s.docActions}>
@@ -1515,7 +1518,7 @@ export default function InvoiceBuilder() {
             </ul>
           )
         )}
-        {tab === 'invoices' && invoices.length > 0 && <p className={s.listFoot}>The 30 most recent. Open a client to see all of theirs, record payments or send a reminder.</p>}
+        {tab === 'invoices' && invoices.length > 0 && <p className={s.listFoot}>The 30 most recent. Open one to record a payment, remind or reopen it; a client’s Money tab has all of theirs.</p>}
       {sending && (
         <SendDialog
           partner={sending.partner}
@@ -1559,7 +1562,7 @@ export default function InvoiceBuilder() {
     <div className={`${w.page} ${s.editorPage}`}>
       <div className={s.editorTop}>
         <button type="button" className={s.back} onClick={leaveEditor}>← All estimates &amp; invoices</button>
-        {returnClient && <Link href={`/admin/clients?client=${returnClient}`} className={s.back}>Back to client</Link>}
+        {returnClient && <Link href={`/admin/crm/contacts?client=${returnClient}`} className={s.back}>Back to client</Link>}
       </div>
 
       <div className={w.head}>
@@ -1571,6 +1574,24 @@ export default function InvoiceBuilder() {
               {' '}Saved {formatDate(editingEstimate.updated_at)}{dirty ? ' · unsaved changes' : ''}
             </p>
           )}
+          {editingEstimate && data && (() => {
+            // Where it belongs: the person, their deal and the project it's filed under.
+            const est = editingEstimate as typeof editingEstimate & { crm_deal_id?: string | null };
+            const person = data.contacts.find((c) => c.id === est.crm_contact_id)
+              ?? (est.portal_client_id ? data.contacts.find((c) => c.portal_client_id === est.portal_client_id) : undefined);
+            const deal = est.crm_deal_id ? data.deals?.find((d) => d.id === est.crm_deal_id) : undefined;
+            const portalId = est.portal_client_id ?? person?.portal_client_id ?? null;
+            const key = (v: string | null | undefined) => (v ?? '').trim().toLowerCase();
+            const project = portalId ? data.projects?.find((pr) => pr.client_id === portalId && (key(pr.name) === key(deal?.title) || key(pr.name) === key(est.title))) : undefined;
+            if (!person && !deal && !project) return null;
+            return (
+              <p className={w.sub} style={{ marginTop: 4 }}>
+                {person && <button type="button" className={s.linkBtn} onClick={() => openContact(person.id)}>{person.name || person.email}</button>}
+                {deal && <>{person ? ' · deal ' : 'Deal '}<button type="button" className={s.linkBtn} onClick={() => openContact(deal.contact_id, deal.id)}>{deal.title}</button></>}
+                {project && <>{' · project '}<Link href={`/admin/projects/${project.id}?tab=money`}>{project.name}</Link></>}
+              </p>
+            );
+          })()}
           {fromEstimateId && <p className={w.sub}>The estimate will be marked Invoiced once this is sent.</p>}
           {linkedProposal && (
             <p className={s.proposalLink}>

@@ -73,6 +73,7 @@ const EVENT_COLOR: Record<TimelineKind, string> = {
   request: '#3943b7',
   portal: '#808080',
   work: '#0cf574',
+  contract: '#9409ce',
 };
 
 /** How a deal came to be, for "Opened … from …". Manual deals say nothing. */
@@ -119,7 +120,9 @@ export function ContactDrawer({ id, focusDealId, initialTab, onClose, onChanged,
   const [messaging, setMessaging] = useState(false);
   const [prospecting, setProspecting] = useState(false);
   const [tabState, setTab] = useState<DrawerTab>(initialTab ?? 'overview');
-  const tab = tabState === 'client' ? 'projects' : tabState;
+  const asked = tabState === 'client' ? 'projects' : tabState;
+  // Projects and Money are only for portal clients; anyone else opens on Overview.
+  const tab = (asked === 'projects' || asked === 'money') && detail && !detail.portal ? 'overview' : asked;
   // Bumped by the header's Log call button to open the call form.
   const [callRequest, setCallRequest] = useState(0);
   const [logKind, setLogKind] = useState<'call' | 'dm' | 'text'>('call');
@@ -371,6 +374,19 @@ export function ContactDrawer({ id, focusDealId, initialTab, onClose, onChanged,
                     <section className={s.section}>
                       <div className={s.sectionHead}><h3 className={s.sectionTitle}>Latest reply</h3><span className={s.eventWhen}>{timeAgo(replies[0].at)}</span></div>
                       <p className={s.replyQuote}>{replies[0].body || '(no text)'}</p>
+                    </section>
+                  )}
+                  {(detail.contracts ?? []).filter((k) => k.status === 'sent' || k.status === 'signed').length > 0 && (
+                    <section className={s.section}>
+                      <div className={s.sectionHead}><h3 className={s.sectionTitle}>Agreements</h3></div>
+                      <ul className={s.dealProposals}>
+                        {(detail.contracts ?? []).filter((k) => k.status === 'sent' || k.status === 'signed').map((k) => (
+                          <li key={k.id} className={s.task}>
+                            <Link href={`/admin/contracts?id=${k.id}`} className={s.taskTitle} style={{ color: '#111', fontWeight: 600, textDecoration: 'none' }}>{k.title}</Link>
+                            <span className={s.taskDue}>{k.status === 'signed' && k.signed_at ? `Signed ${formatDate(k.signed_at)}` : `Waiting on their signature · sent ${formatDate(k.sent_at)}`}</span>
+                          </li>
+                        ))}
+                      </ul>
                     </section>
                   )}
                   <TasksSection contactId={id} detail={detail} onChange={async () => { await reload(); onChanged(); }} notify={notify} />
@@ -1243,7 +1259,7 @@ function LogForm({ contactId, contactName, instagram, facebook, phone, prospect,
 const TIMELINE_GROUPS: { id: string; label: string; kinds: TimelineKind[] | null }[] = [
   { id: 'all', label: 'All', kinds: null },
   { id: 'talk', label: 'Conversations', kinds: ['note', 'call', 'text', 'dm', 'meeting', 'email', 'reply', 'message', 'inquiry', 'newsletter', 'prospect', 'print', 'visit'] },
-  { id: 'money', label: 'Deals & money', kinds: ['stage', 'proposal', 'portal_proposal', 'estimate', 'invoice', 'review'] },
+  { id: 'money', label: 'Deals & money', kinds: ['stage', 'proposal', 'portal_proposal', 'estimate', 'invoice', 'contract', 'review'] },
   { id: 'work', label: 'Projects & portal', kinds: ['work', 'request', 'portal'] },
 ];
 
