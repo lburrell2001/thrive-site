@@ -88,7 +88,7 @@ export async function POST(req: NextRequest) {
       const subject    = `Signed proposal received — ${clientName}${company}`;
 
       // The file is private: the email links to the client in admin, not the file.
-      const adminLink = `${SITE_URL}/admin/clients?client=${user.id}`;
+      const adminLink = `${SITE_URL}/admin/crm/contacts?view=client&client=${user.id}`;
       const html = brandEmail({
         title: subject,
         eyebrow: 'Signed proposal received',

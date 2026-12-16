@@ -272,7 +272,7 @@ export async function respondToPalette(db: SupabaseClient, clientId: string, id:
   const projectName = row.project_id ? (await db.from('portal_projects').select('name').eq('id', row.project_id).maybeSingle()).data?.name ?? null : null;
   const verb = body.action === 'approve' ? 'Approved' : body.action === 'decline' ? 'Declined' : 'Sent';
   await activity(db, clientId, `${verb} color palette: ${row.title}`, body.action === 'decline' ? '#e50586' : '#0cf574', projectName);
-  const link = `${SITE_URL}/admin/clients?client=${clientId}`;
+  const link = `${SITE_URL}/admin/crm/contacts?view=client&client=${clientId}`;
   await tellLauren(
     `${name} ${subject}: ${row.title}`,
     `${client?.full_name || name}${client?.company_name ? ` (${client.company_name})` : ''} ${subject} “${row.title}” in their portal.\n\n${detail}\n\nOpen it on their Client tab: ${link}`,

@@ -81,7 +81,7 @@ function sectionsOf(d: AdminSummary, site: string): Section[] {
           p.kind === 'builder' ? (p.viewed ? 'opened' : 'not opened') : 'uploaded PDF',
           p.since && `sent ${shortDate(p.since)}`,
         ].filter(Boolean).join(' · '),
-        href: p.kind === 'builder' ? `${site}/admin/crm/proposals/${p.id}/edit` : `${site}/admin/clients?client=${p.client_id}`,
+        href: p.kind === 'builder' ? `${site}/admin/crm/proposals/${p.id}/edit` : `${site}/admin/crm/contacts?view=client&client=${p.client_id}`,
       })),
     });
   }
@@ -94,7 +94,7 @@ function sectionsOf(d: AdminSummary, site: string): Section[] {
       ].filter(Boolean).join(', ')})`,
       lines: d.unpaidInvoices.slice(0, 10).map((i) => ({
         text: `${i.client_name} · ${money(i.amount_cents)} · ${i.invoice_number} · ${i.overdue ? 'overdue' : 'due'} ${shortDate(i.due_date)}`,
-        href: `${site}/admin/clients?client=${i.client_id}`,
+        href: `${site}/admin/invoices/${i.id}`,
         tone: i.overdue ? 'late' : undefined,
       })),
     });

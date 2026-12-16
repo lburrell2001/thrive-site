@@ -62,7 +62,7 @@ export async function POST(req: Request, { params }: Ctx) {
         metadata: { invoice_id: id, [body.action === 'accept' ? 'accepted' : 'declined']: true },
       });
     }
-    const link = `${SITE_URL}/admin/clients?client=${auth.user.id}`;
+    const link = `${SITE_URL}/admin/crm/contacts?view=client&client=${auth.user.id}`;
     await tellLauren(
       `${what}: invoice ${inv.invoice_number} — ${total}`,
       body.action === 'accept'

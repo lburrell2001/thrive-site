@@ -39,7 +39,7 @@ export async function POST(req: Request) {
   const who = `${client.full_name || auth.user.email}${client.company_name ? ` (${client.company_name})` : ''}`;
   after(() => tellLauren(
     `Portal help: ${TOPIC[topic]} — ${client.company_name || client.full_name}`,
-    `${who} asked for help in their portal.\n\n${TOPIC[topic]}\n“${message}”\n\nPage: ${page ?? 'unknown'}\nEmail: ${auth.user.email ?? '—'}\nBrowser: ${ua}\n\n${SITE_URL}/admin/clients?client=${auth.user.id}`,
+    `${who} asked for help in their portal.\n\n${TOPIC[topic]}\n“${message}”\n\nPage: ${page ?? 'unknown'}\nEmail: ${auth.user.email ?? '—'}\nBrowser: ${ua}\n\n${SITE_URL}/admin/crm/contacts?view=client&client=${auth.user.id}`,
     `Portal help from ${client.company_name || client.full_name}: ${TOPIC[topic]}. “${message.slice(0, 120)}”`,
   ));
   return NextResponse.json({ ok: true });

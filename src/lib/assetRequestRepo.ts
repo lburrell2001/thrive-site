@@ -338,8 +338,8 @@ export async function submitAssetRequest(db: SupabaseClient, clientId: string, r
   }).then(() => undefined, () => undefined);
   await tellLauren(
     `${name} ${again ? 'sent more files for' : 'sent the files for'} ${req.title}`,
-    `${client?.full_name || name}${client?.company_name ? ` (${client.company_name})` : ''} ${again ? 'updated' : 'sent'} “${req.title}” in their portal (${p.done} of ${p.total} answered).\n\n${lines.join('\n')}\n\nOpen it on their Client tab: ${SITE_URL}/admin/clients?client=${clientId}`,
-    `${name} ${again ? 'sent more files for' : 'sent the files for'} ${req.title} (${p.done} of ${p.total}). ${SITE_URL}/admin/clients?client=${clientId}`,
+    `${client?.full_name || name}${client?.company_name ? ` (${client.company_name})` : ''} ${again ? 'updated' : 'sent'} “${req.title}” in their portal (${p.done} of ${p.total} answered).\n\n${lines.join('\n')}\n\nOpen it on their Client tab: ${SITE_URL}/admin/crm/contacts?view=client&client=${clientId}`,
+    `${name} ${again ? 'sent more files for' : 'sent the files for'} ${req.title} (${p.done} of ${p.total}). ${SITE_URL}/admin/crm/contacts?view=client&client=${clientId}`,
   );
   return { ok: true as const };
 }

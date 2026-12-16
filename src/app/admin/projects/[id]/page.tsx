@@ -263,7 +263,7 @@ export default function ProjectWorkPage({ params }: { params: Promise<{ id: stri
         <p className={w.sub}>
           {contact
             ? <button type="button" className={k.linkBtn} onClick={() => openContact(contact.id, null, 'client')}>{clientName}</button>
-            : <Link href={`/admin/clients?client=${client.id}`}>{clientName}</Link>}
+            : <Link href={`/admin/crm/contacts?view=client&client=${client.id}`}>{clientName}</Link>}
           {data.deal && (
             <>
               {' · deal '}

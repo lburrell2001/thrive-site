@@ -34,7 +34,7 @@ export async function POST(req: Request) {
 
   after(() => tellLauren(
     `Brain dump from ${name}: ${dump.title}`,
-    `${who} sent a brain dump in their portal.\n\n${dump.title}${text ? `\n“${text}”` : ''}\n\n${where}\n\n${SITE_URL}/admin/clients?client=${auth.user.id}`,
+    `${who} sent a brain dump in their portal.\n\n${dump.title}${text ? `\n“${text}”` : ''}\n\n${where}\n\n${SITE_URL}/admin/crm/contacts?view=client&client=${auth.user.id}`,
     `Brain dump from ${name}: ${dump.title}${text ? `. “${text.slice(0, 120)}${text.length > 120 ? '…' : ''}”` : ''}`,
   ));
   return NextResponse.json({ ok: true });

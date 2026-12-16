@@ -76,7 +76,7 @@ export default function QuestionnaireResponses() {
   const status = d.assignment.status;
   return (
     <div className={w.page}>
-      <Link href={`/admin/clients?client=${d.assignment.client_id}`} className={w.muted} style={{ fontSize: 13, textDecoration: 'none' }}>← {who}</Link>
+      <Link href={`/admin/crm/contacts?view=client&client=${d.assignment.client_id}`} className={w.muted} style={{ fontSize: 13, textDecoration: 'none' }}>← {who}</Link>
       <div className={q.respHead} style={{ marginTop: 6 }}>
         <div>
           <h1 className={w.title} style={{ margin: 0 }}>{d.questionnaire.title}</h1>

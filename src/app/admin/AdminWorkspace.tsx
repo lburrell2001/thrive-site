@@ -19,25 +19,32 @@ import type { CrmContactRow, CrmToday } from '@/types/crm';
 
 type NavItem = { href: string; label: string; icon: IconName };
 
+// Grouped by what Lauren is doing (2026-12-16, UX overhaul phase 5):
+// winning work → doing it → getting paid → reaching out → the website.
 const NAV: { group: string | null; items: NavItem[] }[] = [
   { group: null, items: [{ href: '/admin', label: 'Home', icon: 'home' }] },
   {
     group: 'Sales',
     items: [
       { href: '/admin/crm/pipeline', label: 'Pipeline', icon: 'pipeline' },
-      { href: '/admin/crm/prospects', label: 'Prospects', icon: 'prospects' },
       { href: '/admin/crm/contacts', label: 'People', icon: 'contacts' },
+      { href: '/admin/crm/prospects', label: 'Prospects', icon: 'prospects' },
       { href: '/admin/crm/proposals', label: 'Proposals', icon: 'proposals' },
-      { href: '/admin/invoices', label: 'Estimates & invoices', icon: 'invoices' },
-      { href: '/admin/price-list', label: 'Price list', icon: 'pricelist' },
-      { href: '/admin/contracts', label: 'Contracts', icon: 'contract' },
-      { href: '/admin/subcontracts', label: 'Subcontracts', icon: 'subcontract' },
     ],
   },
-  { group: 'Clients', items: [
+  { group: 'Clients & projects', items: [
     { href: '/admin/projects', label: 'Projects', icon: 'work' },
     { href: '/admin/questionnaires', label: 'Questionnaires', icon: 'questionnaires' },
+    { href: '/admin/subcontracts', label: 'Subcontracts', icon: 'subcontract' },
   ] },
+  {
+    group: 'Money',
+    items: [
+      { href: '/admin/invoices', label: 'Estimates & invoices', icon: 'invoices' },
+      { href: '/admin/contracts', label: 'Contracts', icon: 'contract' },
+      { href: '/admin/price-list', label: 'Price list', icon: 'pricelist' },
+    ],
+  },
   {
     group: 'Outreach',
     items: [
@@ -112,7 +119,7 @@ export function AdminWorkspace({ children, onSignOut }: { children: React.ReactN
     return () => { cancelled = true; };
   }, [version]);
 
-  // ?portal=<portal client id> (or the old /admin/clients?client=<id>): open
+  // ?portal=<portal client id> (or the old /admin/crm/contacts?view=client&client=<id>): open
   // their contact on the Client tab.
   useEffect(() => {
     // /admin/clients now redirects to People (?view=client), keeping ?client=.

@@ -81,7 +81,7 @@ function Preview() {
           <p className={w.sub}>What a new client sees the first time they open the portal, questionnaires included. Click through it here — nothing is saved.</p>
         </div>
         <div className={w.headActions}>
-          {clientId && <Link href={`/admin/clients?client=${clientId}`} className={p.btn}>← Back to client</Link>}
+          {clientId && <Link href={`/admin/crm/contacts?view=client&client=${clientId}`} className={p.btn}>← Back to client</Link>}
           <button type="button" className={`${p.btn} ${p.btnPrimary}`} onClick={() => setRun((n) => n + 1)}>Start over</button>
         </div>
       </div>

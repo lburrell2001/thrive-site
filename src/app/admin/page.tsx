@@ -169,7 +169,7 @@ export default function AdminHome() {
   function openClient(clientId: string | null) {
     const contact = portalContact(clientId);
     if (contact) openContact(contact.id, null, 'client');
-    else if (clientId) window.location.assign(`/admin/clients?client=${clientId}`);
+    else if (clientId) window.location.assign(`/admin/crm/contacts?view=client&client=${clientId}`);
   }
 
   const d = summary;
@@ -365,7 +365,7 @@ export default function AdminHome() {
                     <span className={w.itemWhen}>{timeAgo(st.created_at)}</span>
                     {st.contact_id
                       ? <button type="button" className={`${p.btn} ${p.btnSmall} ${p.btnPrimary}`} onClick={() => openContact(st.contact_id!, st.deal_id, 'client')}>Set up</button>
-                      : <Link href={`/admin/clients?client=${st.client_id}`} className={`${p.btn} ${p.btnSmall} ${p.btnPrimary}`}>Set up</Link>}
+                      : <Link href={`/admin/crm/contacts?view=client&client=${st.client_id}`} className={`${p.btn} ${p.btnSmall} ${p.btnPrimary}`}>Set up</Link>}
                   </div>
                 );
               })}

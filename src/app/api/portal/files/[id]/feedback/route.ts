@@ -57,7 +57,7 @@ export async function POST(req: Request, { params }: { params: Promise<{ id: str
     });
     after(() => tellLauren(
       `${name} ${headline} ${file.name}`,
-      `${name} ${headline} the draft ${file.name}${project}.${comment ? `\n\nTheir comment:\n“${comment}”` : ''}\n\n${SITE_URL}/admin/clients?client=${auth.user.id}`,
+      `${name} ${headline} the draft ${file.name}${project}.${comment ? `\n\nTheir comment:\n“${comment}”` : ''}\n\n${SITE_URL}/admin/crm/contacts?view=client&client=${auth.user.id}`,
       comment ? `${name} commented on ${file.name}: “${comment.slice(0, 120)}${comment.length > 120 ? '…' : ''}”` : undefined,
     ));
   }
