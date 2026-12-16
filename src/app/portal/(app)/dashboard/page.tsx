@@ -140,6 +140,7 @@ export default function DashboardPage() {
     { label: 'Send Files',     href: '/portal/assets',     bg: '#fd6100', color: '#fff' },
     { label: 'Pay Invoice',    href: '/portal/invoices',   bg: '#0cf574', color: '#0a0a0a' },
     { label: 'View Proposal',  href: '/portal/files',      bg: '#3943b7', color: '#fff' },
+    { label: 'Book A Call',    href: '/portal/calls',      bg: '#9409ce', color: '#fff' },
     { label: 'Secure Vault',   href: '/portal/vault',      bg: '#0a0a0a', color: '#fff' },
   ];
 

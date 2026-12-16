@@ -399,8 +399,19 @@ export const adminBookSchema = z.object({
  * cancel link, a task on the day) but makes no inquiry and texts no one.
  * Overlaps are refused unless `force`.
  */
-export async function bookForContact(db: SupabaseClient, input: z.infer<typeof adminBookSchema>, site: string) {
+export async function bookForContact(
+  db: SupabaseClient,
+  input: z.infer<typeof adminBookSchema>,
+  site: string,
+  /** 'portal': the client booked it themselves (an open slot only; Lauren is told). */
+  by: { kind: 'admin' } | { kind: 'portal'; clientId: string; project: string | null } = { kind: 'admin' },
+) {
   const settings = await loadSettings(db);
+  if (by.kind === 'portal') {
+    const { days } = await availability(db);
+    if (!settings.enabled) throw new BookingError('Booking calls is switched off right now. Send me a message instead.');
+    if (!days.some((d) => d.slots.includes(new Date(input.starts_at).toISOString()))) throw new BookingError('That time was just taken. Please pick another.');
+  }
   const { data: contact } = await db.from('crm_contacts').select('id, name, email, phone, company').eq('id', input.contact_id).maybeSingle();
   if (!contact) throw new BookingError('That person was not found.');
   if (input.notify && !contact.email) throw new BookingError('They have no email address for the invite. Add one, or turn off “Email them the invite”.');
@@ -446,8 +457,32 @@ export async function bookForContact(db: SupabaseClient, input: z.infer<typeof a
   await db.from('bookings').update({ crm_task_id: task?.id ?? null }).eq('id', booking.id);
   await db.from('crm_activities').insert({
     contact_id: contact.id, deal_id: dealId, kind: 'note',
-    body: `Booked a call for ${studioTime} (${input.duration_minutes} min): ${input.title}${input.notify ? '. Invite emailed to them.' : '.'}`,
+    body: by.kind === 'portal'
+      ? `Booked a call from their portal for ${studioTime} (${input.duration_minutes} min): ${input.title}${input.notes ? `\n\n${input.notes}` : ''}`
+      : `Booked a call for ${studioTime} (${input.duration_minutes} min): ${input.title}${input.notify ? '. Invite emailed to them.' : '.'}`,
   });
+  if (by.kind === 'portal') {
+    await db.from('portal_activity').insert({ client_id: by.clientId, text: `You booked a call: ${input.title}, ${studioTime}`, dot_color: '#3943b7', ...(by.project ? { project_name: by.project } : {}) })
+      .then(() => undefined, () => undefined);
+    const link = `${site}/admin?contact=${contact.id}`;
+    await Promise.all([
+      process.env.CONTACT_NOTIFY_TO
+        ? sendEmail(
+            process.env.CONTACT_NOTIFY_TO,
+            `Call booked from the portal: ${name} — ${studioTime}`,
+            emailHtml('A client booked a call', [
+              `${name}${contact.company && contact.company !== name ? `, ${contact.company}` : ''} booked a call from their portal.`,
+              `When: ${studioTime} (${input.duration_minutes} min)`,
+              `About: ${input.title}`,
+              input.notes ? `Their note: ${input.notes}` : '',
+            ].filter(Boolean), { href: link, label: 'Open them' }),
+            `${name} booked a call from their portal.\nWhen: ${studioTime}\nAbout: ${input.title}${input.notes ? `\n\n${input.notes}` : ''}\n\n${link}`,
+            ics(booking, `Call: ${name} — ${input.title}`, `${contact.email ?? ''}${contact.phone ? ` · ${contact.phone}` : ''}\n${input.notes ?? ''}`, settings.meeting_link),
+          )
+        : Promise.resolve(),
+      textAgency(`${name} booked a call from their portal: ${input.title}, ${studioTime}`),
+    ]);
+  }
   // A lead moves to Call (never backward); clients and won deals stay put.
   await advanceLead(db, dealId, 'call');
 
