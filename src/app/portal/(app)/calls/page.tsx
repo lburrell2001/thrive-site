@@ -1,9 +1,10 @@
 'use client';
 
-// Book A Call: the client picks what it's about (and which project), a day
-// and one of Lauren's open times, adds a note, and books. They get the
-// calendar invite by email; Lauren is emailed and texted. Calls coming up are
-// listed with their cancel-or-rebook link. Server: /api/portal/bookings.
+// Book A Call: the client asks for a call (what it's about, which project, a
+// day and one of Lauren's open times, a note); Lauren approves it (they get
+// the Teams invite) or suggests another time. Calls Lauren asks for show
+// here with Accept / Suggest Another Time. Server: /api/portal/bookings
+// (GET, POST to ask) and /api/portal/bookings/[id] (answer).
 
 import { useEffect, useState } from 'react';
 import { portalApi } from '@/lib/portalApi';
@@ -17,8 +18,81 @@ type Data = {
   topics: string[];
   days: { date: string; slots: string[] }[];
   projects: string[];
-  upcoming: { id: string; starts_at: string; ends_at: string; title: string; manage: string }[];
+  upcoming: { id: string; starts_at: string; ends_at: string; title: string; note: string | null; state: 'confirmed' | 'theirs' | 'waiting'; join_url: string | null; manage: string }[];
 };
+
+/** A day, then one of its open times. */
+function SlotPicker({ days, slot, onPick }: { days: Data['days']; slot: string | null; onPick: (iso: string | null) => void }) {
+  const [day, setDay] = useState<string | null>(null);
+  const shown = days.slice(0, 10);
+  const pickedDay = shown.find((d) => d.date === day) ?? shown[0] ?? null;
+  if (shown.length === 0) return <p className={s.muted}>No open times in the next few weeks. Send me a message from Brain Dump and I’ll find one with you.</p>;
+  return (
+    <>
+      <div className={s.choices} role="group" aria-label="Day">
+        {shown.map((d) => (
+          <button key={d.date} type="button" className={`${s.choice} ${pickedDay?.date === d.date ? s.choiceOn : ''}`}
+            onClick={() => { setDay(d.date); onPick(null); }} aria-pressed={pickedDay?.date === d.date}>{dayLabel(d.slots[0])}</button>
+        ))}
+      </div>
+      {pickedDay && (
+        <div className={s.choices} role="group" aria-label="Time" style={{ marginTop: 10 }}>
+          {pickedDay.slots.map((iso) => (
+            <button key={iso} type="button" className={`${s.choice} ${slot === iso ? s.choiceOn : ''}`} onClick={() => onPick(iso)} aria-pressed={slot === iso}>{timeLabel(iso)}</button>
+          ))}
+        </div>
+      )}
+    </>
+  );
+}
+
+/** A call Lauren asked for: accept it, or suggest another time. */
+function Request({ call, days, onDone }: { call: Data['upcoming'][number]; days: Data['days']; onDone: (msg: string) => Promise<void> }) {
+  const [suggesting, setSuggesting] = useState(false);
+  const [slot, setSlot] = useState<string | null>(null);
+  const [note, setNote] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function answer(body: Record<string, unknown>, msg: string) {
+    setBusy(true); setError('');
+    try {
+      await portalApi(`/api/portal/bookings/${call.id}`, { method: 'POST', body });
+      portalTrack('action', { label: body.action === 'approve' ? 'Accepted a call' : 'Suggested another call time' });
+      await onDone(msg);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Could not answer'); setBusy(false); }
+  }
+  return (
+    <section className={s.card} style={{ display: 'grid', gap: 12, borderColor: '#9409ce', borderWidth: 2 }}>
+      <div>
+        <h2 className={s.h2}>Lauren Asked For A Call</h2>
+        <p style={{ margin: '6px 0 0', fontSize: 16 }}><strong>{fullLabel(call.starts_at)}</strong> · {call.title}</p>
+        {call.note && <p className={s.muted} style={{ marginTop: 6, fontSize: 14, whiteSpace: 'pre-wrap' }}>{call.note}</p>}
+      </div>
+      {error && <p className={s.err}>{error}</p>}
+      {!suggesting ? (
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+          <button type="button" className={`${s.btn} ${s.btnPrimary}`} disabled={busy} onClick={() => void answer({ action: 'approve' }, `You’re booked for ${fullLabel(call.starts_at)}. The Teams invite is on its way to your email.`)}>
+            {busy ? 'Saving…' : 'Accept'}
+          </button>
+          <button type="button" className={s.btn} disabled={busy} onClick={() => setSuggesting(true)}>Suggest Another Time</button>
+        </div>
+      ) : (
+        <div style={{ display: 'grid', gap: 12 }}>
+          <p style={{ margin: 0, fontWeight: 700, fontSize: 15 }}>Pick A Time That Works Better</p>
+          <SlotPicker days={days} slot={slot} onPick={setSlot} />
+          <textarea className={`${s.input} ${s.textarea}`} style={{ minHeight: 70 }} value={note} maxLength={1000} onChange={(e) => setNote(e.target.value)} placeholder="A note for Lauren (optional)" />
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+            <button type="button" className={`${s.btn} ${s.btnPrimary}`} disabled={!slot || busy}
+              onClick={() => slot && void answer({ action: 'decline', new_starts_at: slot, note }, `Sent. Lauren will confirm ${fullLabel(slot)} or suggest another time.`)}>
+              {busy ? 'Sending…' : slot ? `Suggest ${dayLabel(slot)} At ${timeLabel(slot)}` : 'Pick A Time'}
+            </button>
+            <button type="button" className={s.btn} disabled={busy} onClick={() => setSuggesting(false)}>Back</button>
+          </div>
+        </div>
+      )}
+    </section>
+  );
+}
 
 const dayLabel = (iso: string) => new Date(iso).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
 const timeLabel = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
@@ -29,11 +103,13 @@ export default function CallsPage() {
   const [error, setError] = useState('');
   const [topic, setTopic] = useState('');
   const [project, setProject] = useState<string | null>(null);
-  const [day, setDay] = useState<string | null>(null);
   const [slot, setSlot] = useState<string | null>(null);
   const [notes, setNotes] = useState('');
   const [busy, setBusy] = useState(false);
   const [booked, setBooked] = useState<string | null>(null);
+  const theirs = data?.upcoming.filter((c) => c.state === 'theirs') ?? [];
+  const listed = data?.upcoming.filter((c) => c.state !== 'theirs') ?? [];
+  const answered = async (msg: string) => { setBooked(msg); await load().catch(() => undefined); };
 
   const load = () => portalApi<Data>('/api/portal/bookings').then((d) => { setData(d); setError(''); });
   useEffect(() => {
@@ -42,8 +118,6 @@ export default function CallsPage() {
       .catch((e) => setError(e instanceof Error ? e.message : 'Could not load the calendar'));
   }, []);
 
-  const days = data?.days.slice(0, 10) ?? [];
-  const pickedDay = days.find((d) => d.date === day) ?? days[0] ?? null;
 
   async function book() {
     if (!slot) return;
@@ -51,7 +125,7 @@ export default function CallsPage() {
     try {
       await portalApi('/api/portal/bookings', { method: 'POST', body: { starts_at: slot, topic, project, notes } });
       portalTrack('action', { label: `Booked a call: ${topic}` });
-      setBooked(slot);
+      setBooked(`Request sent for ${fullLabel(slot)}. I’ll confirm it (or suggest another time) and you’ll get a Microsoft Teams invite by email.`);
       setSlot(null); setNotes('');
       await load();
     } catch (e) {
@@ -67,20 +141,24 @@ export default function CallsPage() {
       {error && <p className={s.err}>{error}</p>}
       {data === null && !error && <p className={s.muted}>Loading…</p>}
 
-      {booked && (
-        <div className={s.lockNote}>
-          <strong>You’re booked for {fullLabel(booked)}.</strong> The calendar invite is in your email. {data?.meeting_note}
-        </div>
-      )}
+      {booked && <div className={s.lockNote} role="status"><strong>{booked}</strong></div>}
 
-      {data && data.upcoming.length > 0 && (
+      {data && theirs.map((c) => <Request key={c.id} call={c} days={data.days} onDone={answered} />)}
+
+      {listed.length > 0 && (
         <section className={s.card}>
           <h2 className={s.h2}>Coming Up</h2>
           <ul className={s.files}>
-            {data.upcoming.map((b) => (
+            {listed.map((b) => (
               <li key={b.id} className={s.file}>
-                <span><strong>{fullLabel(b.starts_at)}</strong><br /><span className={s.muted}>{b.title}</span></span>
-                <a href={b.manage} style={{ fontSize: 14, whiteSpace: 'nowrap' }}>Cancel or Move It</a>
+                <span>
+                  <strong>{fullLabel(b.starts_at)}</strong><br />
+                  <span className={s.muted}>{b.title}{b.state === 'waiting' ? ' · Waiting for Lauren to confirm' : ''}</span>
+                </span>
+                <span style={{ display: 'flex', gap: 14, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                  {b.join_url && <a href={b.join_url} target="_blank" rel="noreferrer" style={{ fontSize: 14, whiteSpace: 'nowrap' }}>Join On Teams</a>}
+                  <a href={b.manage} style={{ fontSize: 14, whiteSpace: 'nowrap' }}>{b.state === 'waiting' ? 'Cancel Request' : 'Cancel or Move It'}</a>
+                </span>
               </li>
             ))}
           </ul>
@@ -99,8 +177,8 @@ export default function CallsPage() {
       {data && data.enabled && (
         <section className={s.card} style={{ display: 'grid', gap: 18 }}>
           <div>
-            <h2 className={s.h2}>Book A Call With Me</h2>
-            <p className={s.muted}>{data.duration_minutes} minutes. Pick a time that works for you; times are shown in your time zone.</p>
+            <h2 className={s.h2}>Ask For A Call</h2>
+            <p className={s.muted}>{data.duration_minutes} minutes, on Microsoft Teams. Pick a time that works for you (shown in your time zone); I’ll confirm it or suggest another, and you’ll get the Teams invite.</p>
           </div>
 
           <div>
@@ -126,23 +204,7 @@ export default function CallsPage() {
 
           <div>
             <p style={{ margin: 0, fontWeight: 700, fontSize: 15 }}>When?</p>
-            {days.length === 0 ? <p className={s.muted}>No open times in the next few weeks. Send me a message from Brain Dump and I’ll find one with you.</p> : (
-              <>
-                <div className={s.choices} role="group" aria-label="Day">
-                  {days.map((d) => (
-                    <button key={d.date} type="button" className={`${s.choice} ${pickedDay?.date === d.date ? s.choiceOn : ''}`}
-                      onClick={() => { setDay(d.date); setSlot(null); }} aria-pressed={pickedDay?.date === d.date}>{dayLabel(d.slots[0])}</button>
-                  ))}
-                </div>
-                {pickedDay && (
-                  <div className={s.choices} role="group" aria-label="Time" style={{ marginTop: 10 }}>
-                    {pickedDay.slots.map((iso) => (
-                      <button key={iso} type="button" className={`${s.choice} ${slot === iso ? s.choiceOn : ''}`} onClick={() => setSlot(iso)} aria-pressed={slot === iso}>{timeLabel(iso)}</button>
-                    ))}
-                  </div>
-                )}
-              </>
-            )}
+            <div style={{ marginTop: 8 }}><SlotPicker days={data.days} slot={slot} onPick={setSlot} /></div>
           </div>
 
           <label>
@@ -152,7 +214,7 @@ export default function CallsPage() {
 
           <div>
             <button type="button" className={`${s.btn} ${s.btnPrimary}`} disabled={!slot || !topic || busy} onClick={() => void book()}>
-              {busy ? 'Booking…' : slot ? `Book ${dayLabel(slot)} At ${timeLabel(slot)}` : 'Pick A Time'}
+              {busy ? 'Sending…' : slot ? `Ask For ${dayLabel(slot)} At ${timeLabel(slot)}` : 'Pick A Time'}
             </button>
           </div>
         </section>

@@ -181,6 +181,7 @@ export default function AdminHome() {
   // Everything under "Needs you", in a line.
   const line = d && today ? [
     replies.length && plural(replies.length, 'reply', 'replies') + ' to answer',
+    (d.callRequests?.length ?? 0) > 0 && plural(d.callRequests!.length, 'call request', 'call requests') + ' to answer',
     dueNow.length && plural(dueNow.length, 'follow-up', 'follow-ups') + ' due',
     d.newInquiries.length && plural(d.newInquiries.length, 'new inquiry', 'new inquiries'),
     d.proposalsAwaiting.length && plural(d.proposalsAwaiting.length, 'proposal', 'proposals') + ' to be signed',
@@ -218,6 +219,7 @@ export default function AdminHome() {
           { id: 'pay-over-time', title: 'Pay over time — set up the plan', count: plans.length, hot: true, note: 'They accepted and chose to pay over time. Set the payments and send the invoice from the estimate.' },
           { id: 'portal-accepted', title: 'Accepted — set up their portal', count: accepted.length, hot: true, note: 'They said yes without a login. One click makes their portal, project and invoice, and emails them.' },
           { id: 'portal-setup', title: 'Set up the portal', count: setups.length, hot: true, note: 'New clients: invite, questionnaires, estimate or invoice, milestones' },
+          { id: 'call-requests', title: 'Call requests', count: d.callRequests?.length ?? 0, hot: true, link: { href: '/admin/crm/calls', label: 'Calls' }, note: 'Approve to send them the Teams invite, or suggest another time' },
           { id: 'follow-ups', title: 'Follow-ups', count: d.followUps.length, hot: overdue > 0 },
           { id: 'inquiries', title: 'New inquiries', count: d.newInquiries.length, hot: true },
           { id: 'signatures', title: 'Waiting on a signature', count: d.proposalsAwaiting.length, link: { href: '/admin/crm/proposals', label: 'Proposals' } },
@@ -407,6 +409,18 @@ export default function AdminHome() {
                   {x.status === 'open' && <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => setReminding({ title: `Remind about ${x.title}`, target: { kind: 'color_palette', id: x.id } })}>Remind</button>}
                   {x.status !== 'open' && <button type="button" className={`${p.btn} ${p.btnSmall} ${p.btnPrimary}`} onClick={() => openClient(x.client_id)}>Look</button>}
                 </div>
+              ))}
+                      </>),
+          'call-requests': (<>
+              {(d.callRequests ?? []).map((c) => (
+                <Link key={c.id} href="/admin/crm/calls" className={w.item} style={{ color: 'inherit', textDecoration: 'none' }}>
+                  <span className={w.avatar} style={{ background: avatarColor(c.contact_id ?? c.id) }}>{initials(c.name)}</span>
+                  <span className={w.itemMain}>
+                    <span className={w.itemTitle}>{c.name}{c.company ? ` · ${c.company}` : ''}</span>
+                    <span className={w.itemSub}>{(c.notes ?? '').split('\n')[0] || 'Call'}</span>
+                  </span>
+                  <span className={w.itemWhen}>{new Date(c.starts_at).toLocaleString('en-US', { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: 'America/Chicago' })}</span>
+                </Link>
               ))}
                       </>),
           quiet: (<>

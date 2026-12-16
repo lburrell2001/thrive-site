@@ -1,6 +1,7 @@
 export const runtime = 'nodejs';
 
-// The client books a call with Lauren from their portal (/portal/calls).
+// The client asks Lauren for a call from their portal (/portal/calls); she
+// approves it (Teams invite) or suggests another time (093).
 // GET: her open times (Settings → Booking), their projects and their calls
 // coming up (each with its cancel-or-rebook link). POST: book one of the open
 // times → bookForContact(…, { kind: 'portal' }): invite emailed to them,
@@ -23,6 +24,19 @@ const bookSchema = z.object({
   notes: z.string().trim().max(2000).optional(),
 });
 
+type Upcoming = { id: string; token: string; starts_at: string; ends_at: string; notes: string | null; status: string; requested_by?: string; teams_join_url?: string | null };
+
+/** Their calls to come: confirmed ones and requests either way (093; confirmed only before it). */
+async function upcomingFor(db: Parameters<typeof availability>[0], contactId: string): Promise<{ data: Upcoming[] }> {
+  const since = new Date().toISOString();
+  const r = await db.from('bookings').select('id, token, starts_at, ends_at, notes, status, requested_by, teams_join_url')
+    .eq('crm_contact_id', contactId).in('status', ['confirmed', 'pending']).gte('ends_at', since).order('starts_at');
+  if (!r.error) return { data: (r.data ?? []) as Upcoming[] };
+  const old = await db.from('bookings').select('id, token, starts_at, ends_at, notes, status')
+    .eq('crm_contact_id', contactId).eq('status', 'confirmed').gte('ends_at', since).order('starts_at');
+  return { data: (old.data ?? []) as Upcoming[] };
+}
+
 async function contactOf(db: Parameters<typeof availability>[0], clientId: string) {
   const { data } = await db.from('crm_contacts').select('id').eq('portal_client_id', clientId).order('created_at').limit(1).maybeSingle();
   return (data?.id as string | undefined) ?? null;
@@ -37,10 +51,7 @@ export async function GET(req: Request) {
   const [{ settings, days }, projects, upcoming] = await Promise.all([
     availability(db).catch(() => ({ settings: null, days: [] })),
     db.from('portal_projects').select('name, archived').eq('client_id', auth.user.id).order('created_at', { ascending: false }),
-    contactId
-      ? db.from('bookings').select('id, token, starts_at, ends_at, notes').eq('crm_contact_id', contactId).eq('status', 'confirmed')
-          .gte('ends_at', new Date().toISOString()).order('starts_at')
-      : Promise.resolve({ data: [] as { id: string; token: string; starts_at: string; ends_at: string; notes: string | null }[] }),
+    contactId ? upcomingFor(db, contactId) : Promise.resolve({ data: [] as Upcoming[] }),
   ]);
   return NextResponse.json({
       enabled: Boolean(settings?.enabled) && Boolean(contactId),
@@ -52,6 +63,10 @@ export async function GET(req: Request) {
       upcoming: (upcoming.data ?? []).map((b) => ({
         id: b.id, starts_at: b.starts_at, ends_at: b.ends_at,
         title: (b.notes ?? '').split('\n')[0] || 'Call with Lauren',
+        note: (b.notes ?? '').split('\n').slice(2).join('\n').trim() || null,
+        // 'confirmed', 'theirs' (Lauren asked: accept or suggest a time) or 'waiting' (they asked: Lauren confirms).
+        state: b.status === 'confirmed' ? 'confirmed' : b.requested_by === 'admin' ? 'theirs' : 'waiting',
+        join_url: b.teams_join_url ?? null,
         manage: `${site}/book/${b.token}`,
       })),
   }, { headers: { 'Cache-Control': 'no-store' } });
@@ -85,7 +100,7 @@ export async function POST(req: Request) {
       deal_id: null,
       notify: true,
     }, resolveSiteOrigin(req), { kind: 'portal', clientId: auth.user.id, project: projectName });
-    return NextResponse.json({ ok: true, starts_at: result.starts_at });
+    return NextResponse.json({ ok: true, starts_at: result.starts_at, pending: result.pending });
   } catch (error) {
     if (error instanceof BookingError) {
       const msg = error.message.startsWith('CLASH:') ? 'That time was just taken. Please pick another.' : error.message;

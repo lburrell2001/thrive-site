@@ -4,12 +4,12 @@ import { useState } from 'react';
 import Link from 'next/link';
 import s from '../book.module.css';
 
-export default function CancelButton({ token }: { token: string }) {
+export default function CancelButton({ token, label = 'Cancel this call' }: { token: string; label?: string }) {
   const [state, setState] = useState<'idle' | 'working' | 'done'>('idle');
   const [error, setError] = useState('');
 
   async function cancel() {
-    if (!window.confirm('Cancel this call?')) return;
+    if (!window.confirm(`${label}?`)) return;
     setState('working'); setError('');
     const res = await fetch(`/api/booking/${token}/cancel`, { method: 'POST' }).catch(() => null);
     if (res?.ok) setState('done');
@@ -28,7 +28,7 @@ export default function CancelButton({ token }: { token: string }) {
       {error && <p className={s.error} role="alert">{error}</p>}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
         <button type="button" className={s.submit} onClick={cancel} disabled={state === 'working'}>
-          {state === 'working' ? 'Cancelling…' : 'Cancel this call'}
+          {state === 'working' ? 'Cancelling…' : label}
         </button>
       </div>
     </div>

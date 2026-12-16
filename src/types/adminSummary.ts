@@ -107,6 +107,8 @@ export interface AdminSummary {
   reviewsToApprove: ReviewToApprove[];
   /** Booked calls in the next 7 days. */
   upcomingCalls: UpcomingCall[];
+  /** Calls clients asked for, waiting on Lauren to approve (093). */
+  callRequests?: UpcomingCall[];
   reviewCandidates: ReviewCandidate[];
   /** Last 7 days vs the 7 before; null if analytics could not load. */
   traffic: {

@@ -4,6 +4,7 @@
 // ones booked through /book. Booked calls coming up are listed first.
 
 import { BookCallDialog } from '../BookCallDialog';
+import { SuggestTimeDialog } from '../SuggestTimeDialog';
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import p from '../../proposals/proposals.module.css';
@@ -78,9 +79,27 @@ export default function CallsPage() {
     && (!query || [c.contact_name, c.company, c.deal_title, c.body].some((v) => v?.toLowerCase().includes(query))),
   );
 
+  // A call request from them (093): approve → Teams meeting on your calendar, invite to them.
+  const [suggesting, setSuggesting] = useState<CrmCallRow | null>(null);
+  const [approving, setApproving] = useState<string | null>(null);
+  async function approve(c: CrmCallRow) {
+    if (!c.booking_id) return;
+    setApproving(c.booking_id);
+    try {
+      await apiSend(`/api/bookings/${c.booking_id}/respond`, 'POST', { action: 'approve' });
+      notify(`Confirmed with ${c.contact_name}. It’s on your calendar and the Teams invite is on its way to them.`);
+      refresh();
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'Could not approve', 'error');
+    } finally {
+      setApproving(null);
+    }
+  }
+
   // A booked call: they get an email asking them to pick another time.
   async function cancelBooking(c: CrmCallRow) {
-    if (!c.booking_id || !window.confirm(`Cancel the call with ${c.contact_name}? They'll get an email asking them to pick another time.`)) return;
+    const ask = c.waiting_on ? `Withdraw the call request to ${c.contact_name}? They'll get an email.` : `Cancel the call with ${c.contact_name}? They'll get an email asking them to pick another time.`;
+    if (!c.booking_id || !window.confirm(ask)) return;
     try {
       await apiSend(`/api/bookings/${c.booking_id}/cancel`, 'POST');
       notify('Cancelled and emailed.');
@@ -125,6 +144,44 @@ export default function CallsPage() {
         <div className={w.stat}><p className={w.statLabel}>Coming up</p><p className={w.statValue}>{stats.upcoming}</p></div>
       </div>
 
+      {log && (log.requests?.length ?? 0) > 0 && (
+        <section className={w.card} style={{ marginBottom: 20 }}>
+          <div className={w.cardHead}><h2 className={w.cardTitle}>Call requests</h2><span className={w.cardCount}>{log.requests!.length}</span></div>
+          {log.requests!.map((c) => (
+            <div key={c.key} className={w.item} role="button" tabIndex={0} style={{ cursor: c.contact_id ? 'pointer' : undefined }}
+              onClick={() => c.contact_id && openContact(c.contact_id, c.deal_id)}
+              onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget && c.contact_id) openContact(c.contact_id, c.deal_id); }}>
+              <span className={w.avatar} style={{ background: avatarColor(c.contact_id ?? c.key) }}>{initials(c.contact_name)}</span>
+              <div className={w.itemMain}>
+                <p className={w.itemTitle}>{c.contact_name}{c.company ? <span className={w.muted}> · {c.company}</span> : null}</p>
+                <p className={w.itemSub}>
+                  <span className={`${w.pill} ${c.waiting_on === 'you' ? w.pillLead : w.pillMuted}`} style={{ marginRight: 8 }}>
+                    <span className={w.pillDot} />{c.waiting_on === 'you' ? 'They asked' : 'Waiting on them'}
+                  </span>
+                  {(c.body ?? '').split('\n')[0] || 'Call'}
+                </p>
+                {(c.body ?? '').split('\n').slice(2).join('\n').trim() && <p className={w.itemQuote}>{(c.body ?? '').split('\n').slice(2).join('\n').trim()}</p>}
+              </div>
+              <span style={{ display: 'grid', gap: 6, justifyItems: 'end' }}>
+                <span className={w.itemWhen}>{when(c.at)}</span>
+                <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }} onClick={(e) => e.stopPropagation()}>
+                  {c.waiting_on === 'you' ? (
+                    <>
+                      <button type="button" className={`${p.btn} ${p.btnSmall} ${p.btnPrimary}`} disabled={approving === c.booking_id} onClick={() => void approve(c)}>
+                        {approving === c.booking_id ? 'Approving…' : 'Approve'}
+                      </button>
+                      <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => setSuggesting(c)}>Suggest another time</button>
+                    </>
+                  ) : (
+                    <button type="button" className={`${p.btn} ${p.btnSmall} ${p.btnDanger}`} onClick={() => void cancelBooking(c)}>Withdraw</button>
+                  )}
+                </span>
+              </span>
+            </div>
+          ))}
+        </section>
+      )}
+
       {log && log.upcoming.length > 0 && (
         <section className={w.card} style={{ marginBottom: 20 }}>
           <div className={w.cardHead}><h2 className={w.cardTitle}>Coming up</h2><span className={w.cardCount}>{log.upcoming.length}</span></div>
@@ -150,6 +207,7 @@ export default function CallsPage() {
                 {c.booking_id && (
                   <button type="button" className={`${p.btn} ${p.btnSmall} ${p.btnDanger}`} onClick={(e) => { e.stopPropagation(); void cancelBooking(c); }}>Cancel</button>
                 )}
+                {c.join_url && <a className={`${p.btn} ${p.btnSmall}`} href={c.join_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>Join on Teams</a>}
                 {c.meeting && <MeetingLink eventId={c.meeting.id} contactId={c.contact_id} matchedBy={c.meeting.matched_by} onDone={refresh} />}
               </span>
             </div>
@@ -201,6 +259,10 @@ export default function CallsPage() {
         ))}
       </div>
 
+      {suggesting?.booking_id && (
+        <SuggestTimeDialog bookingId={suggesting.booking_id} name={suggesting.contact_name}
+          onClose={() => setSuggesting(null)} onDone={(m) => { notify(m); refresh(); }} />
+      )}
       {booking && <BookCallDialog onClose={() => setBooking(false)} onBooked={(message) => { notify(message); refresh(); }} />}
       {logging && contacts && (
         <LogCallDialog

@@ -5,6 +5,10 @@
 // reminder, and has no attendees, so Outlook sends nothing (the guest already
 // gets the site's email with an invite). Cancelling the booking deletes it.
 // Never blocks a booking: a failure is logged and the booking stands.
+//
+// Calls between Lauren and a client (093) go on when they're approved, as a
+// Teams meeting on Lauren's own calendar with them as an attendee, so Outlook
+// sends them the Teams invite (and the cancellation if it's called off).
 
 import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -31,14 +35,23 @@ export function canWriteCalendar(conn: Connection | null, mailbox: string | null
   return hasCalendarWrite(conn.granted_scopes, !own);
 }
 
-export async function addBookingToCalendar(db: SupabaseClient, booking: BookingRow, settings: BookingSettings): Promise<void> {
-  const mailbox = settings.calendar_mailbox;
-  if (!mailbox) return;
+export async function addBookingToCalendar(
+  db: SupabaseClient,
+  booking: BookingRow,
+  settings: BookingSettings,
+  /** Teams meeting with them invited (approved client calls); returns its join link. */
+  opts: { teams?: boolean; title?: string } = {},
+): Promise<{ joinUrl: string | null; invited: boolean }> {
+  const none = { joinUrl: null, invited: false };
   try {
     const conn = await loadConnection(db);
+    // A Teams meeting is organised from Lauren's own calendar (a shared
+    // mailbox has no Teams); else the calendar chosen in Settings → Booking.
+    const mailbox = opts.teams && conn && canWriteCalendar(conn, conn.account_email) ? conn.account_email : settings.calendar_mailbox;
+    if (!mailbox) return none;
     if (!conn || !canWriteCalendar(conn, mailbox)) {
       console.error('[booking calendar] not added: reconnect Outlook with calendar access, or pick a connected mailbox');
-      return;
+      return none;
     }
     const service = booking.service_slug ? (SERVICE_SEO as Record<string, { name: string } | undefined>)[booking.service_slug]?.name : null;
     const rows: [string, string | null | undefined][] = [
@@ -46,38 +59,54 @@ export async function addBookingToCalendar(db: SupabaseClient, booking: BookingR
       ['Interested in', service], ['Notes', booking.notes], ['Meeting link', settings.meeting_link],
     ];
     const body = [
-      `<p><strong>${esc(settings.title)}</strong>, booked on thrivecreativestudios.org/book.</p>`,
+      `<p><strong>${esc(opts.title ?? settings.title)}</strong>${opts.teams ? '' : ', booked on thrivecreativestudios.org/book'}.</p>`,
       '<table>',
       ...rows.filter(([, v]) => v).map(([k, v]) => `<tr><td style="padding:2px 12px 2px 0;color:#6b6b6b">${k}</td><td>${esc(String(v)).replace(/\n/g, '<br>')}</td></tr>`),
       '</table>',
       booking.crm_contact_id ? `<p><a href="${SITE_URL}/admin?contact=${booking.crm_contact_id}">Open them in the CRM</a></p>` : '',
     ].join('');
-    const event = await graph<{ id: string }>(db, `${mailboxPath(conn, mailbox)}/events`, {
+    const teams = Boolean(opts.teams && booking.email);
+    const event = await graph<{ id: string; onlineMeeting?: { joinUrl?: string } | null }>(db, `${mailboxPath(conn, mailbox)}/events`, {
       method: 'POST',
       body: JSON.stringify({
-        subject: `${settings.title}: ${booking.name}${booking.company ? ` (${booking.company})` : ''}`,
+        subject: `${opts.title ?? settings.title}: ${booking.name}${booking.company ? ` (${booking.company})` : ''}`,
         body: { contentType: 'HTML', content: body },
         start: { dateTime: utc(booking.starts_at), timeZone: 'UTC' },
         end: { dateTime: utc(booking.ends_at), timeZone: 'UTC' },
-        location: settings.meeting_link ? { displayName: settings.meeting_link } : undefined,
+        location: !teams && settings.meeting_link ? { displayName: settings.meeting_link } : undefined,
+        ...(teams ? {
+          isOnlineMeeting: true,
+          onlineMeetingProvider: 'teamsForBusiness',
+          attendees: [{ emailAddress: { address: booking.email, name: booking.name }, type: 'required' }],
+        } : {}),
         showAs: 'busy',
         isReminderOn: true,
         reminderMinutesBeforeStart: 15,
         categories: ['Thrive booking'],
       }),
     });
+    const joinUrl = event.onlineMeeting?.joinUrl ?? null;
     await db.from('bookings').update({ outlook_event_id: event.id, outlook_mailbox: mailbox }).eq('id', booking.id);
+    if (joinUrl) await db.from('bookings').update({ teams_join_url: joinUrl }).eq('id', booking.id).then(() => undefined, () => undefined);
+    return { joinUrl, invited: teams };
   } catch (e) {
     console.error('[booking calendar] add failed', e);
+    return none;
   }
 }
 
-export async function removeBookingFromCalendar(db: SupabaseClient, booking: { outlook_event_id?: string | null; outlook_mailbox?: string | null }): Promise<void> {
+export async function removeBookingFromCalendar(db: SupabaseClient, booking: { outlook_event_id?: string | null; outlook_mailbox?: string | null; teams_join_url?: string | null }): Promise<void> {
   if (!booking.outlook_event_id || !booking.outlook_mailbox) return;
   try {
     const conn = await loadConnection(db);
     if (!conn) return;
-    await graph(db, `${mailboxPath(conn, booking.outlook_mailbox)}/events/${encodeURIComponent(booking.outlook_event_id)}`, { method: 'DELETE' });
+    const path = `${mailboxPath(conn, booking.outlook_mailbox)}/events/${encodeURIComponent(booking.outlook_event_id)}`;
+    // A Teams meeting with them invited: cancel it, so Outlook tells them.
+    if (booking.teams_join_url) {
+      try { await graph(db, `${path}/cancel`, { method: 'POST', body: JSON.stringify({ comment: 'This call is cancelled.' }) }); return; }
+      catch (e) { console.error('[booking calendar] cancel failed, deleting', e); }
+    }
+    await graph(db, path, { method: 'DELETE' });
   } catch (e) {
     console.error('[booking calendar] remove failed', e);
   }

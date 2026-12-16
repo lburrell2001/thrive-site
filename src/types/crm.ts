@@ -70,9 +70,14 @@ export interface CrmCallRow {
   body: string | null;
   /** Set on meetings from the Outlook calendar. */
   meeting?: CalendarMeeting | null;
+  /** Booked calls (093): a request waiting on 'you' (they asked) or 'them' (you asked); the Teams link once confirmed. */
+  waiting_on?: 'you' | 'them' | null;
+  join_url?: string | null;
 }
 
 export interface CrmCallLog {
+  /** Call requests waiting on an answer (093), soonest first. */
+  requests?: CrmCallRow[];
   /** Confirmed /book calls and Outlook calendar meetings from now on, soonest first. */
   upcoming: CrmCallRow[];
   /** Logged calls (and booked calls that have happened), newest first. */

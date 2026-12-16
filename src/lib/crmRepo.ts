@@ -244,7 +244,8 @@ export async function loadContactDetail(db: SupabaseClient, id: string): Promise
     db.from('prospect_emails').select('id, subject, body, style, status, error, sent_at').eq('contact_id', id).order('sent_at', { ascending: false }).limit(100),
     db.from('email_replies').select('id, subject, text, from_email, received_at').eq('contact_id', id).order('received_at', { ascending: false }).limit(100),
     db.from('marketing_recipients').select('id, outcome, note, created_at, marketing_campaigns ( id, name, piece, sent_on )').eq('contact_id', id),
-    db.from('bookings').select('id, starts_at, ends_at, status, notes, crm_deal_id, inquiry_id').eq('crm_contact_id', id).order('starts_at', { ascending: false }).limit(50),
+    db.from('bookings').select('id, starts_at, ends_at, status, notes, crm_deal_id, inquiry_id, requested_by').eq('crm_contact_id', id).order('starts_at', { ascending: false }).limit(50)
+      .then((r) => (r.error ? db.from('bookings').select('id, starts_at, ends_at, status, notes, crm_deal_id, inquiry_id').eq('crm_contact_id', id).order('starts_at', { ascending: false }).limit(50) : r)),
     // Mail Lauren sent them from Outlook herself (migration 040).
     db.from('outlook_sent').select('id, subject, preview, web_link, sent_at').eq('contact_id', id).order('sent_at', { ascending: false }).limit(100),
     // Meetings on Lauren's Outlook calendar (migration 043).
@@ -383,8 +384,11 @@ export async function loadContactDetail(db: SupabaseClient, id: string): Promise
       key: `booking:${b.id}`,
       kind: 'call',
       at: b.starts_at,
-      title: b.status === 'cancelled' ? 'Booked call · cancelled' : upcoming ? 'Booked call · coming up' : 'Booked call',
-      meta: `${minutes} min, ${b.inquiry_id ? 'booked through the website' : 'booked by you'}`,
+      title: b.status === 'cancelled' ? 'Booked call · cancelled'
+        : b.status === 'pending' ? 'Call request · waiting on an answer'
+        : b.status === 'declined' ? 'Call request · another time suggested'
+        : upcoming ? 'Booked call · coming up' : 'Booked call',
+      meta: `${minutes} min, ${b.inquiry_id ? 'booked through the website' : (b as { requested_by?: string }).requested_by === 'client' ? 'asked for by them' : 'asked for by you'}`,
       body: b.notes || null,
       dealId: b.crm_deal_id,
     });
@@ -742,10 +746,17 @@ export async function loadCallLog(db: SupabaseClient): Promise<CrmCallLog> {
       .select('id, contact_id, deal_id, body, metadata, created_at, crm_contacts ( name, email, company, phone ), crm_deals ( title )')
       .eq('kind', 'call').gte('created_at', since)
       .order('created_at', { ascending: false }).limit(500),
+    // Requests waiting on an answer too (093); before it, confirmed only.
     db.from('bookings')
-      .select('id, starts_at, ends_at, name, email, company, phone, notes, crm_contact_id, crm_deal_id, crm_deals ( title )')
-      .eq('status', 'confirmed').gte('starts_at', since)
-      .order('starts_at', { ascending: false }).limit(500),
+      .select('id, starts_at, ends_at, name, email, company, phone, notes, status, requested_by, teams_join_url, crm_contact_id, crm_deal_id, crm_deals ( title )')
+      .in('status', ['confirmed', 'pending']).gte('starts_at', since)
+      .order('starts_at', { ascending: false }).limit(500)
+      .then((r) => (r.error
+        ? db.from('bookings')
+            .select('id, starts_at, ends_at, name, email, company, phone, notes, crm_contact_id, crm_deal_id, crm_deals ( title )')
+            .eq('status', 'confirmed').gte('starts_at', since)
+            .order('starts_at', { ascending: false }).limit(500)
+        : r)),
   ]);
   if (activities.error) throw new Error(activities.error.message);
 
@@ -772,7 +783,9 @@ export async function loadCallLog(db: SupabaseClient): Promise<CrmCallLog> {
 
   const now = Date.now();
   const upcoming: CrmCallRow[] = [];
-  for (const b of bookings.data ?? []) {
+  const requests: CrmCallRow[] = [];
+  for (const raw of bookings.data ?? []) {
+    const b = raw as typeof raw & { status?: string; requested_by?: string; teams_join_url?: string | null };
     const row: CrmCallRow = {
       key: `booking:${b.id}`,
       activity_id: null,
@@ -786,8 +799,11 @@ export async function loadCallLog(db: SupabaseClient): Promise<CrmCallLog> {
       at: b.starts_at,
       call: null,
       body: b.notes || null,
+      waiting_on: b.status === 'pending' ? (b.requested_by === 'admin' ? 'them' : 'you') : null,
+      join_url: b.teams_join_url ?? null,
     };
-    if (Date.parse(b.starts_at) > now) upcoming.push(row);
+    if (b.status === 'pending') { if (Date.parse(b.starts_at) > now) requests.push(row); }
+    else if (Date.parse(b.starts_at) > now) upcoming.push(row);
     else calls.push(row);
   }
 
@@ -817,5 +833,6 @@ export async function loadCallLog(db: SupabaseClient): Promise<CrmCallLog> {
 
   calls.sort((a, b) => b.at.localeCompare(a.at));
   upcoming.sort((a, b) => a.at.localeCompare(b.at));
-  return { upcoming, calls };
+  requests.sort((a, b) => a.at.localeCompare(b.at));
+  return { requests, upcoming, calls };
 }

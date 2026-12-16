@@ -1,7 +1,8 @@
 'use client';
 
-// Book a call with someone already in the CRM: a client, lead, prospect or
-// contact. Pick them (or open it from their panel), a topic, a time (one of
+// Ask someone already in the CRM (a client, lead, prospect or contact) for a
+// call: it's a request (093) they accept or answer with another time; once
+// accepted it's a Teams meeting on your Outlook calendar with them invited. Pick them (or open it from their panel), a topic, a time (one of
 // your open booking slots, or any time), how long, and whether to email them
 // the invite. POST /api/bookings/book → bookForContact(): it's on your Outlook
 // calendar, the Calls page, their timeline and a task on the day; their email
@@ -15,15 +16,15 @@ import { lifecycleOf } from './shared';
 import { adminHeaders } from '@/lib/adminSession';
 import { formatPhone } from '@/lib/phone';
 
-type Day = { date: string; slots: string[] };
+export type Day = { date: string; slots: string[] };
 
 const TOPICS = ['Intro call', 'Discovery call', 'Project check-in', 'Strategy call', 'Review call'];
 const LENGTHS = [15, 30, 45, 60];
 
-const dayLabel = (iso: string) => new Date(iso).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
-const timeLabel = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
+export const dayLabel = (iso: string) => new Date(iso).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+export const timeLabel = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 /** A datetime-local value for an hour from now, on the hour. */
-function soon() {
+export function soon() {
   const d = new Date(Date.now() + 60 * 60_000);
   d.setMinutes(0, 0, 0);
   const pad = (n: number) => String(n).padStart(2, '0');
@@ -95,7 +96,9 @@ export function BookCallDialog({ contactId: given, onClose, onBooked }: {
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) { setError(j.error ?? 'Could not book the call'); setClashOn(j.clash ? `${startsAt}|${minutes}` : null); setBusy(false); return; }
-      onBooked(`Booked: ${topic} with ${person.name || person.email}, ${j.data.studioTime}${notify ? '. Invite emailed.' : '.'}`);
+      onBooked(j.data.pending
+        ? `Asked ${person.name || person.email} for ${j.data.studioTime}.${notify ? ' They’ll get an email to accept or suggest another time.' : ''} Once they accept it goes on your calendar with a Teams invite.`
+        : `Booked: ${topic} with ${person.name || person.email}, ${j.data.studioTime}${notify ? '. Invite emailed.' : '.'}`);
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not book the call');
@@ -185,7 +188,7 @@ export function BookCallDialog({ contactId: given, onClose, onBooked }: {
 
             <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14 }}>
               <input type="checkbox" checked={notify} disabled={!person.email} onChange={(e) => setNotify(e.target.checked)} />
-              {person.email ? `Email them the invite (${person.email})` : 'No email saved, so no invite. It still goes on your calendar.'}
+              {person.email ? `Email them to accept or suggest another time (${person.email})` : 'No email saved, so they can’t be asked by email. Add one under Details.'}
             </label>
 
             {error && <p style={{ color: 'var(--a-danger)', fontSize: 13.5, margin: 0 }}>{error}</p>}
@@ -194,7 +197,7 @@ export function BookCallDialog({ contactId: given, onClose, onBooked }: {
               <button type="button" className={p.btn} disabled={busy} onClick={onClose}>Cancel</button>
               {clashOn === `${startsAt}|${minutes}`
                 ? <button type="button" className={`${p.btn} ${p.btnPrimary}`} disabled={busy} onClick={() => void book(true)}>Book anyway</button>
-                : <button type="button" className={`${p.btn} ${p.btnPrimary}`} disabled={busy || !startsAt || !topic.trim()} onClick={() => void book()}>{busy ? 'Booking…' : 'Book the call'}</button>}
+                : <button type="button" className={`${p.btn} ${p.btnPrimary}`} disabled={busy || !startsAt || !topic.trim()} onClick={() => void book()}>{busy ? 'Sending…' : 'Ask them for this time'}</button>}
             </div>
           </div>
         )}

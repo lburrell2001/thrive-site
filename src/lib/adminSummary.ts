@@ -34,7 +34,7 @@ export async function buildAdminSummary(db: SupabaseClient): Promise<AdminSummar
 
   const since60 = new Date(Date.now() - 60 * 86_400_000).toISOString();
 
-  const [tasks, inquiries, deals, proposals, reminders, portalProposals, invoices, clients, report, reviewQueue, recentWins, askedDeals, calls] = await Promise.all([
+  const [tasks, inquiries, deals, proposals, reminders, portalProposals, invoices, clients, report, reviewQueue, recentWins, askedDeals, calls, callRequests] = await Promise.all([
     db.from('crm_tasks')
       .select('id, title, due_date, contact_id, crm_contacts ( name, company )')
       .is('completed_at', null)
@@ -89,6 +89,12 @@ export async function buildAdminSummary(db: SupabaseClient): Promise<AdminSummar
       .eq('status', 'confirmed')
       .gte('starts_at', new Date(Date.now() - 30 * 60_000).toISOString())
       .lte('starts_at', new Date(Date.now() + 7 * 86_400_000).toISOString())
+      .order('starts_at'),
+    // Calls clients asked for, waiting on Lauren to approve (093; empty before it).
+    db.from('bookings')
+      .select('id, starts_at, name, company, notes, crm_contact_id')
+      .eq('status', 'pending').eq('requested_by', 'client')
+      .gte('starts_at', new Date().toISOString())
       .order('starts_at'),
   ]);
 
@@ -201,6 +207,9 @@ export async function buildAdminSummary(db: SupabaseClient): Promise<AdminSummar
     ],
     unpaidInvoices: unpaid,
     reviewsToApprove: (reviewQueue.data ?? []) as AdminSummary['reviewsToApprove'],
+    callRequests: (callRequests.data ?? []).map((c) => ({
+      id: c.id, starts_at: c.starts_at, name: c.name, company: c.company, notes: c.notes, contact_id: c.crm_contact_id, kind: 'booking' as const,
+    })),
     upcomingCalls: [
       ...(calls.data ?? []).map((c) => ({
         id: c.id, starts_at: c.starts_at, name: c.name, company: c.company, notes: c.notes, contact_id: c.crm_contact_id, kind: 'booking' as const,

@@ -97,7 +97,8 @@ export async function availability(db: SupabaseClient): Promise<{ settings: Book
   const now = Date.now();
   const [blackouts, busy, calendar] = await Promise.all([
     db.from('booking_blackouts').select('starts_on, ends_on').gte('ends_on', localDate(now, settings.timezone)),
-    db.from('bookings').select('starts_at, ends_at').eq('status', 'confirmed').gte('ends_at', new Date(now).toISOString()),
+    // A request waiting on an answer (093) holds its time too.
+    db.from('bookings').select('starts_at, ends_at').in('status', ['confirmed', 'pending']).gte('ends_at', new Date(now).toISOString()),
     // Busy on the Outlook calendar (migrations 043/044; [] without them).
     calendarBusy(db, new Date(now - 86_400_000).toISOString(), new Date(now + (settings.max_days_ahead + 2) * 86_400_000).toISOString()),
   ]);
@@ -339,7 +340,7 @@ export async function cancelBooking(
   cancelledBy: 'visitor' | 'admin',
   site: string,
 ) {
-  const query = db.from('bookings').select('*').eq('status', 'confirmed');
+  const query = db.from('bookings').select('*').in('status', ['confirmed', 'pending']);
   const { data: booking } = await ('token' in by ? query.eq('token', by.token) : query.eq('id', by.id)).maybeSingle();
   if (!booking) throw new BookingError('That booking was not found or is already cancelled.');
 
@@ -351,33 +352,52 @@ export async function cancelBooking(
       contact_id: booking.crm_contact_id,
       deal_id: booking.crm_deal_id,
       kind: 'note',
-      body: `Intro call on ${describeTime(booking.starts_at, 'America/Chicago')} was cancelled by ${cancelledBy === 'visitor' ? 'them' : 'you'}.`,
+      body: `${booking.status === 'pending' ? 'Call request for' : 'Call on'} ${describeTime(booking.starts_at, 'America/Chicago')} was ${booking.status === 'pending' && cancelledBy === 'admin' ? 'withdrawn' : 'cancelled'} by ${cancelledBy === 'visitor' ? 'them' : 'you'}.`,
     });
   }
 
   const settings = await loadSettings(db);
+  // Calls between Lauren and a client (093) carry their own topic.
+  const callTitle = booking.requested_by && booking.requested_by !== 'visitor' ? firstLine(booking.notes) : settings.title;
+  const request = booking.status === 'pending';
   const visitorTime = describeTime(booking.starts_at, booking.visitor_tz ?? settings.timezone);
   const studioTime = describeTime(booking.starts_at, settings.timezone);
-  const cancelInvite = ics(booking, `${settings.title} — Thrive Creative Studios`, 'Cancelled', null, true);
+  // A Teams meeting's cancellation comes from Outlook; otherwise cancel the site's .ics.
+  const cancelInvite = booking.teams_join_url || booking.status === 'pending' ? undefined : ics(booking, `${settings.title} — Thrive Creative Studios`, 'Cancelled', null, true);
 
   await Promise.all([
-    sendEmail(
-      booking.email,
-      `Cancelled: ${settings.title} on ${visitorTime}`,
-      emailHtml('Your call is cancelled', [
-        `${settings.title} on ${visitorTime} is cancelled${cancelledBy === 'admin' ? ' — sorry for the change. Please pick another time that works for you.' : '.'}`,
-      ], { href: `${site}/book`, label: 'Book another time' }, { toClient: true }),
-      `Your ${settings.title} on ${visitorTime} is cancelled. Book another time: ${site}/book`,
-      cancelInvite,
-    ),
-    cancelledBy === 'visitor' && process.env.CONTACT_NOTIFY_TO
-      ? sendEmail(process.env.CONTACT_NOTIFY_TO, `Call cancelled: ${booking.name} — ${studioTime}`, emailHtml('Call cancelled', [`${booking.name} cancelled their call on ${studioTime}.`]), `${booking.name} cancelled their call on ${studioTime}.`, cancelInvite)
+    booking.email
+      ? sendEmail(
+          booking.email,
+          request ? `Call request withdrawn: ${visitorTime}` : `Cancelled: ${callTitle} on ${visitorTime}`,
+          emailHtml(request ? 'That call request is off' : 'Your call is cancelled', [
+            request
+              ? `The call request for ${visitorTime} (${callTitle}) is ${cancelledBy === 'admin' ? 'withdrawn, so there’s nothing to answer. I’ll be in touch about another time.' : 'cancelled.'}`
+              : `${callTitle} on ${visitorTime} is cancelled${cancelledBy === 'admin' ? ' — sorry for the change. Please pick another time that works for you.' : '.'}`,
+          ], { href: `${site}/book`, label: 'Book another time' }, { toClient: true }),
+          `${request ? 'The call request for' : 'Your'} ${callTitle} on ${visitorTime} is cancelled. Book another time: ${site}/book`,
+          cancelInvite,
+        )
       : Promise.resolve(),
-    cancelledBy === 'visitor' ? textAgency(`Call cancelled: ${booking.name} — ${studioTime}`) : Promise.resolve(),
+    cancelledBy === 'visitor' && process.env.CONTACT_NOTIFY_TO
+      ? sendEmail(process.env.CONTACT_NOTIFY_TO, `${request ? 'Call request cancelled' : 'Call cancelled'}: ${booking.name} — ${studioTime}`, emailHtml(request ? 'Call request cancelled' : 'Call cancelled', [`${booking.name} cancelled ${request ? 'the call request for' : 'their call on'} ${studioTime}.`]), `${booking.name} cancelled ${request ? 'the call request for' : 'their call on'} ${studioTime}.`, cancelInvite)
+      : Promise.resolve(),
+    cancelledBy === 'visitor' ? textAgency(`${request ? 'Call request' : 'Call'} cancelled: ${booking.name} — ${studioTime}`) : Promise.resolve(),
   ]);
 }
 
-// ---------------------------------------------------------------- booked by Lauren
+// ---------------------------------------------------------------- calls between Lauren and a client (093)
+//
+// A call Lauren books for someone, or a client books from their portal, is a
+// request (status 'pending', requested_by 'admin' | 'client') until the
+// other side answers:
+//   approve → confirmed: a Teams meeting on Lauren's Outlook calendar with
+//             them invited (Outlook sends the Teams invite), a task on the
+//             day, the lead moved to Call, both told;
+//   decline → that one is 'declined' and the decliner suggests another time
+//             (Lauren any time, a client one of the open booking times),
+//             which is a new request the other side answers.
+// The client answers on /book/<token> (any contact) or in their portal.
 
 export const adminBookSchema = z.object({
   contact_id: z.string().uuid(),
@@ -386,49 +406,72 @@ export const adminBookSchema = z.object({
   title: z.string().trim().min(2).max(80),
   notes: z.string().trim().max(2000).optional().transform((v) => v || null),
   deal_id: z.string().uuid().nullish(),
-  /** Email them the invite (.ics) with a cancel-or-rebook link. */
+  /** Email them the request (and the confirmation once they accept). */
   notify: z.boolean(),
   /** Book even though it overlaps another booking or something on Outlook. */
   force: z.boolean().optional(),
 });
 
+export const respondSchema = z.discriminatedUnion('action', [
+  z.object({ action: z.literal('approve') }),
+  z.object({ action: z.literal('decline'), new_starts_at: z.string().datetime(), note: z.string().trim().max(1000).optional() }),
+]);
+
+type Side = 'admin' | 'client';
+type By = { kind: 'admin' } | { kind: 'portal'; clientId: string | null; project: string | null };
+
+const firstLine = (notes: string | null | undefined) => (notes ?? '').split('\n')[0] || 'Call with Lauren';
+const restOf = (notes: string | null | undefined) => (notes ?? '').split('\n').slice(2).join('\n').trim() || null;
+const PENDING_COLUMNS = { status: 'pending' } as const;
+
+async function portalClientOf(db: SupabaseClient, contactId: string | null) {
+  if (!contactId) return null;
+  const { data } = await db.from('crm_contacts').select('portal_client_id').eq('id', contactId).maybeSingle();
+  return (data?.portal_client_id as string | null) ?? null;
+}
+
+function portalActivity(db: SupabaseClient, clientId: string | null, text: string) {
+  if (!clientId) return Promise.resolve();
+  return db.from('portal_activity').insert({ client_id: clientId, text, dot_color: '#3943b7' }).then(() => undefined, () => undefined);
+}
+
 /**
- * Lauren books a call with someone already in the CRM (a client, lead,
- * prospect or contact) from admin: any time, any length, her own topic. It's
- * a booking like one made on /book (Calls page, timeline, Outlook calendar,
- * cancel link, a task on the day) but makes no inquiry and texts no one.
- * Overlaps are refused unless `force`.
+ * Ask for a call: Lauren for someone in the CRM (by.kind 'admin'), or a client
+ * from their portal / the booking link (by.kind 'portal', an open slot only).
+ * `counterOf` is the request this one answers ("that time doesn't work, how
+ * about…"). Before 093 it books straight away, as it used to.
  */
 export async function bookForContact(
   db: SupabaseClient,
   input: z.infer<typeof adminBookSchema>,
   site: string,
-  /** 'portal': the client booked it themselves (an open slot only; Lauren is told). */
-  by: { kind: 'admin' } | { kind: 'portal'; clientId: string; project: string | null } = { kind: 'admin' },
+  by: By = { kind: 'admin' },
+  counter: { of: string; note: string | null } | null = null,
 ) {
   const settings = await loadSettings(db);
-  if (by.kind === 'portal') {
+  const side: Side = by.kind === 'portal' ? 'client' : 'admin';
+  if (side === 'client') {
     const { days } = await availability(db);
     if (!settings.enabled) throw new BookingError('Booking calls is switched off right now. Send me a message instead.');
     if (!days.some((d) => d.slots.includes(new Date(input.starts_at).toISOString()))) throw new BookingError('That time was just taken. Please pick another.');
   }
   const { data: contact } = await db.from('crm_contacts').select('id, name, email, phone, company').eq('id', input.contact_id).maybeSingle();
   if (!contact) throw new BookingError('That person was not found.');
-  if (input.notify && !contact.email) throw new BookingError('They have no email address for the invite. Add one, or turn off “Email them the invite”.');
+  if (side === 'admin' && input.notify && !contact.email) throw new BookingError('They have no email address for the request. Add one, or turn off “Email them”.');
+  // They have to see the request somewhere to answer it: their email or their portal.
+  if (side === 'admin' && !input.notify && !(await portalClientOf(db, contact.id))) throw new BookingError('They have no portal to see the request in, so turn on “Email them”.');
 
   const startsAt = new Date(input.starts_at).toISOString();
   if (Date.parse(startsAt) < Date.now() - 5 * 60_000) throw new BookingError('That time has passed. To record a call that happened, use Log call.');
   const endsAt = new Date(Date.parse(startsAt) + input.duration_minutes * 60_000).toISOString();
 
   if (!input.force) {
-    const { data: overlap } = await db.from('bookings').select('name, starts_at').eq('status', 'confirmed')
+    const { data: overlap } = await db.from('bookings').select('name, starts_at').in('status', ['confirmed', 'pending'])
       .lt('starts_at', endsAt).gt('ends_at', startsAt).limit(1);
-    if (overlap?.length) throw new BookingError(`CLASH:It overlaps your call with ${overlap[0].name} at ${describeTime(overlap[0].starts_at, settings.timezone).split(' at ')[1]}.`);
-    const outlookSettings = { ...settings, buffer_minutes: 0 };
-    if (await clashesWithCalendarNow(db, outlookSettings, startsAt, endsAt)) throw new BookingError('CLASH:Something on your Outlook calendar is at that time.');
+    if (overlap?.length) throw new BookingError(`CLASH:It overlaps the call with ${overlap[0].name} at ${describeTime(overlap[0].starts_at, settings.timezone).split(' at ')[1]}.`);
+    if (await clashesWithCalendarNow(db, { ...settings, buffer_minutes: 0 }, startsAt, endsAt)) throw new BookingError('CLASH:Something on your Outlook calendar is at that time.');
   }
 
-  // Their open deal, unless one was picked.
   let dealId = input.deal_id ?? null;
   if (!dealId) {
     const { data: deal } = await db.from('crm_deals').select('id').eq('contact_id', contact.id).is('closed_at', null)
@@ -437,77 +480,209 @@ export async function bookForContact(
   }
 
   const name = contact.name || contact.company || contact.email || 'Client';
-  const token = randomBytes(24).toString('base64url');
-  const { data: booking, error } = await db.from('bookings').insert({
-    token, starts_at: startsAt, ends_at: endsAt,
+  const base = {
+    token: randomBytes(24).toString('base64url'), starts_at: startsAt, ends_at: endsAt,
     name, email: contact.email ?? '', company: contact.company, phone: contact.phone,
     notes: [input.title, input.notes].filter(Boolean).join('\n\n'),
-    visitor_tz: settings.timezone,
-    crm_contact_id: contact.id, crm_deal_id: dealId,
-  }).select('*').single();
-  if (error) {
-    if (error.code === '23505') throw new BookingError('CLASH:Another call already starts at exactly that time.');
-    throw new BookingError(error.message);
+    visitor_tz: settings.timezone, crm_contact_id: contact.id, crm_deal_id: dealId,
+  };
+  let { data: booking, error } = await db.from('bookings')
+    .insert({ ...base, ...PENDING_COLUMNS, requested_by: side, ...(counter ? { counter_of: counter.of } : {}) }).select('*').single();
+  let legacy = false;
+  if (error && (error.code === '23514' || error.code === '42703' || error.code === 'PGRST204')) {
+    // Before 093: no requests yet, so book it straight away as before.
+    ({ data: booking, error } = await db.from('bookings').insert(base).select('*').single());
+    legacy = true;
+  }
+  if (error || !booking) {
+    if (error?.code === '23505') throw new BookingError('CLASH:Another call already starts at exactly that time.');
+    throw new BookingError(error?.message ?? 'Could not book the call');
   }
 
+  const clientId = by.kind === 'portal' ? by.clientId ?? await portalClientOf(db, contact.id) : await portalClientOf(db, contact.id);
   const studioTime = describeTime(startsAt, settings.timezone);
-  const { data: task } = await db.from('crm_tasks')
-    .insert({ contact_id: contact.id, title: `${input.title}: ${studioTime.split(' at ')[1]}`, due_date: localDate(Date.parse(startsAt), settings.timezone) })
-    .select('id').single();
-  await db.from('bookings').update({ crm_task_id: task?.id ?? null }).eq('id', booking.id);
+
+  if (legacy) {
+    await confirmBooking(db, booking, site, side === 'admin' ? 'client' : 'admin', { notify: input.notify, legacy: true });
+    return { id: booking.id as string, starts_at: startsAt, studioTime, pending: false };
+  }
+
   await db.from('crm_activities').insert({
     contact_id: contact.id, deal_id: dealId, kind: 'note',
-    body: by.kind === 'portal'
-      ? `Booked a call from their portal for ${studioTime} (${input.duration_minutes} min): ${input.title}${input.notes ? `\n\n${input.notes}` : ''}`
-      : `Booked a call for ${studioTime} (${input.duration_minutes} min): ${input.title}${input.notify ? '. Invite emailed to them.' : '.'}`,
+    body: side === 'client'
+      ? `${counter ? 'Suggested another time' : 'Asked for a call'} from their portal: ${studioTime} (${input.duration_minutes} min), ${input.title}.${input.notes ? `\n\n${input.notes}` : ''}${counter?.note ? `\n\n${counter.note}` : ''}`
+      : `${counter ? 'Suggested another time' : 'Asked them for a call'}: ${studioTime} (${input.duration_minutes} min), ${input.title}. Waiting on them to accept.`,
   });
-  if (by.kind === 'portal') {
-    await db.from('portal_activity').insert({ client_id: by.clientId, text: `You booked a call: ${input.title}, ${studioTime}`, dot_color: '#3943b7', ...(by.project ? { project_name: by.project } : {}) })
-      .then(() => undefined, () => undefined);
-    const link = `${site}/admin?contact=${contact.id}`;
+
+  const manage = `${site}/book/${booking.token}`;
+  if (side === 'admin') {
+    await portalActivity(db, clientId, `Lauren ${counter ? 'suggested a new time' : 'asked for a call'}: ${input.title}, ${studioTime}`);
+    if (input.notify && contact.email) {
+      const first = (contact.name || '').split(' ')[0];
+      await sendEmail(
+        contact.email,
+        `${counter ? 'A new time' : 'Can we talk'}? ${input.title} on ${studioTime}`,
+        emailHtml(
+          counter ? `How about this time${first ? `, ${first}` : ''}?` : `Can we talk${first ? `, ${first}` : ''}?`,
+          [
+            counter ? 'That time didn’t work for me, so here’s another one.' : `I’d like to set up a call: ${input.title}.`,
+            ...(counter?.note ? [counter.note] : []),
+            ...(input.notes ? [input.notes] : []),
+            'Accept it and you’ll get the Teams invite, or suggest a time that works better for you.',
+          ],
+          { href: manage, label: 'Accept or suggest a time' },
+          { details: [{ label: 'When', value: `${studioTime} (Central)` }, { label: 'How long', value: `${input.duration_minutes} minutes` }], toClient: true },
+        ),
+        `${input.title} on ${studioTime} (Central), ${input.duration_minutes} minutes.\n\nAccept or suggest another time: ${manage}`,
+      );
+    }
+  } else {
+    await portalActivity(db, clientId, `You ${counter ? 'suggested a new time' : 'asked for a call'}: ${input.title}, ${studioTime}. Waiting for Lauren to confirm.`);
+    const link = `${site}/admin/crm/calls`;
     await Promise.all([
       process.env.CONTACT_NOTIFY_TO
         ? sendEmail(
             process.env.CONTACT_NOTIFY_TO,
-            `Call booked from the portal: ${name} — ${studioTime}`,
-            emailHtml('A client booked a call', [
-              `${name}${contact.company && contact.company !== name ? `, ${contact.company}` : ''} booked a call from their portal.`,
-              `When: ${studioTime} (${input.duration_minutes} min)`,
+            `${counter ? 'New time suggested' : 'Call request'}: ${name} — ${studioTime}`,
+            emailHtml(counter ? `${name} suggested another time` : `${name} asked for a call`, [
+              `${name}${contact.company && contact.company !== name ? `, ${contact.company}` : ''} ${counter ? 'can’t make your time and suggested' : 'asked for'} ${studioTime} (${input.duration_minutes} min).`,
               `About: ${input.title}`,
+              counter?.note ? `Their note: ${counter.note}` : '',
               input.notes ? `Their note: ${input.notes}` : '',
-            ].filter(Boolean), { href: link, label: 'Open them' }),
-            `${name} booked a call from their portal.\nWhen: ${studioTime}\nAbout: ${input.title}${input.notes ? `\n\n${input.notes}` : ''}\n\n${link}`,
-            ics(booking, `Call: ${name} — ${input.title}`, `${contact.email ?? ''}${contact.phone ? ` · ${contact.phone}` : ''}\n${input.notes ?? ''}`, settings.meeting_link),
+              'Approve it (it goes on your calendar with a Teams invite to them) or suggest another time.',
+            ].filter(Boolean), { href: link, label: 'Approve or suggest a time' }),
+            `${name} ${counter ? 'suggested' : 'asked for'} a call: ${studioTime}, ${input.title}${input.notes ? `\n\n${input.notes}` : ''}\n\nApprove or suggest another time: ${link}`,
           )
         : Promise.resolve(),
-      textAgency(`${name} booked a call from their portal: ${input.title}, ${studioTime}`),
+      textAgency(`${name} ${counter ? 'suggested a new call time' : 'asked for a call'}: ${input.title}, ${studioTime}. Approve: ${link}`),
+      contact.email
+        ? sendEmail(
+            contact.email,
+            `Call requested: ${studioTime}`,
+            emailHtml('Got it, I’ll confirm soon', [
+              `You asked for ${input.title} on ${studioTime} (Central). I’ll confirm it, or suggest another time, and you’ll get the Teams invite once it’s set.`,
+            ], { href: manage, label: 'See or cancel the request' }, { toClient: true }),
+            `You asked for ${input.title} on ${studioTime} (Central). I'll confirm soon. See or cancel: ${manage}`,
+          )
+        : Promise.resolve(),
     ]);
   }
-  // A lead moves to Call (never backward); clients and won deals stay put.
-  await advanceLead(db, dealId, 'call');
+  return { id: booking.id as string, starts_at: startsAt, studioTime, pending: true };
+}
 
-  await addBookingToCalendar(db, { ...booking, crm_contact_id: contact.id }, { ...settings, title: input.title });
+type BookingRecord = Record<string, unknown> & {
+  id: string; token: string; starts_at: string; ends_at: string; name: string; email: string; company: string | null; phone: string | null;
+  notes: string | null; crm_contact_id: string | null; crm_deal_id: string | null; status: string; requested_by?: string;
+  service_slug: string | null; teams_join_url?: string | null;
+};
 
-  if (input.notify && contact.email) {
-    const where = settings.meeting_link ?? settings.meeting_note;
-    const manage = `${site}/book/${token}`;
-    const first = (contact.name || '').split(' ')[0];
-    await sendEmail(
-      contact.email,
-      `Booked: ${input.title} on ${studioTime}`,
-      emailHtml(
-        first ? `You're booked, ${first}!` : 'You’re booked!',
-        [
-          `${input.title} with Lauren at Thrive Creative Studios.`,
-          ...(input.notes ? [input.notes] : []),
-          'The calendar invite is attached. If the time doesn’t work, you can cancel or pick a new time below.',
-        ],
-        { href: manage, label: 'Cancel or rebook' },
-        { details: [{ label: 'When', value: `${studioTime} (Central)` }, { label: 'Where', value: where }], toClient: true },
-      ),
-      `You're booked: ${input.title}\nWhen: ${studioTime} (Central)\nWhere: ${where}\n\nCancel or rebook: ${manage}`,
-      ics(booking, `${input.title} — Thrive Creative Studios`, `${input.title} with Lauren at Thrive Creative Studios.\n${where}\n\nCancel or rebook: ${manage}`, settings.meeting_link),
-    );
+/** Approved: a Teams meeting on Lauren's calendar with them invited, a task, and both told. */
+async function confirmBooking(db: SupabaseClient, booking: BookingRecord, site: string, approvedBy: Side, opts: { notify?: boolean; legacy?: boolean } = {}) {
+  const settings = await loadSettings(db);
+  const title = firstLine(booking.notes);
+  const studioTime = describeTime(booking.starts_at, settings.timezone);
+  const minutes = Math.round((Date.parse(booking.ends_at) - Date.parse(booking.starts_at)) / 60_000);
+  if (!opts.legacy) {
+    const { data: done } = await db.from('bookings').update({ status: 'confirmed', responded_at: new Date().toISOString() })
+      .eq('id', booking.id).eq('status', 'pending').select('id');
+    if (!done?.length) throw new BookingError('That request was already answered.');
   }
-  return { id: booking.id as string, starts_at: startsAt, studioTime };
+
+  if (booking.crm_contact_id) {
+    const { data: task } = await db.from('crm_tasks')
+      .insert({ contact_id: booking.crm_contact_id, title: `${title}: ${studioTime.split(' at ')[1]}`, due_date: localDate(Date.parse(booking.starts_at), settings.timezone) })
+      .select('id').single();
+    await db.from('bookings').update({ crm_task_id: task?.id ?? null }).eq('id', booking.id);
+    if (!opts.legacy) {
+      await db.from('crm_activities').insert({
+        contact_id: booking.crm_contact_id, deal_id: booking.crm_deal_id, kind: 'note',
+        body: `Call confirmed${approvedBy === 'client' ? ' by them' : ''}: ${studioTime} (${minutes} min), ${title}.`,
+      });
+    }
+  }
+  await advanceLead(db, booking.crm_deal_id, 'call');
+
+  // Teams meeting with them invited, when they have an email.
+  const cal = await addBookingToCalendar(db, booking, settings, { teams: true, title });
+  const join = cal.joinUrl ?? settings.meeting_link;
+  const where = cal.joinUrl ? 'Microsoft Teams (the invite is in your email)' : settings.meeting_link ?? settings.meeting_note;
+  const manage = `${site}/book/${booking.token}`;
+  const clientId = await portalClientOf(db, booking.crm_contact_id);
+  await portalActivity(db, clientId, `Call confirmed: ${title}, ${studioTime}`);
+
+  const first = (booking.name || '').split(' ')[0];
+  await Promise.all([
+    booking.email && opts.notify !== false
+      ? sendEmail(
+          booking.email,
+          `Confirmed: ${title} on ${studioTime}`,
+          emailHtml(first ? `You’re booked, ${first}!` : 'You’re booked!', [
+            `${title} with Lauren at Thrive Creative Studios.`,
+            cal.invited ? 'The Microsoft Teams invite is on its way from my calendar. Accept it to add the call to yours.' : 'The calendar invite is attached.',
+            'If something comes up, you can cancel or ask for a new time below.',
+          ], join ? { href: join, label: cal.joinUrl ? 'Join on Teams' : 'Meeting link' } : { href: manage, label: 'Cancel or rebook' },
+          { details: [{ label: 'When', value: `${studioTime} (Central)` }, { label: 'Where', value: where }, { label: 'Change it', value: manage }], toClient: true }),
+          `Confirmed: ${title}\nWhen: ${studioTime} (Central)\nWhere: ${where}${join ? `\nJoin: ${join}` : ''}\n\nCancel or rebook: ${manage}`,
+          // Outlook sends the Teams invite; otherwise attach the site's own.
+          cal.invited ? undefined : ics(booking, `${title} — Thrive Creative Studios`, `${title} with Lauren at Thrive Creative Studios.\n${where}\n\nCancel or rebook: ${manage}`, join ?? null),
+        )
+      : Promise.resolve(),
+    approvedBy === 'client'
+      ? Promise.all([
+          process.env.CONTACT_NOTIFY_TO
+            ? sendEmail(process.env.CONTACT_NOTIFY_TO, `Call accepted: ${booking.name} — ${studioTime}`,
+                emailHtml('They accepted the call', [`${booking.name} accepted ${title} on ${studioTime}.`, cal.joinUrl ? 'It’s on your Outlook calendar as a Teams meeting with them invited.' : 'It’s on your calendar.'],
+                  booking.crm_contact_id ? { href: `${site}/admin?contact=${booking.crm_contact_id}`, label: 'Open them' } : undefined),
+                `${booking.name} accepted ${title} on ${studioTime}.`)
+            : Promise.resolve(),
+          textAgency(`${booking.name} accepted the call: ${title}, ${studioTime}`),
+        ])
+      : Promise.resolve(),
+  ]);
+  return { joinUrl: cal.joinUrl };
+}
+
+/**
+ * Answer a request. `who` is the side answering: Lauren ('admin') answers the
+ * client's, the client ('client', via the link or the portal) answers
+ * Lauren's. Declining suggests another time, which becomes the new request.
+ */
+export async function respondToBooking(
+  db: SupabaseClient,
+  ref: { id: string } | { token: string },
+  answer: z.infer<typeof respondSchema>,
+  who: Side,
+  site: string,
+  /** The portal client answering, so it's only their own. */
+  portalContactId?: string,
+) {
+  const q = db.from('bookings').select('*');
+  const { data: booking } = await ('id' in ref ? q.eq('id', ref.id) : q.eq('token', ref.token)).maybeSingle();
+  if (!booking || (portalContactId && booking.crm_contact_id !== portalContactId)) throw new BookingError('That call request was not found.');
+  if (booking.status !== 'pending') throw new BookingError(booking.status === 'confirmed' ? 'That call is already confirmed.' : 'That request was already answered.');
+  if (booking.requested_by === who) throw new BookingError(who === 'admin' ? 'You asked for this one; it’s waiting on them.' : 'This one is waiting for Lauren to confirm.');
+  if (Date.parse(booking.starts_at) < Date.now()) throw new BookingError('That time has passed. Suggest another one instead.');
+
+  if (answer.action === 'approve') return confirmBooking(db, booking as BookingRecord, site, who);
+
+  // Declined: free the time, then ask for the new one.
+  const { data: done } = await db.from('bookings').update({ status: 'declined', responded_at: new Date().toISOString(), decline_note: answer.note || null })
+    .eq('id', booking.id).eq('status', 'pending').select('id');
+  if (!done?.length) throw new BookingError('That request was already answered.');
+  const minutes = Math.round((Date.parse(booking.ends_at) - Date.parse(booking.starts_at)) / 60_000);
+  try {
+    return await bookForContact(db, {
+      contact_id: booking.crm_contact_id,
+      starts_at: answer.new_starts_at,
+      duration_minutes: minutes,
+      title: firstLine(booking.notes),
+      notes: restOf(booking.notes),
+      deal_id: booking.crm_deal_id,
+      notify: true,
+    }, site, who === 'admin' ? { kind: 'admin' } : { kind: 'portal', clientId: null, project: null }, { of: booking.id, note: answer.note || null });
+  } catch (e) {
+    // The new time didn't work: put the request back as it was.
+    await db.from('bookings').update({ status: 'pending', responded_at: null, decline_note: null }).eq('id', booking.id);
+    throw e;
+  }
 }
