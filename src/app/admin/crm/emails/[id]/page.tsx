@@ -15,7 +15,7 @@ import s2 from './editor.module.css';
 import { apiGet, apiSend, formatDate } from '../../../proposals/adminApi';
 import { useCrm } from '../../CrmContext';
 import { CRON_MINUTES, defaultSendTime, formatWhen, scheduleProblem } from '@/lib/scheduleTime';
-import { MERGE_FIELDS, OUTREACH, REASON, renderEmail, type Audience, type EmailStyle } from '@/lib/emailContent';
+import { CLIENT_AUDIENCES, MERGE_FIELDS, OUTREACH, reasonFor, renderEmail, type Audience, type EmailStyle } from '@/lib/emailContent';
 import { SERVICE_SEO } from '@/lib/serviceSeo';
 import type { Newsletter } from '@/lib/newsletter';
 import { normalizeBlocks, resolveDesign, starterBlocks, type NewsletterBlock, type NewsletterDesign } from '@/lib/newsletterBlocks';
@@ -41,6 +41,11 @@ const AUDIENCES: { group: string; options: { value: Audience; label: string }[] 
     { value: 'clients', label: 'Subscribed clients' },
     { value: 'leads', label: 'Subscribed leads (not clients yet)' },
     { value: 'tag', label: 'Subscribers with a tag' },
+  ] },
+  { group: 'Clients', options: [
+    { value: 'active_clients', label: 'Clients with work in progress' },
+    { value: 'all_clients', label: 'All clients (past and current)' },
+    { value: 'client_tag', label: 'Clients with a tag' },
   ] },
   { group: 'Outreach', options: [
     { value: 'prospects', label: 'All prospects' },
@@ -108,7 +113,8 @@ export default function EmailEditor({ params }: { params: Promise<{ id: string }
   const dirty = Boolean(draft && draftJson !== savedJson);
   const locked = n?.status === 'sent' || n?.status === 'sending';
   const outreach = draft ? OUTREACH.includes(draft.audience) : false;
-  const reason = outreach ? REASON.prospect : REASON.subscriber;
+  const clientUpdate = draft ? CLIENT_AUDIENCES.includes(draft.audience) : false;
+  const reason = draft ? reasonFor(draft.audience) : '';
 
   // Saves what's on screen without replacing it, so typing during the
   // request isn't lost; whatever changed meanwhile saves next time.
@@ -338,7 +344,7 @@ export default function EmailEditor({ params }: { params: Promise<{ id: string }
         <section className={w.card}>
           <div className={w.cardHead}>
             <h2 className={w.cardTitle}>Who gets it</h2>
-            <span className={`${w.pill} ${outreach ? w.pillProspect : w.pillBlue}`}>{outreach ? 'Outreach' : 'Newsletter'}</span>
+            <span className={`${w.pill} ${outreach ? w.pillProspect : clientUpdate ? w.pillClient : w.pillBlue}`}>{outreach ? 'Outreach' : clientUpdate ? 'Client update' : 'Newsletter'}</span>
             <span className={w.cardCount} style={{ marginLeft: 'auto' }}>{count === null ? '…' : `${count} ${count === 1 ? 'person' : 'people'}`}</span>
           </div>
           <div style={{ padding: 16, display: 'grid', gap: 10 }}>
@@ -349,7 +355,7 @@ export default function EmailEditor({ params }: { params: Promise<{ id: string }
                 </optgroup>
               ))}
             </select>
-            {(draft.audience === 'tag' || draft.audience === 'prospect_tag') && (
+            {(draft.audience === 'tag' || draft.audience === 'prospect_tag' || draft.audience === 'client_tag') && (
               <input className={p.input} value={draft.audience_tag ?? ''} onChange={(e) => set('audience_tag', e.target.value || null)} disabled={locked} placeholder="Tag, e.g. restaurants" aria-label="Tag" />
             )}
             {draft.audience === 'contacts' && (
@@ -368,7 +374,9 @@ export default function EmailEditor({ params }: { params: Promise<{ id: string }
               </p>
             )}
             <p className={w.muted} style={{ margin: 0, fontSize: 12.5, lineHeight: 1.5 }}>
-              {outreach
+              {clientUpdate
+                ? `${draft.audience === 'active_clients' ? 'Clients with a portal project that isn’t archived or a won deal still running. ' : draft.audience === 'all_clients' ? 'Everyone with a portal login or a won deal. ' : ''}Clients get it whether or not they subscribed to the newsletter. Anyone who unsubscribed is never included, and replies are logged on them and forwarded to you.`
+                : outreach
                 ? 'Nobody who unsubscribed is ever included. Each person’s replies are logged on them and forwarded to you; a prospect who replies becomes a New lead.'
                 : 'Only people who subscribed are included.'}
             </p>

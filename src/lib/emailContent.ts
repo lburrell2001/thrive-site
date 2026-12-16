@@ -18,10 +18,20 @@ import { SITE_URL } from '@/lib/seo';
 export type EmailStyle = 'personal' | 'designed';
 
 /** Who an email to many people goes to. */
-export type Audience = 'subscribers' | 'clients' | 'leads' | 'tag' | 'prospects' | 'prospect_tag' | 'contacts';
+export type Audience = 'subscribers' | 'clients' | 'leads' | 'tag' | 'prospects' | 'prospect_tag' | 'contacts'
+  | 'all_clients' | 'active_clients' | 'client_tag';
 
 /** Audiences of people who never subscribed: they get the outreach footer line. */
 export const OUTREACH: Audience[] = ['prospects', 'prospect_tag', 'contacts'];
+
+/** Client updates: every client (subscribed or not, never anyone who unsubscribed), with the client footer line. */
+export const CLIENT_AUDIENCES: Audience[] = ['all_clients', 'active_clients', 'client_tag'];
+
+export const ALL_AUDIENCES: Audience[] = ['subscribers', 'clients', 'leads', 'tag', 'prospects', 'prospect_tag', 'contacts', 'all_clients', 'active_clients', 'client_tag'];
+
+/** The footer line for an audience. */
+export const reasonFor = (a: Audience): string =>
+  CLIENT_AUDIENCES.includes(a) ? REASON.client : OUTREACH.includes(a) ? REASON.prospect : REASON.subscriber;
 
 export interface EmailTemplate {
   id: string;
@@ -73,6 +83,7 @@ export const SAMPLE_CONTACT = { firstName: 'Maya', company: 'Bloom Bakery' };
 export const REASON = {
   subscriber: "You're receiving this because you subscribed to updates from Thrive Creative Studios.",
   prospect: "You're getting this because I thought Thrive Creative Studios could help your business. Not interested? Unsubscribe and I won't email again.",
+  client: "You're getting this because you're a Thrive Creative Studios client.",
 } as const;
 
 // ---------------------------------------------------------- merge fields

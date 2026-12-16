@@ -3,8 +3,9 @@ export const runtime = 'nodejs';
 import { NextResponse } from 'next/server';
 import { badRequest, requireAdmin } from '@/lib/adminAuth';
 import { audienceFor, type Audience } from '@/lib/newsletter';
+import { ALL_AUDIENCES } from '@/lib/emailContent';
 
-const AUDIENCES: Audience[] = ['subscribers', 'clients', 'leads', 'tag', 'prospects', 'prospect_tag', 'contacts'];
+const AUDIENCES: Audience[] = ALL_AUDIENCES;
 
 /**
  * How many people ?audience= (with ?tag=, or ?ids=a,b,c for hand-picked)

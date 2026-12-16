@@ -162,7 +162,7 @@ export async function loadCampaigns(db: SupabaseClient): Promise<CampaignRow[]> 
     const ids = (emailSends.data ?? []).filter((r) => r.newsletter_id === n.id && r.contact_id).map((r) => r.contact_id as string);
     rows.push({
       id: n.id, kind: 'email', name: n.subject || 'Untitled email',
-      piece: ['prospects', 'prospect_tag', 'contacts'].includes(n.audience) ? 'outreach' : 'newsletter',
+      piece: ['prospects', 'prospect_tag', 'contacts'].includes(n.audience) ? 'outreach' : ['all_clients', 'active_clients', 'client_tag'].includes(n.audience) ? 'client update' : 'newsletter',
       sent_on: n.sent_at?.slice(0, 10) ?? null, cost_cents: null, code: null,
       href: `/admin/crm/emails/${n.id}`,
       stats: resultsFor(ids, n.sent_at, data),

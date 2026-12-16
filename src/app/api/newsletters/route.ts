@@ -20,7 +20,7 @@ export async function GET(req: Request) {
 const createSchema = z.object({
   kind: z.enum(['designed', 'personal']).default('designed'),
   template_id: z.string().uuid().optional(),
-  audience: z.enum(['subscribers', 'prospects', 'contacts']).default('subscribers'),
+  audience: z.enum(['subscribers', 'prospects', 'contacts', 'active_clients']).default('subscribers'),
   /** Start addressed to these contacts (e.g. picked on the Prospects page). */
   contact_ids: z.array(z.string().uuid()).max(2000).optional(),
 });

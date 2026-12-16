@@ -19,7 +19,7 @@ import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { after } from 'next/server';
 import { Resend } from 'resend';
-import { REASON, placeholdersIn, renderEmail, type EmailStyle } from '@/lib/emailContent';
+import { placeholdersIn, renderEmail, type EmailStyle } from '@/lib/emailContent';
 import { blockImages, normalizeBlocks, type NewsletterBlock, type NewsletterDesign } from '@/lib/newsletterBlocks';
 import { replyAddress, signToken, verifyToken } from '@/lib/newsletterTokens';
 import { trackConversion } from '@/lib/opinly';
@@ -27,7 +27,7 @@ import { trackConversion } from '@/lib/opinly';
 export class NewsletterError extends Error {}
 
 // Audience lives with the renderer so browser code can use it too.
-import { OUTREACH, type Audience } from '@/lib/emailContent';
+import { CLIENT_AUDIENCES, OUTREACH, reasonFor, type Audience } from '@/lib/emailContent';
 export { OUTREACH, type Audience };
 
 export interface Newsletter {
@@ -195,7 +195,14 @@ export async function audienceFor(
     .select('id, name, email, company, portal_client_id, tags')
     .not('email', 'is', null);
 
-  if (OUTREACH.includes(n.audience)) {
+  if (CLIENT_AUDIENCES.includes(n.audience)) {
+    // Client updates: every client, subscribed or not, but never anyone who said no.
+    query = query.or('newsletter_status.is.null,newsletter_status.neq.unsubscribed');
+    if (n.audience === 'client_tag') {
+      if (!n.audience_tag) return [];
+      query = query.contains('tags', [n.audience_tag]);
+    }
+  } else if (OUTREACH.includes(n.audience)) {
     // Not subscribers, but never anyone who said no.
     query = query.or('newsletter_status.is.null,newsletter_status.neq.unsubscribed');
     if (n.audience === 'contacts') {
@@ -220,7 +227,21 @@ export async function audienceFor(
   if (error) throw new NewsletterError(error.message);
   let rows = data ?? [];
 
-  if (n.audience === 'clients' || n.audience === 'leads') {
+  if (CLIENT_AUDIENCES.includes(n.audience)) {
+    const [{ data: won }, { data: projects }] = await Promise.all([
+      db.from('crm_deals').select('contact_id, closed_at').eq('stage', 'won'),
+      db.from('portal_projects').select('client_id, archived, status'),
+    ]);
+    const wonAny = new Set((won ?? []).map((d) => d.contact_id));
+    if (n.audience === 'active_clients') {
+      // Work in progress: a won deal still running, or a portal project not archived or finished.
+      const running = new Set((won ?? []).filter((d) => !d.closed_at).map((d) => d.contact_id));
+      const openPortal = new Set((projects ?? []).filter((p) => !p.archived && p.status !== 'completed' && p.status !== 'lost').map((p) => p.client_id));
+      rows = rows.filter((r) => running.has(r.id) || (r.portal_client_id && openPortal.has(r.portal_client_id)));
+    } else {
+      rows = rows.filter((r) => Boolean(r.portal_client_id) || wonAny.has(r.id));
+    }
+  } else if (n.audience === 'clients' || n.audience === 'leads') {
     const { data: won } = await db.from('crm_deals').select('contact_id').eq('stage', 'won');
     const clients = new Set((won ?? []).map((d) => d.contact_id));
     const isClient = (r: { id: string; portal_client_id: string | null }) => Boolean(r.portal_client_id) || clients.has(r.id);
@@ -239,7 +260,7 @@ function messageFor(n: Newsletter, r: Recipient, site: string, address: string, 
     { style: n.style, subject: n.subject, preheader: n.preheader, body: n.body, blocks: n.blocks ?? [], design: n.design ?? {}, html: n.html },
     {
       site, unsubscribeUrl, postalAddress: address, firstName: firstName(r.name), company: r.company,
-      reason: OUTREACH.includes(n.audience) ? REASON.prospect : REASON.subscriber,
+      reason: reasonFor(n.audience),
     },
   );
   const replyTo = replyAddress(r.id, process.env.CONTACT_NOTIFY_TO);
@@ -292,7 +313,7 @@ export async function scheduleNewsletter(db: SupabaseClient, id: string, at: Dat
   if (!UNSENT.includes(n.status)) throw new NewsletterError('This email is already sending or has been sent');
   ready(n, await postalAddress(db));
   if (!(await audienceFor(db, n)).length) {
-    throw new NewsletterError(OUTREACH.includes(n.audience) ? 'Nobody in this audience can be emailed' : 'Nobody in this audience is subscribed yet');
+    throw new NewsletterError(OUTREACH.includes(n.audience) || CLIENT_AUDIENCES.includes(n.audience) ? 'Nobody in this audience can be emailed' : 'Nobody in this audience is subscribed yet');
   }
   const { data: updated, error } = await db
     .from('newsletters')
@@ -356,7 +377,7 @@ export async function sendNewsletter(db: SupabaseClient, id: string, site: strin
   ]);
   const done = new Set((already.data ?? []).map((r) => r.contact_id));
   const recipients = audience.filter((r) => !done.has(r.id));
-  if (!recipients.length && !done.size) return fail(OUTREACH.includes(n.audience) ? 'Nobody in this audience can be emailed' : 'Nobody in this audience is subscribed yet');
+  if (!recipients.length && !done.size) return fail(OUTREACH.includes(n.audience) || CLIENT_AUDIENCES.includes(n.audience) ? 'Nobody in this audience can be emailed' : 'Nobody in this audience is subscribed yet');
 
   for (let i = 0; i < recipients.length; i += BATCH) {
     const chunk = recipients.slice(i, i + BATCH);

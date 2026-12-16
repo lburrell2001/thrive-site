@@ -59,11 +59,12 @@ type Tab = 'emails' | 'templates';
 const urlParam = (key: string) => (typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get(key));
 
 type Start = 'designed' | 'personal' | string;
-type Who = 'subscribers' | 'prospects' | 'contacts';
+type Who = 'subscribers' | 'active_clients' | 'prospects' | 'contacts';
 
 const AUDIENCE: Record<string, string> = {
   subscribers: 'Subscribers', clients: 'Subscribed clients', leads: 'Subscribed leads', tag: 'Subscribers with a tag',
   prospects: 'All prospects', prospect_tag: 'Prospects with a tag', contacts: 'Hand-picked',
+  active_clients: 'Clients with work in progress', all_clients: 'All clients', client_tag: 'Clients with a tag',
 };
 const STATUS_PILL: Record<Row['status'], string> = { draft: w.pillMuted, scheduled: w.pillProspect, sending: w.pillBlue, sent: w.pillClient, failed: w.pillLead };
 const ROW_COLUMNS = 'minmax(0,1fr) 170px 90px 150px';
@@ -299,6 +300,7 @@ function NewEmailDialog({ contactIds, templates, onClose, onCreated }: {
 
   const options: { value: Who; label: string; note: string; disabled?: boolean }[] = [
     { value: 'subscribers', label: 'Newsletter subscribers', note: 'People who signed up. You can narrow to clients, leads or a tag in the editor.' },
+    { value: 'active_clients', label: 'Clients', note: 'Your clients, subscribed or not: those with work in progress, or switch to all clients or a tag in the editor.' },
     { value: 'prospects', label: 'Prospects', note: 'Everyone on the Prospects list (or a tag of them). Replies turn them into leads.' },
     { value: 'contacts', label: `Hand-picked${contactIds.length ? ` (${contactIds.length})` : ''}`, note: contactIds.length ? 'The people you selected.' : 'Select people on the Prospects page first.', disabled: !contactIds.length },
   ];
@@ -326,7 +328,7 @@ function NewEmailDialog({ contactIds, templates, onClose, onCreated }: {
           <option value="personal">Blank personal note</option>
           {templates.map((t) => <option key={t.id} value={t.id}>Template: {t.name} ({t.style === 'personal' ? 'personal' : 'designed'})</option>)}
         </select>
-        {who !== 'subscribers' && (
+        {(who === 'prospects' || who === 'contacts') && (
           <p className={w.muted} style={{ fontSize: 12.5, lineHeight: 1.5, margin: '10px 0 0' }}>
             For people who haven’t heard from you before, a short personal note usually lands in the main inbox and gets more replies than a designed email.
           </p>
