@@ -5,6 +5,7 @@
 // Lauren is told. RLS on, no policies: only these server functions read it.
 
 import 'server-only';
+import { archivedProjectIds, withoutArchived } from './projectArchive';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { deliver, portalContact } from './clientNotify';
 import { tellLauren } from './agencyNotify';
@@ -78,7 +79,7 @@ export async function waitingPalettes(db: SupabaseClient) {
     if (missingTable(error)) return [];
     throw new PaletteError(error.message, 500);
   }
-  const rows = (data ?? []) as Row[];
+  const rows = await withoutArchived(db, (data ?? []) as Row[]);
   if (!rows.length) return [];
   const { data: clients } = await db.from('portal_clients').select('id, full_name, company_name').in('id', [...new Set(rows.map((r) => r.client_id))]);
   const who = new Map((clients ?? []).map((c) => [c.id, c]));
@@ -220,7 +221,9 @@ export async function myPalettes(db: SupabaseClient, clientId: string): Promise<
     if (missingTable(error)) return [];
     throw new PaletteError(error.message, 500);
   }
-  return hydrate(db, (data ?? []) as Row[]);
+  // Open ones under an archived project aren't waiting on them any more.
+  const gone = await archivedProjectIds(db, clientId);
+  return hydrate(db, ((data ?? []) as Row[]).filter((r) => ['approved', 'accepted', 'declined'].includes(r.status) || !r.project_id || !gone.has(r.project_id)));
 }
 
 export type ClientAction =

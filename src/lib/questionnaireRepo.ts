@@ -6,6 +6,7 @@
 
 import 'server-only';
 import { cleanSwatches } from './colorPalettes';
+import { archivedProjectIds, withoutArchived } from './projectArchive';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { Resend } from 'resend';
 import { SITE_URL } from './seo';
@@ -313,6 +314,15 @@ async function summarize(db: SupabaseClient, rows: ARow[], withClient = false): 
   });
 }
 
+/** The client's own list in the portal: open ones under an archived project left out. */
+export async function portalAssignments(db: SupabaseClient, clientId: string) {
+  const { data, error } = await db.from('client_questionnaires').select(A_COLS).eq('client_id', clientId).order('assigned_at');
+  if (error) throw new QuestionnaireError(error.message, 500);
+  const rows = (data ?? []) as ARow[];
+  const gone = await archivedProjectIds(db, clientId);
+  return summarize(db, rows.filter((r) => r.status === 'submitted' || !r.project_id || !gone.has(r.project_id)));
+}
+
 export async function clientAssignments(db: SupabaseClient, clientId: string) {
   const { data, error } = await db.from('client_questionnaires').select(A_COLS).eq('client_id', clientId).order('assigned_at');
   if (error) throw new QuestionnaireError(error.message, 500);
@@ -323,7 +333,8 @@ export async function clientAssignments(db: SupabaseClient, clientId: string) {
 export async function waitingAssignments(db: SupabaseClient) {
   const { data, error } = await db.from('client_questionnaires').select(A_COLS).neq('status', 'submitted').order('assigned_at');
   if (error) throw new QuestionnaireError(error.message, 500);
-  return summarize(db, (data ?? []) as ARow[], true);
+  // Not the ones filed under an archived project.
+  return summarize(db, await withoutArchived(db, (data ?? []) as ARow[]), true);
 }
 
 async function getAssignment(db: SupabaseClient, id: string): Promise<ARow> {

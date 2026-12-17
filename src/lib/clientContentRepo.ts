@@ -195,6 +195,14 @@ export async function putChunk(uploadUrl: string, range: string, body: ArrayBuff
 
 // ------------------------------------------------------------ client
 
+/** Archived projects' ids: their content is archived with them. */
+async function archivedProjects(db: SupabaseClient, clientId?: string): Promise<Set<string>> {
+  let q = db.from('portal_projects').select('id').eq('archived', true);
+  if (clientId) q = q.eq('client_id', clientId);
+  const { data } = await q;
+  return new Set((data ?? []).map((r) => r.id as string));
+}
+
 const notify = (db: SupabaseClient, clientId: string, text: string, color = '#9409ce') =>
   db.from('portal_activity').insert({ client_id: clientId, text, dot_color: color }).then(() => undefined, () => undefined);
 
@@ -334,11 +342,11 @@ export async function clientContent(db: SupabaseClient, clientId: string) {
     db.from('portal_projects').select('id, name, kind, archived').eq('client_id', clientId).order('created_at', { ascending: false }),
   ]);
   if (missingTable(uploads.error) || missingTable(posts.error)) return { ready: false, social: false, projects: [], uploads: [], posts: [] };
-  const list = (uploads.data ?? []) as ContentUpload[];
+  const gone = new Set((projects.data ?? []).filter((p) => p.archived).map((p) => p.id as string));
+  const list = ((uploads.data ?? []) as ContentUpload[]).filter((u) => !u.project_id || !gone.has(u.project_id));
   const media = ready ? await mediaFor(db, list.slice(0, 24).map((u) => u.item_id!).filter(Boolean)) : {};
-  const postList = ready
-    ? await withPostMedia(db, (posts.data ?? []).map(asPost), (p) => p.status !== 'posted')
-    : (posts.data ?? []).map(asPost);
+  const livePosts = (posts.data ?? []).map(asPost).filter((p) => !p.project_id || !gone.has(p.project_id));
+  const postList = ready ? await withPostMedia(db, livePosts, (p) => p.status !== 'posted') : livePosts;
   const open = (projects.data ?? []).filter((p) => !p.archived);
   return {
     ready,
@@ -360,8 +368,10 @@ export async function clientHasContent(db: SupabaseClient, clientId: string): Pr
 
 /** Posts sent to them and not answered yet (the dashboard banner). */
 export async function postsWaiting(db: SupabaseClient, clientId: string): Promise<{ id: string; title: string }[]> {
-  const { data, error } = await db.from('content_posts').select('id, title').eq('client_id', clientId).eq('status', 'sent').order('sent_at', { ascending: false });
-  return error ? [] : (data ?? []) as { id: string; title: string }[];
+  const { data, error } = await db.from('content_posts').select('id, title, project_id').eq('client_id', clientId).eq('status', 'sent').order('sent_at', { ascending: false });
+  if (error) return [];
+  const gone = await archivedProjects(db, clientId);
+  return (data ?? []).filter((p) => !p.project_id || !gone.has(p.project_id)).map((p) => ({ id: p.id as string, title: p.title as string }));
 }
 
 export async function respondToPost(db: SupabaseClient, clientId: string, postId: string, answer: 'approve' | 'changes', note?: string | null) {
@@ -412,25 +422,27 @@ export type ContentClientSummary = {
 export async function contentOverview(db: SupabaseClient): Promise<{ ready: boolean; clients: ContentClientSummary[]; missing?: boolean }> {
   const [ready, uploads, posts, social, folders] = await Promise.all([
     contentReady(db),
-    db.from('content_uploads').select('client_id, status, created_at').not('status', 'in', '(uploading,failed)').order('created_at', { ascending: false }).limit(5000),
-    db.from('content_posts').select('client_id, status').in('status', ['sent', 'approved', 'changes']),
+    db.from('content_uploads').select('client_id, status, created_at, project_id').not('status', 'in', '(uploading,failed)').order('created_at', { ascending: false }).limit(5000),
+    db.from('content_posts').select('client_id, status, project_id').in('status', ['sent', 'approved', 'changes']),
     db.from('portal_projects').select('client_id').eq('kind', 'social').not('archived', 'is', true),
     db.from('content_folders').select('client_id, web_url'),
   ]);
   if (missingTable(uploads.error)) return { ready, clients: [], missing: true };
+  const gone = await archivedProjects(db);
+  const live = <T extends { project_id?: string | null }>(r: T) => !r.project_id || !gone.has(r.project_id);
   const by = new Map<string, ContentClientSummary>();
   const row = (id: string) => {
     let r = by.get(id);
     if (!r) { r = { client_id: id, name: '', company: null, new_count: 0, total: 0, last_upload: null, waiting: 0, approved: 0, changes: 0, social: false, folder_url: null }; by.set(id, r); }
     return r;
   };
-  for (const u of uploads.data ?? []) {
+  for (const u of (uploads.data ?? []).filter(live)) {
     const r = row(u.client_id);
     r.total++;
     if (u.status === 'new') r.new_count++;
     if (!r.last_upload) r.last_upload = u.created_at;
   }
-  for (const p of posts.data ?? []) {
+  for (const p of (posts.data ?? []).filter(live)) {
     const r = row(p.client_id);
     if (p.status === 'sent') r.waiting++;
     if (p.status === 'approved') r.approved++;
@@ -462,8 +474,10 @@ export async function contentForClient(db: SupabaseClient, clientId: string) {
     db.from('portal_projects').select('id, name, kind, archived').eq('client_id', clientId).order('created_at', { ascending: false }),
   ]);
   if (missingTable(uploads.error)) throw new ContentError('Run migration 094 in Supabase first.', 503);
-  const list = (uploads.data ?? []) as ContentUpload[];
-  const postList = (posts.data ?? []).map(asPost);
+  // Anything filed under an archived project is archived with it.
+  const gone = new Set((projects.data ?? []).filter((p) => p.archived).map((p) => p.id as string));
+  const list = ((uploads.data ?? []) as ContentUpload[]).filter((u) => !u.project_id || !gone.has(u.project_id));
+  const postList = (posts.data ?? []).map(asPost).filter((p) => !p.project_id || !gone.has(p.project_id));
 
   let edited: EditedFile[] = [];
   let mediaMap: Record<string, ContentMedia> = {};
@@ -748,4 +762,79 @@ export async function deletePost(db: SupabaseClient, id: string) {
 export async function contentWaiting(db: SupabaseClient) {
   const o = await contentOverview(db);
   return o.clients.filter((c) => c.new_count || c.approved || c.changes);
+}
+
+// ------------------------------------------------------------ archiving a project (096)
+
+export type MovedItem = { kind: 'post' | 'upload'; id: string; item_id: string; from: string; from_path?: string | null };
+
+/**
+ * A project archived: its post folders, and their clips not filed in a post,
+ * move to Thrive Content/<client>/<project>/Archive in OneDrive. Returns what
+ * moved and from where, so Restore can put it back. Does nothing when
+ * OneDrive isn't connected.
+ */
+export async function archiveProjectContent(db: SupabaseClient, clientId: string, projectId: string, projectName: string): Promise<MovedItem[]> {
+  if (!(await contentReady(db))) return [];
+  const [posts, uploads] = await Promise.all([
+    db.from('content_posts').select('*').eq('project_id', projectId),
+    db.from('content_uploads').select('id, item_id, folder_id').eq('project_id', projectId).not('item_id', 'is', null),
+  ]);
+  const postRows = (posts.data ?? []).filter((p) => p.folder_id) as { id: string; folder_id: string; folder_path: string | null; source_ids: string[] | null }[];
+  const inPosts = new Set(postRows.flatMap((p) => p.source_ids ?? []));
+  const loose = ((uploads.data ?? []) as { id: string; item_id: string; folder_id: string | null }[]).filter((u) => !inPosts.has(u.id));
+  if (!postRows.length && !loose.length) return [];
+
+  const root = await ensureFolder(db, clientId);
+  const project = await childFolder(db, root.root_id, safeName(projectName, 'Project'));
+  const archive = await childFolder(db, project.id, 'Archive');
+  const archivePath = `${root.root_path}/${project.name}/Archive`;
+  const moved: MovedItem[] = [];
+
+  for (const p of postRows) {
+    try {
+      const it = await graph<DriveItem>(db, `/me/drive/items/${p.folder_id}?$select=id,parentReference`);
+      const from = it.parentReference?.id;
+      if (!from || from === archive.id) continue;
+      const done = await graph<DriveItem>(db, `/me/drive/items/${p.folder_id}`, {
+        method: 'PATCH', body: JSON.stringify({ parentReference: { id: archive.id }, '@microsoft.graph.conflictBehavior': 'rename' }),
+      });
+      await db.from('content_posts').update({ folder_path: `${archivePath}/${done.name}`, folder_url: done.webUrl ?? null }).eq('id', p.id);
+      moved.push({ kind: 'post', id: p.id, item_id: p.folder_id, from, from_path: p.folder_path });
+    } catch (e) { console.error('[archive] move post folder', p.id, e); }
+  }
+  for (const u of loose) {
+    try {
+      const it = await graph<DriveItem>(db, `/me/drive/items/${u.item_id}?$select=id,parentReference`);
+      const from = it.parentReference?.id;
+      if (!from || from === archive.id) continue;
+      await graph(db, `/me/drive/items/${u.item_id}`, {
+        method: 'PATCH', body: JSON.stringify({ parentReference: { id: archive.id }, '@microsoft.graph.conflictBehavior': 'rename' }),
+      });
+      await db.from('content_uploads').update({ folder_id: archive.id }).eq('id', u.id);
+      moved.push({ kind: 'upload', id: u.id, item_id: u.item_id, from });
+    } catch (e) { console.error('[archive] move clip', u.id, e); }
+  }
+  return moved;
+}
+
+/** Restore: put what archiving moved back where it was. */
+export async function restoreProjectContent(db: SupabaseClient, moved: MovedItem[]) {
+  if (!moved.length || !(await contentReady(db))) return 0;
+  let n = 0;
+  for (const m of moved) {
+    try {
+      const done = await graph<DriveItem>(db, `/me/drive/items/${m.item_id}`, {
+        method: 'PATCH', body: JSON.stringify({ parentReference: { id: m.from }, '@microsoft.graph.conflictBehavior': 'rename' }),
+      });
+      if (m.kind === 'post') {
+        const path = m.from_path ? `${m.from_path.slice(0, m.from_path.lastIndexOf('/'))}/${done.name}` : null;
+        await db.from('content_posts').update({ folder_path: path, folder_url: done.webUrl ?? null }).eq('id', m.id);
+      } else {
+        await db.from('content_uploads').update({ folder_id: m.from }).eq('id', m.id);
+      }
+      n++;
+    } catch (e) { console.error('[restore] move back', m.id, e); }
+  }
+  return n;
 }

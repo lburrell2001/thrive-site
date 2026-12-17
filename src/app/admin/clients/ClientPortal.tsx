@@ -1337,6 +1337,28 @@ export function ProjectPanels({ section, project, clientId, data, onRefresh, onD
   );
 }
 
+/** Archive (everywhere: deal, recurring invoices, to-do lists, OneDrive → <project>/Archive) or Restore it all. */
+async function archiveOrRestore(
+  project: Project, api: (b: Record<string, unknown>) => Promise<Record<string, unknown>>,
+  notify: (msg: string, tone?: 'ok' | 'error') => void, onRefresh: () => void,
+) {
+  const restoring = Boolean(project.archived);
+  const ask = restoring
+    ? `Restore ${project.name}? It comes back everywhere: the deal reopens, paused recurring invoices start again and its OneDrive files move back.`
+    : `Archive ${project.name}? Everything is kept, but it leaves every list: its deal closes, recurring invoices pause, open questionnaires, file requests, palettes and posts stop showing, and its OneDrive files move to ${project.name}/Archive. Restore undoes it.`;
+  if (!confirm(ask)) return;
+  const res = await api({ action: 'archive_project', id: project.id, archived: !restoring });
+  if (res.error || res.ok === false) { notify(String(res.error ?? 'Could not do that'), 'error'); return; }
+  const d = (res.data ?? {}) as Record<string, number | boolean>;
+  const bits = restoring
+    ? [d.dealReopened && 'deal reopened', d.resumed && `${d.resumed} recurring invoice${d.resumed === 1 ? '' : 's'} restarted`, d.moved && `${d.moved} OneDrive item${d.moved === 1 ? '' : 's'} moved back`]
+    : [d.dealClosed && 'deal closed', d.paused && `${d.paused} recurring invoice${d.paused === 1 ? '' : 's'} paused`, d.moved && `${d.moved} OneDrive item${d.moved === 1 ? '' : 's'} moved to Archive`,
+       d.unpaid && `${d.unpaid} unpaid invoice${d.unpaid === 1 ? '' : 's'} still open`];
+  if (!restoring && d.saved === false) { notify(`${project.name} archived · run migration 096 so archiving also closes its deal, pauses recurring invoices and moves its OneDrive files`); onRefresh(); return; }
+  notify(`${project.name} ${restoring ? 'restored' : 'archived'}${bits.filter(Boolean).length ? ` · ${bits.filter(Boolean).join(' · ')}` : ''}`);
+  onRefresh();
+}
+
 const DEFAULT_STAGES: Stage[] = [
   { key: 'kickoff', label: 'Kickoff' },
   { key: 'in_progress', label: 'In Progress' },
@@ -1348,6 +1370,7 @@ const DEFAULT_STAGES: Stage[] = [
 function ProjectDetails({ project, api, onRefresh, onDeleted }: {
   project: Project; api: (b: Record<string, unknown>) => Promise<Record<string, unknown>>; onRefresh: () => void; onDeleted: () => void;
 }) {
+  const { notify } = useCrm();
   const [editData, setEditData] = useState<Partial<Project>>({});
   const [saving, setSaving] = useState(false);
   const [saveErr, setSaveErr] = useState('');
@@ -1393,7 +1416,7 @@ function ProjectDetails({ project, api, onRefresh, onDeleted }: {
         <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
           {saveErr && <span style={{ fontFamily: F.inter, fontSize: 11, color: PINK, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={saveErr}>⚠ {saveErr}</span>}
           <Btn onClick={handleSave} disabled={saving || !dirty} style={{ padding: '4px 12px', fontSize: 12 }}>{saving ? 'Saving…' : 'Save'}</Btn>
-          <Btn variant="ghost" style={{ padding: '4px 12px', fontSize: 12 }} onClick={async () => { await api({ action: 'archive_project', id: project.id, archived: !project.archived }); onRefresh(); }}>{project.archived ? 'Unarchive' : 'Archive'}</Btn>
+          <Btn variant="ghost" style={{ padding: '4px 12px', fontSize: 12 }} onClick={() => archiveOrRestore(project, api, notify, onRefresh)}>{project.archived ? 'Restore' : 'Archive'}</Btn>
           <Btn variant="danger" style={{ padding: '4px 12px', fontSize: 12 }} onClick={async () => { if (!confirm(`Delete ${project.name}? Its checklist, work log and reports go with it.`)) return; await api({ action: 'delete_project', id: project.id }); onDeleted(); }}>Delete</Btn>
         </div>
       } />

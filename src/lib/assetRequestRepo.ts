@@ -6,6 +6,7 @@
 // policies: only these server functions read them.
 
 import 'server-only';
+import { archivedProjectIds, withoutArchived } from './projectArchive';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { DOC_BUCKET } from './clientDocs';
 import { deliver, portalContact } from './clientNotify';
@@ -79,7 +80,7 @@ export async function waitingAssetRequests(db: SupabaseClient) {
     if (missingTable(error)) return [];
     throw new AssetError(error.message, 500);
   }
-  const reqs = (data ?? []) as ReqRow[];
+  const reqs = await withoutArchived(db, (data ?? []) as ReqRow[]);
   if (!reqs.length) return [];
   const ids = reqs.map((r) => r.id);
   const clientIds = [...new Set(reqs.map((r) => r.client_id))];
@@ -250,7 +251,9 @@ export async function myAssetRequests(db: SupabaseClient, clientId: string) {
     if (missingTable(error)) return [];
     throw new AssetError(error.message, 500);
   }
-  return hydrate(db, (data ?? []) as ReqRow[]);
+  // Open ones under an archived project aren't asked for any more.
+  const gone = await archivedProjectIds(db, clientId);
+  return hydrate(db, ((data ?? []) as ReqRow[]).filter((r) => r.status === 'received' || !r.project_id || !gone.has(r.project_id)));
 }
 
 async function ownItem(db: SupabaseClient, requestId: string, itemId: string, clientId: string) {

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse, after } from 'next/server';
+import { archiveProject, restoreProject } from '@/lib/projectArchive';
 import { projectChecklistFromInvoice } from '@/lib/projectWork';
 import { needsWelcome, welcomeDoneAt } from '@/lib/portalWelcome';
 import { recipientForPortalClient } from '@/lib/proposalRecipients';
@@ -403,10 +404,14 @@ export async function POST(req: NextRequest) {
       }
 
       case 'archive_project': {
+        // Archiving archives it everywhere (deal, recurring invoices, lists, OneDrive); Restore undoes it.
         const { id, archived } = params as { id: string; archived: boolean };
-        const { error } = await admin.from('portal_projects').update({ archived }).eq('id', id);
-        if (error) return err(error.message);
-        return NextResponse.json({ ok: true });
+        try {
+          const data = archived ? await archiveProject(admin, id) : await restoreProject(admin, id);
+          return NextResponse.json({ ok: true, data });
+        } catch (e) {
+          return err(e instanceof Error ? e.message : 'Could not archive it');
+        }
       }
 
       case 'delete_project': {
