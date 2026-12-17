@@ -112,7 +112,7 @@ export default function InstallGuide({ appName, path, who, onSkip }: {
       <div style={{ width: '100%', maxWidth: 440, display: 'grid', gap: 22 }}>
         <img src="/new-thrive/logo-white.svg" alt="Thrive Creative Studios" style={{ height: 30, justifySelf: 'start' }} />
         <div style={{ display: 'grid', gap: 8 }}>
-          <img src="/app/content-180.png" alt="" width={72} height={72} style={{ borderRadius: 18, boxShadow: '0 0 0 1px #262626' }} />
+          <img src={who === 'admin' ? '/app/studio-180.png' : '/app/content-180.png'} alt="" width={72} height={72} style={{ borderRadius: 18, boxShadow: '0 0 0 1px #262626' }} />
           <h1 style={{ margin: '8px 0 0', fontSize: 32, fontWeight: 700, letterSpacing: '-0.07em', wordSpacing: '0.1em', lineHeight: 1.05 }}>
             {platform === 'desktop' ? `${appName} Works Best On Your Phone` : `Add ${appName} To Your Home Screen`}
           </h1>

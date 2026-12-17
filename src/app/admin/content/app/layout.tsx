@@ -7,7 +7,7 @@ export const metadata: Metadata = {
   title: 'Thrive Studio',
   manifest: '/api/app-manifest/admin',
   appleWebApp: { capable: true, title: 'Studio', statusBarStyle: 'black-translucent' },
-  icons: { apple: '/app/content-180.png', icon: '/app/content-192.png' },
+  icons: { apple: '/app/studio-180.png', icon: '/app/studio-192.png' },
 };
 
 export const viewport: Viewport = {
