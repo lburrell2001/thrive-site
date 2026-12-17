@@ -12,6 +12,8 @@ import p from '../proposals/proposals.module.css';
 import { apiGet, apiSend } from '../proposals/adminApi';
 import { STATUS_LABELS, type AssignmentStatus } from '@/lib/questionnaires';
 import type { ReminderTarget } from '@/lib/reminders';
+import type { CrmContactRow } from '@/types/crm';
+import { useCrm } from '../crm/CrmContext';
 import { STATUS_LABEL, fileSize, progressOf, type AssetRequest, type AssetStatus } from '@/lib/assetRequests';
 
 type Assigned = { id: string; title: string; status: AssignmentStatus; project_id: string | null; answered: number; total: number; submitted_at: string | null };
@@ -53,6 +55,29 @@ export default function ProjectIntake({ clientId, projectId, projectName, remind
     ]).then(([a, r]) => { if (!off) { setQs(a.assignments); setReqs(r.requests); } });
     return () => { off = true; };
   }, [clientId, tick]);
+
+  const { openContact } = useCrm();
+  /** Mark a file request received (or open it again). */
+  async function receive(r: AssetRequest, action: 'received' | 'reopen') {
+    setBusy(r.id); setErr('');
+    try { await apiSend(`/api/admin/asset-requests/${r.id}`, 'PATCH', { action }); load(); }
+    catch (e) { setErr(e instanceof Error ? e.message : 'Could not update it'); }
+    setBusy('');
+  }
+  /** The Files Requested card (notes, "doesn't have it", items) is on the client's panel → Details. */
+  async function details() {
+    const here = document.getElementById('client-asset-requests');
+    if (here) { here.scrollIntoView({ behavior: 'smooth', block: 'start' }); return; }
+    const list = await apiGet<CrmContactRow[]>('/api/crm/contacts').catch(() => [] as CrmContactRow[]);
+    const c = list.find((x) => x.portal_client_id === clientId);
+    if (!c) { setErr('This client has no contact to open.'); return; }
+    openContact(c.id, null, 'details');
+    for (let i = 0; i < 20; i++) {
+      await new Promise((res) => setTimeout(res, 250));
+      const el = document.getElementById('client-asset-requests');
+      if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); break; }
+    }
+  }
 
   async function file(kind: 'q' | 'a', id: string) {
     setBusy(id); setErr('');
@@ -124,9 +149,15 @@ export default function ProjectIntake({ clientId, projectId, projectName, remind
             {remind && (r.status === 'open' || (r.status === 'submitted' && pr.done < pr.total)) && (
               <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => remind({ kind: 'asset_request', id: r.id }, `Remind about ${r.title}`)}>Remind</button>
             )}
-            <button type="button" className={`${p.btn} ${p.btnSmall}`}
-              onClick={() => document.getElementById('client-asset-requests')?.scrollIntoView({ behavior: 'smooth', block: 'start' })}
-              title="Notes, “doesn’t have it” and Mark received are on the Files Requested card">All details</button>
+            {r.status !== 'received' && (
+              <button type="button" className={`${p.btn} ${p.btnSmall} ${r.status === 'submitted' ? p.btnPrimary : ''}`} disabled={busy === r.id}
+                onClick={() => receive(r, 'received')} title="You have what you need: it leaves Home and their to-do list">Mark received</button>
+            )}
+            {r.status === 'received' && (
+              <button type="button" className={`${p.btn} ${p.btnSmall}`} disabled={busy === r.id} onClick={() => receive(r, 'reopen')}>Reopen</button>
+            )}
+            <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={details}
+              title="Their notes, “I don’t have this”, and editing the list">All details</button>
           </div>
         );
       })}
