@@ -22,7 +22,7 @@ import { apiGet, apiSend } from '../proposals/adminApi';
 import { adminHeaders } from '@/lib/adminSession';
 import { useCrm } from '../crm/CrmContext';
 import { uploadToOneDrive } from '@/lib/oneDriveUpload';
-import { saveToDevice, type SaveFile } from '@/lib/saveToDevice';
+import { canShareFiles, downloadFiles, prepareFiles, shareFiles, type SaveFile } from '@/lib/saveToDevice';
 import { useBrowser } from '@/components/content/InstallGuide';
 import {
   CONTENT_ACCEPT, PLATFORMS, contentFileProblem, kindOf, sizeLabel,
@@ -432,17 +432,6 @@ function EditCard({ post, data, clientId, focused, reload, name, onWatch, onCanc
     } catch (e) { notify(e instanceof Error ? e.message : 'Could not add them', 'error'); }
   }
 
-  async function save2device(files: SaveFile[]) {
-    setBusy('device');
-    try {
-      const r = await saveToDevice(files, (done, total) => setProgress(total > 1 ? `Getting ${done + 1 > total ? total : done + 1} of ${total}…` : 'Getting it…'));
-      if (r === 'downloaded') notify('Downloading. Open them in CapCut from Downloads.');
-      if (r === 'opened') notify('Opened in a new tab: tap Share → Save Video.');
-    } catch (e) { notify(e instanceof Error ? e.message : 'Could not save', 'error'); }
-    setProgress(null);
-    setBusy(null);
-  }
-
   async function upload(files: FileList | null) {
     if (!files?.length) return;
     setBusy('upload');
@@ -497,12 +486,7 @@ function EditCard({ post, data, clientId, focused, reload, name, onWatch, onCanc
     <div className={s.way}>
       <strong>On your phone</strong>
       <span>Save the clips to your camera roll, then open them in CapCut or Edits.</span>
-      <div className={s.row}>
-        <button type="button" className={`${p.btn} ${p.btnSmall} ${isPhone ? p.btnPrimary : ''}`} disabled={!clips.length || busy !== null}
-          onClick={() => save2device(clips.map((u) => ({ name: u.file_name, src: u.media?.src, mime: u.mime })))}>
-          {busy === 'device' ? progress ?? 'Getting them…' : isPhone ? `Save ${clips.length === 1 ? 'clip' : `${clips.length} clips`} to this phone` : 'Download the clips'}
-        </button>
-      </div>
+      <SaveButton primary={isPhone} noun="clip" files={clips.map((u) => ({ name: u.file_name, src: u.media?.src, mime: u.mime, size: u.size_bytes }))} />
     </div>
   );
 
@@ -674,7 +658,6 @@ function PostRow({ post, focused, reload, name, onWatch, onChange }: {
   post: ContentPost; focused: boolean; reload: () => Promise<void>; name: string; onWatch: (f: Media) => void; onChange: () => void;
 }) {
   const { notify } = useCrm();
-  const isPhone = useBrowser(() => window.matchMedia('(pointer: coarse)').matches) ?? false;
   const [busy, setBusy] = useState(false);
   const [posting, setPosting] = useState(false);
   const [url, setUrl] = useState('');
@@ -696,16 +679,6 @@ function PostRow({ post, focused, reload, name, onWatch, onChange }: {
     catch (e) { notify(e instanceof Error ? e.message : 'Could not delete', 'error'); }
     setBusy(false);
   }
-  async function getFiles() {
-    setBusy(true);
-    try {
-      const r = await saveToDevice(post.files.map((f) => ({ name: f.name, src: f.media?.src, mime: f.mime })));
-      if (r === 'opened') notify('Opened in a new tab: tap Share → Save Video.');
-      if (r === 'downloaded') notify('Downloading');
-    } catch (e) { notify(e instanceof Error ? e.message : 'Could not save', 'error'); }
-    setBusy(false);
-  }
-
   const first = post.files[0];
   return (
     <div id={`post-${post.id}`} className={`${w.card} ${s.postRow}`} style={{ outline: focused ? '3px solid #e50586' : undefined }}>
@@ -738,7 +711,7 @@ function PostRow({ post, focused, reload, name, onWatch, onChange }: {
             {post.status === 'approved' && (
               <>
                 {post.caption && <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => { void navigator.clipboard?.writeText(post.caption ?? ''); notify('Caption copied'); }}>Copy caption</button>}
-                <button type="button" className={`${p.btn} ${p.btnSmall}`} disabled={busy || !post.files.length} onClick={getFiles}>{isPhone ? 'Save to this phone' : 'Download the file'}</button>
+                <SaveButton noun="file" files={post.files.map((f) => ({ name: f.name, src: f.media?.src, mime: f.mime, size: f.size }))} />
                 <button type="button" className={`${p.btn} ${p.btnSmall} ${p.btnPrimary}`} disabled={busy} onClick={() => setPosting(true)}>Mark posted</button>
               </>
             )}
@@ -786,8 +759,6 @@ function Modal({ onClose, label, width, children }: { onClose: () => void; label
 }
 
 function Watch({ file, onClose, children }: { file: Media; onClose: () => void; children?: React.ReactNode }) {
-  const { notify } = useCrm();
-  const isPhone = useBrowser(() => window.matchMedia('(pointer: coarse)').matches) ?? false;
   const video = kindOf(file.mime, file.name) === 'video';
   return (
     <Modal onClose={onClose} label={file.name} width={460}>
@@ -802,18 +773,67 @@ function Watch({ file, onClose, children }: { file: Media; onClose: () => void; 
         <span className={w.muted} style={{ fontSize: 13, wordBreak: 'break-word' }}>{file.name}</span>
         <div className={s.row} style={{ justifyContent: 'flex-end' }}>
           {children}
-          {file.media?.src && (
-            <button type="button" className={p.btn} onClick={async () => {
-              try {
-                const r = await saveToDevice([{ name: file.name, src: file.media?.src, mime: file.mime }]);
-                if (r === 'opened') notify('Opened in a new tab: tap Share → Save Video.');
-              } catch (e) { notify(e instanceof Error ? e.message : 'Could not save', 'error'); }
-            }}>{isPhone ? 'Save to this phone' : 'Download'}</button>
-          )}
+          {file.media?.src && <SaveButton noun="clip" small={false} files={[{ name: file.name, src: file.media.src, mime: file.mime }]} />}
           {file.media?.web_url && <a href={file.media.web_url} target="_blank" rel="noreferrer" className={p.btn}>Open in OneDrive</a>}
           <button type="button" className={p.btn} onClick={onClose}>Close</button>
         </div>
       </div>
     </Modal>
   );
+}
+
+// ------------------------------------------------------------ save to this phone
+
+/**
+ * On a phone: tap 1 downloads (with progress), tap 2 opens the share sheet,
+ * where Save Video puts them in the camera roll (the sheet only opens straight
+ * after a tap, so it can't wait for a long download). On a computer: a download.
+ */
+function SaveButton({ files, noun, primary = false, small = true }: { files: SaveFile[]; noun: string; primary?: boolean; small?: boolean }) {
+  const { notify } = useCrm();
+  const phone = useBrowser(canShareFiles) ?? false;
+  const [state, setState] = useState<'idle' | 'getting' | 'ready' | 'saved'>('idle');
+  const [share, setShare] = useState(0);
+  const [ready, setReady] = useState<File[] | null>(null);
+  const n = files.length;
+  const what = n === 1 ? noun : `${n} ${noun}s`;
+  const cls = `${p.btn} ${small ? p.btnSmall : ''} ${primary || state === 'ready' ? p.btnPrimary : ''}`;
+  if (!n) return null;
+
+  async function get() {
+    setState('getting'); setShare(0);
+    try {
+      const out = await prepareFiles(files, setShare);
+      setReady(out);
+      setState('ready');
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'Could not get them', 'error');
+      setState('idle');
+    }
+  }
+  async function save() {
+    if (!ready) return;
+    try {
+      const r = await shareFiles(ready);
+      if (r === 'shared') { setState('saved'); setReady(null); notify(`Saved. Open ${n === 1 ? 'it' : 'them'} in CapCut or Edits from your camera roll.`); }
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'Could not save', 'error');
+    }
+  }
+
+  if (!phone) {
+    return <button type="button" className={cls} onClick={() => { void downloadFiles(files); notify('Downloading'); }}>Download {n === 1 ? `the ${noun}` : what}</button>;
+  }
+  if (state === 'getting') {
+    return (
+      <button type="button" className={cls} disabled style={{ position: 'relative', overflow: 'hidden' }}>
+        <span aria-hidden style={{ position: 'absolute', inset: 0, width: `${Math.round(share * 100)}%`, background: 'rgba(229,5,134,.25)' }} />
+        <span style={{ position: 'relative' }}>Getting {what}… {Math.round(share * 100)}%</span>
+      </button>
+    );
+  }
+  if (state === 'ready') {
+    return <button type="button" className={cls} onClick={save} style={{ background: '#e50586', borderColor: '#e50586' }}>Tap to save {what} to camera roll</button>;
+  }
+  return <button type="button" className={cls} onClick={get}>{state === 'saved' ? `Saved ✓ · Save again` : `Save ${what} to this phone`}</button>;
 }
