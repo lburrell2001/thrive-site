@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse, after } from 'next/server';
 import { markCompletion } from '@/lib/projectWork';
-import { archiveProject, restoreProject } from '@/lib/projectArchive';
+import { archiveProject, restoreProject, deleteProject } from '@/lib/projectArchive';
 import { projectChecklistFromInvoice } from '@/lib/projectWork';
 import { needsWelcome, welcomeDoneAt } from '@/lib/portalWelcome';
 import { recipientForPortalClient } from '@/lib/proposalRecipients';
@@ -418,9 +418,12 @@ export async function POST(req: NextRequest) {
       }
 
       case 'delete_project': {
-        const { error } = await admin.from('portal_projects').delete().eq('id', params.id);
-        if (error) return err(error.message);
-        return NextResponse.json({ ok: true });
+        // Everything filed under it goes too (paid invoices stay as records).
+        try {
+          return NextResponse.json({ ok: true, data: await deleteProject(admin, String(params.id)) });
+        } catch (e) {
+          return err(e instanceof Error ? e.message : 'Could not delete it');
+        }
       }
 
       case 'add_invoice': {

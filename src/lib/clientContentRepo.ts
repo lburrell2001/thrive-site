@@ -195,6 +195,24 @@ export async function putChunk(uploadUrl: string, range: string, body: ArrayBuff
 
 // ------------------------------------------------------------ client
 
+/**
+ * Everything is filed under a project: when none was picked, their social
+ * media project (the newest active one), else their only active project.
+ */
+async function defaultProject(db: SupabaseClient, clientId: string): Promise<string | null> {
+  const { data } = await db.from('portal_projects').select('id, kind').eq('client_id', clientId)
+    .not('archived', 'is', true).is('completed_at', null).order('created_at', { ascending: false });
+  const open = data ?? [];
+  return (open.find((p) => p.kind === 'social') ?? (open.length === 1 ? open[0] : null))?.id ?? null;
+}
+
+/** A post made from clips goes under the clips' project. */
+async function sourceProject(db: SupabaseClient, sourceIds: string[]): Promise<string | null> {
+  if (!sourceIds.length) return null;
+  const { data } = await db.from('content_uploads').select('project_id').in('id', sourceIds).not('project_id', 'is', null).limit(1);
+  return (data?.[0]?.project_id as string | undefined) ?? null;
+}
+
 /** Archived projects' ids: their content is archived with them. */
 async function archivedProjects(db: SupabaseClient, clientId?: string): Promise<Set<string>> {
   let q = db.from('portal_projects').select('id').eq('archived', true);
@@ -233,6 +251,7 @@ export async function startUploads(
     const { data } = await db.from('portal_projects').select('id').eq('id', input.project_id).eq('client_id', clientId).maybeSingle();
     projectId = data?.id ?? null;
   }
+  projectId ??= await defaultProject(db, clientId);
   const folderId = await uploadFolder(db, clientId);
   const batchId = randomUUID();
   const note = input.note?.trim() || null;
@@ -574,7 +593,7 @@ export async function startEdit(db: SupabaseClient, clientId: string, input: { t
   const now = new Date().toISOString();
   const { data, error } = await db.from('content_posts').insert({
     client_id: clientId,
-    project_id: input.project_id ?? null,
+    project_id: input.project_id ?? await sourceProject(db, input.source_ids) ?? await defaultProject(db, clientId),
     title,
     files: [],
     source_ids: input.source_ids,
@@ -651,7 +670,7 @@ export async function createPost(db: SupabaseClient, clientId: string, input: Po
   const now = new Date().toISOString();
   const { data, error } = await db.from('content_posts').insert({
     client_id: clientId,
-    project_id: input.project_id ?? null,
+    project_id: input.project_id ?? await sourceProject(db, input.source_ids ?? []) ?? await defaultProject(db, clientId),
     title: input.title.trim(),
     caption: input.caption?.trim() || null,
     platforms: input.platforms ?? [],

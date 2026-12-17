@@ -206,15 +206,15 @@ export default function AssetRequestsSection({ clientId, projects, reminders, re
             <ItemsEditor items={items} setItems={setItems} />
           </div>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap' }}>
-            {projects.length > 0 && (
+            {projects.length > 0 ? (
               <label style={{ ...label, flex: '1 1 200px' }}>
-                For project (optional)
-                <select className={p.select} value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-                  <option value="">No specific project</option>
+                For project
+                <select className={p.select} value={projectId} onChange={(e) => setProjectId(e.target.value)} required>
+                  <option value="" disabled>Pick a project…</option>
                   {projects.map((pr) => <option key={pr.id} value={pr.id}>{pr.name}</option>)}
                 </select>
               </label>
-            )}
+            ) : <p style={{ margin: 0, fontSize: 13, color: '#e30585' }}>Add a project for them first: everything you send is filed under one.</p>}
             <label style={{ ...label, flex: '0 1 180px' }}>
               Needed by (optional)
               <input type="date" className={p.input} value={dueDate} min={new Date().toISOString().slice(0, 10)} onChange={(e) => setDueDate(e.target.value)} />
@@ -229,7 +229,7 @@ export default function AssetRequestsSection({ clientId, projects, reminders, re
             Email them the list (and text them if they’ve opted in)
           </label>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" className={`${p.btn} ${p.btnPrimary}`} disabled={!title.trim() || !toBody(items).length || busy === 'send'} onClick={send}>
+            <button type="button" className={`${p.btn} ${p.btnPrimary}`} disabled={!title.trim() || !toBody(items).length || !projectId || busy === 'send'} onClick={send}>
               {busy === 'send' ? 'Sending…' : notify ? 'Send request' : 'Save request'}
             </button>
             <button type="button" className={p.btn} onClick={() => setBuilding(false)}>Cancel</button>
@@ -314,7 +314,7 @@ export default function AssetRequestsSection({ clientId, projects, reminders, re
                       <select className={p.select} aria-label={`Project for ${r.title}`} value={r.project_id ?? ''} disabled={busy === r.id}
                         onChange={(e) => { const id = e.target.value; const name = projects.find((x) => x.id === id)?.name; act(r, { action: 'edit', projectId: id || null }, name ? `Filed “${r.title}” under ${name}.` : `“${r.title}” isn’t filed under a project now.`); }}
                         style={{ maxWidth: 220, fontSize: 12, padding: '4px 8px', minHeight: 0 }}>
-                        <option value="">No project</option>
+                        <option value="" disabled>Not filed: pick a project</option>
                         {projects.map((pr) => <option key={pr.id} value={pr.id}>{pr.name}</option>)}
                       </select>
                     )}

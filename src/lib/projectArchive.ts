@@ -123,3 +123,97 @@ export async function restoreProject(db: SupabaseClient, id: string): Promise<{ 
   await db.from('portal_activity').insert({ client_id: p.client_id, text: `Project "${p.name}" restored`, dot_color: '#3943b7', project_name: p.name }).then(() => undefined, () => undefined);
   return { dealReopened, resumed, moved };
 }
+
+// ------------------------------------------------------------ deleting a project
+
+export type DeleteResult = { removed: number; keptPaid: number; dealClosed: boolean; movedFiles: number };
+
+const same = (a: string | null | undefined, b: string) => (a ?? '').trim().toLowerCase() === b.trim().toLowerCase();
+
+/**
+ * Deletes a project and everything filed under it, so nothing of it is left
+ * anywhere: questionnaires (and their uploads), file requests (and files),
+ * palettes, content posts and clips (their OneDrive files are kept, moved to
+ * <project>/Archive), uploaded proposals, milestones, requests, files and
+ * drafts, activity, recurring invoices, unpaid invoices, and (by cascade) the
+ * checklist, work log and reports. Paid or part-paid invoices are kept as
+ * payment records. Its deal closes if no other project is under it.
+ */
+export async function deleteProject(db: SupabaseClient, id: string): Promise<DeleteResult> {
+  const { data: p, error } = await db.from('portal_projects').select('id, client_id, name, crm_deal_id').eq('id', id).maybeSingle();
+  if (error || !p) throw new Error(error?.message ?? 'Project not found');
+  const { unassign } = await import('./questionnaireRepo');
+  const { deleteAssetRequest } = await import('./assetRequestRepo');
+  const { removeDoc, DOC_BUCKET } = await import('./clientDocs');
+  let removed = 0;
+  const count = (n: number | null | undefined) => { removed += n ?? 0; };
+  const ids = async (table: string) => {
+    const { data } = await db.from(table).select('id').eq('project_id', id);
+    return (data ?? []).map((r) => r.id as string);
+  };
+
+  // OneDrive files stay, out of the way.
+  const movedFiles = await archiveProjectContent(db, p.client_id, p.id, p.name).then((m) => m.length).catch(() => 0);
+
+  for (const qid of await ids('client_questionnaires')) { await unassign(db, qid).then(() => count(1), (e) => console.error('[delete project] questionnaire', e)); }
+  for (const rid of await ids('asset_requests')) { await deleteAssetRequest(db, rid).then(() => count(1), (e) => console.error('[delete project] file request', e)); }
+  for (const table of ['color_palettes', 'content_posts', 'content_uploads']) {
+    const { count: n } = await db.from(table).delete({ count: 'exact' }).eq('project_id', id);
+    count(n);
+  }
+  const { data: proposals } = await db.from('portal_proposals').select('id, file_url, signed_file_url').eq('project_id', id);
+  for (const pr of proposals ?? []) {
+    await db.from('portal_proposals').delete().eq('id', pr.id);
+    await removeDoc(db, pr.file_url).catch(() => undefined);
+    if (pr.signed_file_url) await removeDoc(db, pr.signed_file_url).catch(() => undefined);
+    count(1);
+  }
+
+  // Filed by the project's name.
+  const byName = async (table: string, cols: string) => {
+    const { data } = await db.from(table).select(cols).eq('client_id', p.client_id);
+    return ((data ?? []) as unknown as Record<string, unknown>[]).filter((r) => same(r.project_name as string, p.name));
+  };
+  let files = await byName('portal_files', 'id, project_name, file_url, preview_path');
+  if (!files.length) files = await byName('portal_files', 'id, project_name, file_url'); // before 073
+  for (const f of files) {
+    await db.from('portal_files').delete().eq('id', f.id as string);
+    await removeDoc(db, f.file_url as string).catch(() => undefined);
+    if (f.preview_path) await db.storage.from(DOC_BUCKET).remove([f.preview_path as string]);
+    count(1);
+  }
+  for (const table of ['portal_milestones', 'portal_requests', 'portal_activity', 'portal_invoice_subscriptions']) {
+    const rows = await byName(table, 'id, project_name');
+    if (rows.length) { await db.from(table).delete().in('id', rows.map((r) => r.id as string)); count(rows.length); }
+  }
+
+  // Invoices: unpaid ones go; anything paid stays as the record of the payment.
+  const invoices = await byName('portal_invoices', 'id, project_name, status, deposit_paid_at, installments');
+  const paidSome = (i: Record<string, unknown>) => i.status === 'paid' || Boolean(i.deposit_paid_at)
+    || (Array.isArray(i.installments) && (i.installments as { paid_at?: string | null }[]).some((x) => x?.paid_at));
+  const drop = invoices.filter((i) => !paidSome(i));
+  if (drop.length) { await db.from('portal_invoices').delete().in('id', drop.map((i) => i.id as string)); count(drop.length); }
+  const keptPaid = invoices.length - drop.length;
+
+  // Work log pictures.
+  const folder = `work-log/${p.client_id}/${p.id}`;
+  const { data: logFiles } = await db.storage.from(DOC_BUCKET).list(folder, { limit: 1000 });
+  if (logFiles?.length) await db.storage.from(DOC_BUCKET).remove(logFiles.map((f) => `${folder}/${f.name}`));
+
+  // The deal: off the pipeline unless other work is under it.
+  let dealClosed = false;
+  if (p.crm_deal_id) {
+    const [{ data: deal }, { data: others }] = await Promise.all([
+      db.from('crm_deals').select('id, closed_at').eq('id', p.crm_deal_id).maybeSingle(),
+      db.from('portal_projects').select('id').eq('crm_deal_id', p.crm_deal_id).neq('id', id),
+    ]);
+    if (deal && !deal.closed_at && !others?.length) {
+      const { error: e } = await db.from('crm_deals').update({ closed_at: new Date().toISOString(), closed_reason: 'deleted' }).eq('id', deal.id);
+      dealClosed = !e;
+    }
+  }
+
+  const { error: delErr } = await db.from('portal_projects').delete().eq('id', id);
+  if (delErr) throw new Error(delErr.message);
+  return { removed, keptPaid, dealClosed, movedFiles };
+}

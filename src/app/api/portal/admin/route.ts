@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { deleteProject } from '@/lib/projectArchive';
 import { markCompletion } from '@/lib/projectWork';
 import { createClient } from '@supabase/supabase-js';
 import { signDocs } from '@/lib/clientDocs';
@@ -155,9 +156,11 @@ export async function POST(req: NextRequest) {
       }
 
       case 'delete_project': {
-        const { error } = await admin.from('portal_projects').delete().eq('id', params.id);
-        if (error) return err(error.message);
-        return NextResponse.json({ ok: true });
+        try {
+          return NextResponse.json({ ok: true, data: await deleteProject(admin, String(params.id)) });
+        } catch (e) {
+          return err(e instanceof Error ? e.message : 'Could not delete it');
+        }
       }
 
       case 'add_invoice': {

@@ -32,7 +32,7 @@ const itemSchema = z.object({
 
 const schema = z.object({
   clientId: z.string().uuid(),
-  projectId: z.string().uuid().nullable().default(null),
+  projectId: z.string({ message: 'Pick the project this is for.' }).uuid({ message: 'Pick the project this is for.' }),
   title: z.string().trim().min(1).max(160),
   note: z.string().trim().max(2000).nullable().default(null),
   dueDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().default(null),

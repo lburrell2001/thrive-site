@@ -152,15 +152,15 @@ export default function ColorPalettesSection({ clientId, projects, reminders, re
               <PaletteEditor idPrefix="admin-new" value={colors} onChange={setColors} />
             </div>
           )}
-          {projects.length > 0 && (
+          {projects.length > 0 ? (
             <label style={{ ...label, maxWidth: 320 }}>
-              For project (optional)
-              <select className={p.select} value={projectId} onChange={(e) => setProjectId(e.target.value)}>
-                <option value="">No specific project</option>
+              For project
+              <select className={p.select} value={projectId} onChange={(e) => setProjectId(e.target.value)} required>
+                <option value="" disabled>Pick a project…</option>
                 {projects.map((pr) => <option key={pr.id} value={pr.id}>{pr.name}</option>)}
               </select>
             </label>
-          )}
+          ) : <p style={{ margin: 0, fontSize: 13, color: '#e30585' }}>Add a project for them first: everything you send is filed under one.</p>}
           <label style={label}>
             A note from you (optional)
             <textarea className={p.input} rows={2} value={note} onChange={(e) => setNote(e.target.value)} maxLength={2000}
@@ -171,7 +171,7 @@ export default function ColorPalettesSection({ clientId, projects, reminders, re
             Email them (and text them if they’ve opted in)
           </label>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" className={`${p.btn} ${p.btnPrimary}`} disabled={!title.trim() || (building === 'proposal' && !colors.length) || busy === 'create'} onClick={create}>
+            <button type="button" className={`${p.btn} ${p.btnPrimary}`} disabled={!title.trim() || (building === 'proposal' && !colors.length) || !projectId || busy === 'create'} onClick={create}>
               {busy === 'create' ? 'Sending…' : building === 'request' ? (notify ? 'Send request' : 'Save request') : (notify ? 'Send for approval' : 'Save palette')}
             </button>
             <button type="button" className={p.btn} onClick={() => setBuilding(null)}>Cancel</button>
@@ -263,7 +263,7 @@ export default function ColorPalettesSection({ clientId, projects, reminders, re
                       <select className={p.select} aria-label={`Project for ${pal.title}`} value={pal.project_id ?? ''} disabled={busy === pal.id}
                         onChange={(e) => { const id = e.target.value; const name = projects.find((x) => x.id === id)?.name; act(pal, { action: 'edit', projectId: id || null }, name ? `Filed “${pal.title}” under ${name}.` : `“${pal.title}” isn’t filed under a project now.`); }}
                         style={{ maxWidth: 220, fontSize: 12, padding: '4px 8px', minHeight: 0 }}>
-                        <option value="">No project</option>
+                        <option value="" disabled>Not filed: pick a project</option>
                         {projects.map((pr) => <option key={pr.id} value={pr.id}>{pr.name}</option>)}
                       </select>
                     )}

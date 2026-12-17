@@ -1417,7 +1417,14 @@ function ProjectDetails({ project, api, onRefresh, onDeleted }: {
           {saveErr && <span style={{ fontFamily: F.inter, fontSize: 11, color: PINK, maxWidth: 200, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={saveErr}>⚠ {saveErr}</span>}
           <Btn onClick={handleSave} disabled={saving || !dirty} style={{ padding: '4px 12px', fontSize: 12 }}>{saving ? 'Saving…' : 'Save'}</Btn>
           <Btn variant="ghost" style={{ padding: '4px 12px', fontSize: 12 }} onClick={() => archiveOrRestore(project, api, notify, onRefresh)}>{project.archived ? 'Restore' : 'Archive'}</Btn>
-          <Btn variant="danger" style={{ padding: '4px 12px', fontSize: 12 }} onClick={async () => { if (!confirm(`Delete ${project.name}? Its checklist, work log and reports go with it.`)) return; await api({ action: 'delete_project', id: project.id }); onDeleted(); }}>Delete</Btn>
+          <Btn variant="danger" style={{ padding: '4px 12px', fontSize: 12 }} onClick={async () => {
+            if (!confirm(`Delete ${project.name} for good? Everything filed under it goes too: checklist, work log, reports, questionnaires, file requests, palettes, content posts, files and drafts, milestones, requests, activity, recurring and unpaid invoices. Paid invoices stay as payment records, and its OneDrive files move to ${project.name}/Archive.\n\nTo hide it but keep everything, use Archive instead.`)) return;
+            const res = await api({ action: 'delete_project', id: project.id });
+            if (res.error) { notify(String(res.error), 'error'); return; }
+            const d = (res.data ?? {}) as { removed?: number; keptPaid?: number; dealClosed?: boolean };
+            notify(`${project.name} deleted${d.removed ? ` · ${d.removed} item${d.removed === 1 ? '' : 's'} with it` : ''}${d.keptPaid ? ` · ${d.keptPaid} paid invoice${d.keptPaid === 1 ? '' : 's'} kept` : ''}${d.dealClosed ? ' · deal closed' : ''}`);
+            onDeleted();
+          }}>Delete</Btn>
         </div>
       } />
             {/* Name: renaming takes its files, requests, invoices and activity along. */}

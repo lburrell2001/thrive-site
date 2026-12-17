@@ -68,7 +68,7 @@ export default function QuestionnairesSection({ clientId, projects, reminders, r
     // About You is pre-checked for every new assignment.
     const about = available.find((x) => x.service_type === 'about_you');
     setPicked(about ? { [about.id]: [] } : {});
-    setProjectId('');
+    setProjectId(projects.length === 1 ? projects[0].id : '');
     setNotify(true);
     setPicking(true);
     setMsg(null);
@@ -168,21 +168,21 @@ export default function QuestionnairesSection({ clientId, projects, reminders, r
               </div>
             );
           })}
-          {projects.length > 0 && (
+          {projects.length > 0 ? (
             <label style={{ display: 'grid', gap: 4, fontSize: 12.5, fontWeight: 600 }}>
-              For project (optional)
-              <select className={p.select} value={projectId} onChange={(e) => setProjectId(e.target.value)} style={{ maxWidth: 320 }}>
-                <option value="">No specific project</option>
+              For project
+              <select className={p.select} value={projectId} onChange={(e) => setProjectId(e.target.value)} style={{ maxWidth: 320 }} required>
+                <option value="" disabled>Pick a project…</option>
                 {projects.map((pr) => <option key={pr.id} value={pr.id}>{pr.name}</option>)}
               </select>
             </label>
-          )}
+          ) : <p style={{ margin: 0, fontSize: 13, color: '#e30585' }}>Add a project for them first: everything you send is filed under one.</p>}
           <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13 }}>
             <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} />
             Email the client that it’s ready (and text them if they’ve opted in)
           </label>
           <div style={{ display: 'flex', gap: 8 }}>
-            <button type="button" className={`${p.btn} ${p.btnPrimary}`} disabled={!Object.keys(picked).length || busy === 'assign'} onClick={assign}>{busy === 'assign' ? 'Assigning…' : `Assign ${Object.keys(picked).length || ''}`}</button>
+            <button type="button" className={`${p.btn} ${p.btnPrimary}`} disabled={!Object.keys(picked).length || !projectId || busy === 'assign'} onClick={assign}>{busy === 'assign' ? 'Assigning…' : `Assign ${Object.keys(picked).length || ''}`}</button>
             <button type="button" className={p.btn} onClick={() => setPicking(false)}>Cancel</button>
           </div>
         </div>
@@ -215,7 +215,7 @@ export default function QuestionnairesSection({ clientId, projects, reminders, r
                 {projects.length > 0 && (
                   <select className={p.select} aria-label={`Project for ${a.title}`} value={a.project_id ?? ''} disabled={busy === a.id}
                     onChange={(e) => setProject(a, e.target.value)} style={{ maxWidth: 220, fontSize: 12, padding: '4px 8px', minHeight: 0 }}>
-                    <option value="">No project</option>
+                    <option value="" disabled>Not filed: pick a project</option>
                     {projects.map((pr) => <option key={pr.id} value={pr.id}>{pr.name}</option>)}
                   </select>
                 )}

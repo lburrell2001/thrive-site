@@ -26,7 +26,7 @@ export async function GET(req: Request) {
 
 const schema = z.object({
   clientId: z.string().uuid(),
-  projectId: z.string().uuid().nullable().default(null),
+  projectId: z.string({ message: 'Pick the project this is for.' }).uuid({ message: 'Pick the project this is for.' }),
   items: z.array(z.object({ questionnaireId: z.string().uuid(), optional: z.array(z.string().uuid()).default([]) })).min(1).max(20),
   notify: z.boolean().default(true),
 });
