@@ -1,0 +1,20 @@
+/* Client content admin (094): phone fixes on top of the shared workspace styles. */
+
+.page { padding-bottom: 96px; }
+
+/* Tabs scroll sideways on a phone instead of squashing. */
+.tabs { max-width: 100%; overflow-x: auto; scrollbar-width: none; }
+.tabs::-webkit-scrollbar { display: none; }
+.tabs > * { flex: 0 0 auto; }
+
+.postRow {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: 110px minmax(0, 1fr);
+  align-items: start;
+  padding: 16px;
+}
+
+@media (max-width: 640px) {
+  .postRow { grid-template-columns: 84px minmax(0, 1fr); gap: 12px; padding: 14px; }
+}

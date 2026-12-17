@@ -22,6 +22,8 @@ const nextConfig: NextConfig = {
   },
   async redirects() {
     return [
+      // The client content app (094): the short link to text clients.
+      { source: "/send", destination: "/portal/app", permanent: false },
       { source: "/work/burrell-group", destination: "/work/the-burrell-group", permanent: true },
       { source: "/work/curl-co", destination: "/work/curl-and-co", permanent: true },
       { source: "/work/st-john", destination: "/portfolio", permanent: true },

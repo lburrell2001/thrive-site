@@ -12,6 +12,7 @@ import Link from 'next/link';
 import w from '../crm/workspace.module.css';
 import p from '../proposals/proposals.module.css';
 import c from '../crm/crm.module.css';
+import s from './content.module.css';
 import { apiGet, apiSend } from '../proposals/adminApi';
 import { adminHeaders } from '@/lib/adminSession';
 import { useCrm } from '../crm/CrmContext';
@@ -80,7 +81,7 @@ function Thumb({ media, name, mime, size = 'md' }: { media: ContentMedia | null 
   );
 }
 
-export default function ContentClient({ clientId }: { clientId: string }) {
+export default function ContentClient({ clientId, base = '/admin/content', app = false }: { clientId: string; base?: string; app?: boolean }) {
   const { notify, openContact, contacts } = useCrm();
   const [data, setData] = useState<Detail | null>(null);
   const [error, setError] = useState('');
@@ -88,6 +89,7 @@ export default function ContentClient({ clientId }: { clientId: string }) {
   const [viewing, setViewing] = useState<ContentUpload | null>(null);
   const [composer, setComposer] = useState<{ post?: ContentPost; items?: string[]; sources?: string[] } | null>(null);
   const [settingUp, setSettingUp] = useState(false);
+  const [preview, setPreview] = useState<PreviewFile | null>(null);
 
   const load = useCallback(async () => {
     try { setData(await apiGet<Detail>(`/api/admin/content/${clientId}`)); setError(''); }
@@ -123,15 +125,15 @@ export default function ContentClient({ clientId }: { clientId: string }) {
   const answered = data?.posts.filter((x) => x.status === 'changes' || x.status === 'approved').length ?? 0;
 
   return (
-    <div className={w.pageWide ?? w.page}>
+    <div className={`${w.page} ${s.page}`}>
       <div className={w.head}>
         <div>
-          <p className={w.sub} style={{ margin: '0 0 4px' }}><Link href="/admin/content" style={{ color: 'inherit' }}>← Client content</Link></p>
+          <p className={w.sub} style={{ margin: '0 0 4px' }}><Link href={base} style={{ color: 'inherit' }}>← All clients</Link></p>
           <h1 className={w.title}>{data?.client.name ?? 'Loading…'}{data?.client.company ? <span className={w.muted} style={{ fontSize: '0.55em' }}> · {data.client.company}</span> : null}</h1>
           {data?.folder && <p className={w.sub}>OneDrive → {data.folder.path}</p>}
         </div>
         <div className={w.headActions}>
-          {contact && <button type="button" className={p.btn} onClick={() => openContact(contact.id, null, 'projects')}>Open client</button>}
+          {contact && !app && <button type="button" className={p.btn} onClick={() => openContact(contact.id, null, 'projects')}>Open client</button>}
           {data?.folder?.web_url && <a href={data.folder.web_url} target="_blank" rel="noreferrer" className={p.btn}>Open in OneDrive</a>}
           {data?.ready && !data.folder && <button type="button" className={p.btn} disabled={settingUp} onClick={setUpFolder}>{settingUp ? 'Making…' : 'Make their OneDrive folder'}</button>}
           {data?.ready && <button type="button" className={`${p.btn} ${p.btnPrimary}`} onClick={() => setComposer({})}>New post</button>}
@@ -143,7 +145,7 @@ export default function ContentClient({ clientId }: { clientId: string }) {
 
       {data && (
         <>
-          <div className={w.tabs} role="tablist">
+          <div className={`${w.tabs} ${s.tabs}`} role="tablist">
             <button type="button" role="tab" aria-selected={tab === 'from'} className={`${w.tab} ${tab === 'from' ? w.tabOn : ''}`} onClick={() => setTab('from')}>
               From them{newCount ? ` · ${newCount} new` : ''}
             </button>
@@ -157,7 +159,7 @@ export default function ContentClient({ clientId }: { clientId: string }) {
 
           {tab === 'from' && <FromThem data={data} onOpen={setViewing} onStar={(u) => patchUpload(u, { favorite: !u.favorite })} />}
           {tab === 'edited' && <Edited data={data} clientId={clientId} reload={load} onSend={(f) => setComposer({ items: [f.item_id] })} openPost={() => setTab('posts')} />}
-          {tab === 'posts' && <Posts data={data} reload={load} onEdit={(post) => setComposer({ post })} />}
+          {tab === 'posts' && <Posts data={data} reload={load} onEdit={(post) => setComposer({ post })} onPreview={setPreview} />}
         </>
       )}
 
@@ -165,6 +167,7 @@ export default function ContentClient({ clientId }: { clientId: string }) {
         <Viewer upload={viewing} onClose={() => setViewing(null)} onPatch={(patch) => patchUpload(viewing, patch)}
           onMakePost={() => { setComposer({ sources: [viewing.id] }); setViewing(null); }} />
       )}
+      {preview && <Preview file={preview} onClose={() => setPreview(null)} />}
       {composer && data && (
         <Composer data={data} clientId={clientId} initial={composer} onClose={() => setComposer(null)}
           onDone={async (message) => { setComposer(null); notify(message); setTab('posts'); await load(); }} />
@@ -378,7 +381,9 @@ const POST_GROUP: Record<PostStatus, string> = {
   posted: 'Posted',
 };
 
-function Posts({ data, reload, onEdit }: { data: Detail; reload: () => Promise<void>; onEdit: (p: ContentPost) => void }) {
+type PreviewFile = { name: string; mime: string | null; media?: ContentMedia | null };
+
+function Posts({ data, reload, onEdit, onPreview }: { data: Detail; reload: () => Promise<void>; onEdit: (p: ContentPost) => void; onPreview: (f: PreviewFile) => void }) {
   const focus = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('post') : null;
   useEffect(() => {
     if (focus) setTimeout(() => document.getElementById(`post-${focus}`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80);
@@ -394,7 +399,7 @@ function Posts({ data, reload, onEdit }: { data: Detail; reload: () => Promise<v
         return (
           <div key={st} style={{ display: 'grid', gap: 10 }}>
             <h2 className={w.cardTitle} style={{ margin: 0 }}>{POST_GROUP[st]} <span className={w.muted}>({list.length})</span></h2>
-            {list.map((post) => <PostRow key={post.id} post={post} focused={post.id === focus} reload={reload} onEdit={() => onEdit(post)} />)}
+            {list.map((post) => <PostRow key={post.id} post={post} focused={post.id === focus} reload={reload} onEdit={() => onEdit(post)} onPreview={onPreview} />)}
           </div>
         );
       })}
@@ -402,7 +407,7 @@ function Posts({ data, reload, onEdit }: { data: Detail; reload: () => Promise<v
   );
 }
 
-function PostRow({ post, focused, reload, onEdit }: { post: ContentPost; focused: boolean; reload: () => Promise<void>; onEdit: () => void }) {
+function PostRow({ post, focused, reload, onEdit, onPreview }: { post: ContentPost; focused: boolean; reload: () => Promise<void>; onEdit: () => void; onPreview: (f: PreviewFile) => void }) {
   const { notify } = useCrm();
   const [busy, setBusy] = useState(false);
   const [posting, setPosting] = useState(false);
@@ -427,10 +432,12 @@ function PostRow({ post, focused, reload, onEdit }: { post: ContentPost; focused
   }
 
   return (
-    <div id={`post-${post.id}`} className={w.card} style={{ display: 'grid', gap: 10, gridTemplateColumns: '120px minmax(0, 1fr)', alignItems: 'start', outline: focused ? '3px solid #e50586' : undefined }}>
+    <div id={`post-${post.id}`} className={`${w.card} ${s.postRow}`} style={{ outline: focused ? '3px solid #e50586' : undefined }}>
       <div style={{ display: 'grid', gap: 6 }}>
         {post.files.slice(0, 1).map((f) => (
-          <a key={f.item_id} href={f.media?.web_url ?? '#'} target="_blank" rel="noreferrer"><Thumb media={f.media} name={f.name} mime={f.mime} /></a>
+          <button key={f.item_id} type="button" onClick={() => onPreview(f)} aria-label={`Watch ${f.name}`} style={{ all: 'unset', cursor: 'pointer', display: 'block' }}>
+            <Thumb media={f.media} name={f.name} mime={f.mime} />
+          </button>
         ))}
         {post.files.length > 1 && <span className={w.muted} style={{ fontSize: 12 }}>+{post.files.length - 1} more</span>}
       </div>
@@ -623,6 +630,35 @@ function Composer({ data, clientId, initial, onClose, onDone }: {
           </button>
         </div>
         <p className={w.muted} style={{ margin: '10px 0 0', fontSize: 13 }}>They get an email (and a text if they said yes to texts) with a link to watch it in their portal and approve it or ask for changes.</p>
+      </div>
+    </>
+  );
+}
+
+// ------------------------------------------------------------ preview
+
+function Preview({ file, onClose }: { file: PreviewFile; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') onClose(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [onClose]);
+  const video = kindOf(file.mime, file.name) === 'video';
+  return (
+    <>
+      <div className={c.backdrop} onClick={onClose} style={{ zIndex: 60 }} />
+      <div className={c.modal} role="dialog" aria-modal="true" aria-label={file.name} style={{ zIndex: 61, width: 'min(460px, calc(100vw - 24px))', padding: 12, display: 'grid', gap: 10 }}>
+        <div style={{ background: '#0a0a0a', borderRadius: 16, overflow: 'hidden', display: 'grid', placeItems: 'center', minHeight: 240 }}>
+          {video && file.media?.src
+            ? <video src={file.media.src} poster={file.media.thumb ?? undefined} controls autoPlay playsInline style={{ width: '100%', maxHeight: '75dvh' }} />
+            : file.media?.thumb
+              ? <img src={file.media.thumb} alt={file.name} style={{ width: '100%', maxHeight: '75dvh', objectFit: 'contain' }} />
+              : <span style={{ color: '#fff', padding: 24 }}>No preview. Open it in OneDrive.</span>}
+        </div>
+        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+          {file.media?.web_url && <a href={file.media.web_url} target="_blank" rel="noreferrer" className={p.btn}>Open in OneDrive</a>}
+          <button type="button" className={`${p.btn} ${p.btnPrimary}`} onClick={onClose}>Close</button>
+        </div>
       </div>
     </>
   );

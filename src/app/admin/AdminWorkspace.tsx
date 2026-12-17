@@ -66,7 +66,7 @@ const NAV: { group: string | null; items: NavItem[] }[] = [
 ];
 
 // Full-screen tools with their own top bar.
-const FULL_SCREEN = /^\/admin\/crm\/proposals\/[^/]+\/(edit|preview|tune)/;
+const FULL_SCREEN = /^\/admin\/crm\/proposals\/[^/]+\/(edit|preview|tune)|^\/admin\/content\/app/;
 
 const urlParam = (key: string) => (typeof window === 'undefined' ? null : new URLSearchParams(window.location.search).get(key));
 
