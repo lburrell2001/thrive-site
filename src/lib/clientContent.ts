@@ -69,7 +69,8 @@ export const MAX_FILES = 30;
 
 // Graph wants upload chunks in multiples of 320 KiB.
 const UNIT = 320 * 1024;
-export const DIRECT_CHUNK = UNIT * 32; // 10 MiB straight to OneDrive
+export const DIRECT_CHUNK = UNIT * 64; // 20 MiB straight to OneDrive (fewer round trips on a phone)
+export const PARALLEL_UPLOADS = 3; // files sent at once
 export const PROXY_CHUNK = UNIT * 12; // 3.75 MiB through the site (Vercel's body limit is 4.5 MB)
 
 export function kindOf(mime: string | null | undefined, name: string): ContentKind {

@@ -137,10 +137,22 @@ const mediaOf = (it: DriveItem): ContentMedia => ({
   web_url: it.webUrl ?? null,
 });
 
+// OneDrive's thumbnail and download links last about an hour: keep them 40
+// minutes, so opening a client again (or the app coming back) doesn't ask
+// Microsoft for every one again. Per server instance; a cold one just asks.
+const MEDIA_TTL = 40 * 60_000;
+const mediaCache = new Map<string, { at: number; media: ContentMedia }>();
+
 /** Thumbnails and short-lived play links for OneDrive items, 20 per Graph batch. */
 export async function mediaFor(db: SupabaseClient, ids: string[]): Promise<Record<string, ContentMedia>> {
-  const unique = [...new Set(ids.filter(Boolean))];
   const out: Record<string, ContentMedia> = {};
+  const now = Date.now();
+  const unique = [...new Set(ids.filter(Boolean))].filter((id) => {
+    const hit = mediaCache.get(id);
+    if (hit && now - hit.at < MEDIA_TTL && hit.media.thumb) { out[id] = hit.media; return false; }
+    return true;
+  });
+  if (mediaCache.size > 3000) for (const [k, v] of mediaCache) if (now - v.at >= MEDIA_TTL) mediaCache.delete(k);
   const groups: string[][] = [];
   for (let i = 0; i < unique.length; i += 20) groups.push(unique.slice(i, i + 20));
   await Promise.all(groups.map(async (group) => {
@@ -149,7 +161,12 @@ export async function mediaFor(db: SupabaseClient, ids: string[]): Promise<Recor
         method: 'POST',
         body: JSON.stringify({ requests: group.map((id, i) => ({ id: String(i), method: 'GET', url: `/me/drive/items/${id}?$expand=thumbnails` })) }),
       });
-      for (const r of res.responses ?? []) if (r.status === 200) out[group[Number(r.id)]] = mediaOf(r.body);
+      for (const r of res.responses ?? []) {
+        if (r.status !== 200) continue;
+        const media = mediaOf(r.body);
+        out[group[Number(r.id)]] = media;
+        mediaCache.set(group[Number(r.id)], { at: now, media });
+      }
     } catch (e) {
       console.error('[content] media', e);
     }

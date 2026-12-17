@@ -10,10 +10,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabasePortal } from '@/lib/supabasePortal';
 import { portalApi } from '@/lib/portalApi';
+import { readCache, writeCache } from '@/lib/pageCache';
 import { portalTrack } from '@/lib/portalTrack';
-import { uploadToOneDrive } from '@/lib/oneDriveUpload';
+import { eachLimit, uploadToOneDrive } from '@/lib/oneDriveUpload';
 import {
-  CLIENT_POST_LABEL, CLIENT_UPLOAD_LABEL, CONTENT_ACCEPT, MAX_FILES, contentFileProblem, kindOf, sizeLabel,
+  CLIENT_POST_LABEL, CLIENT_UPLOAD_LABEL, CONTENT_ACCEPT, MAX_FILES, PARALLEL_UPLOADS, contentFileProblem, kindOf, sizeLabel,
   type ContentPost, type ContentUpload, type PostStatus,
 } from '@/lib/clientContent';
 import s from './content.module.css';
@@ -51,14 +52,27 @@ export default function ContentTool({ mode, focusPost }: { mode: 'portal' | 'app
   const [error, setError] = useState('');
   const [tab, setTab] = useState<Tab | null>(null);
 
+  const cacheKey = useRef<string | null>(null);
   const load = useCallback(async () => {
-    try { setData(await portalApi<ContentData>('/api/portal/content')); setError(''); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Could not load'); }
+    try {
+      const d = await portalApi<ContentData>('/api/portal/content');
+      setData(d); setError('');
+      if (cacheKey.current) writeCache(cacheKey.current, d);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Could not load'); }
   }, []);
   useEffect(() => {
-    portalApi<ContentData>('/api/portal/content')
-      .then((d) => setData(d))
-      .catch((e) => setError(e instanceof Error ? e.message : 'Could not load'));
+    // Show what this phone loaded last time straight away, then the fresh copy.
+    supabasePortal.auth.getSession().then(({ data: { session } }) => {
+      if (session) {
+        cacheKey.current = `thrive-content-${session.user.id}`;
+        const cached = readCache<ContentData>(cacheKey.current);
+        if (cached) setData((cur) => cur ?? cached);
+      }
+      return portalApi<ContentData>('/api/portal/content').then((d) => {
+        setData(d);
+        if (cacheKey.current) writeCache(cacheKey.current, d);
+      });
+    }).catch((e) => setError(e instanceof Error ? e.message : 'Could not load'));
   }, []);
 
   const waiting = data?.posts.filter((p) => p.status === 'sent') ?? [];
@@ -175,8 +189,7 @@ function SendTab({ data, reload }: { data: ContentData; reload: () => Promise<vo
       });
       const { data: { session } } = await supabasePortal.auth.getSession();
       let ok = 0;
-      for (let i = 0; i < todo.length; i++) {
-        const pick = todo[i];
+      await eachLimit(todo, PARALLEL_UPLOADS, async (pick, i) => {
         const up = started.uploads[i];
         patch(pick.key, { state: 'sending', sent: 0 });
         try {
@@ -200,7 +213,7 @@ function SendTab({ data, reload }: { data: ContentData; reload: () => Promise<vo
           patch(pick.key, { state: 'failed', error: e instanceof Error ? e.message : 'Didn’t finish' });
           void portalApi('/api/portal/content', { body: { action: 'fail', id: up.id } }).catch(() => undefined);
         }
-      }
+      });
       if (ok) {
         await portalApi('/api/portal/content', { body: { action: 'done', batch_id: started.batch_id } }).catch(() => undefined);
         void portalTrack('action', { label: `Sent content (${ok})` });

@@ -71,3 +71,15 @@ export async function uploadToOneDrive(
   }
   throw new Error('The upload ended early.');
 }
+
+/** Run `work` over the items, `limit` at a time (several files upload at once). */
+export async function eachLimit<T>(items: T[], limit: number, work: (item: T, index: number) => Promise<void>) {
+  let next = 0;
+  const run = async () => {
+    while (next < items.length) {
+      const i = next++;
+      await work(items[i], i);
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, run));
+}

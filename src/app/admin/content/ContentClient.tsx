@@ -21,11 +21,12 @@ import s from './content.module.css';
 import { apiGet, apiSend } from '../proposals/adminApi';
 import { adminHeaders } from '@/lib/adminSession';
 import { useCrm } from '../crm/CrmContext';
-import { uploadToOneDrive } from '@/lib/oneDriveUpload';
+import { eachLimit, uploadToOneDrive } from '@/lib/oneDriveUpload';
 import { canShareFiles, downloadFiles, prepareFiles, shareFiles, type SaveFile } from '@/lib/saveToDevice';
 import { useBrowser } from '@/components/content/InstallGuide';
+import { readCache, writeCache } from '@/lib/pageCache';
 import {
-  CONTENT_ACCEPT, PLATFORMS, contentFileProblem, kindOf, sizeLabel,
+  CONTENT_ACCEPT, PARALLEL_UPLOADS, PLATFORMS, contentFileProblem, kindOf, sizeLabel,
   type ContentMedia, type ContentPost, type ContentUpload, type EditedFile, type PostStatus,
 } from '@/lib/clientContent';
 
@@ -82,12 +83,18 @@ export default function ContentClient({ clientId, base = '/admin/content', app =
   const [starting, setStarting] = useState<string[] | null>(null);
 
   const load = useCallback(async () => {
-    try { setData(await apiGet<Detail>(`/api/admin/content/${clientId}`)); setError(''); }
-    catch (e) { setError(e instanceof Error ? e.message : 'Could not load'); }
+    try {
+      const d = await apiGet<Detail>(`/api/admin/content/${clientId}`);
+      setData(d); setError('');
+      writeCache(`thrive-studio-${clientId}`, d);
+    } catch (e) { setError(e instanceof Error ? e.message : 'Could not load'); }
   }, [clientId]);
   useEffect(() => {
+    // What this device loaded last time, at once; then the fresh copy.
+    const cached = readCache<Detail>(`thrive-studio-${clientId}`);
+    if (cached) void Promise.resolve().then(() => setData((cur) => cur ?? cached));
     apiGet<Detail>(`/api/admin/content/${clientId}`)
-      .then((d) => setData(d))
+      .then((d) => { setData(d); writeCache(`thrive-studio-${clientId}`, d); })
       .catch((e) => setError(e instanceof Error ? e.message : 'Could not load'));
     // Back from CapCut / Finder: pick up what was exported into the folders.
     const onBack = () => { if (document.visibilityState === 'visible') void load(); };
@@ -435,15 +442,17 @@ function EditCard({ post, data, clientId, focused, reload, name, onWatch, onCanc
   async function upload(files: FileList | null) {
     if (!files?.length) return;
     setBusy('upload');
-    for (const f of Array.from(files)) {
-      const problem = contentFileProblem(f);
-      if (problem) { notify(problem, 'error'); continue; }
+    const list = Array.from(files).filter((f) => { const problem = contentFileProblem(f); if (problem) notify(problem, 'error'); return !problem; });
+    const total = list.reduce((n, f) => n + f.size, 0);
+    const sent = new Map<File, number>();
+    const show = () => setProgress(`Uploading ${list.length === 1 ? '' : `${list.length} files `}${Math.round(([...sent.values()].reduce((n, x) => n + x, 0) / (total || 1)) * 100)}%`);
+    await eachLimit(list, PARALLEL_UPLOADS, async (f) => {
       try {
-        setProgress(`${f.name}: starting…`);
+        show();
         const { upload_url } = await apiSend<{ upload_url: string }>(`/api/admin/content/${clientId}`, 'POST', { action: 'upload_url', post_id: post.id, file: { name: f.name, size: f.size, type: f.type } });
         const headers = await adminHeaders();
         const item = await uploadToOneDrive(f, upload_url, {
-          onProgress: (sent) => setProgress(`${f.name}: ${Math.round((sent / f.size) * 100)}%`),
+          onProgress: (n) => { sent.set(f, n); show(); },
           proxy: async (chunk, range) => {
             const res = await fetch('/api/admin/content/chunk', { method: 'PUT', headers: { ...headers, 'X-Upload-Url': upload_url, 'X-Content-Range': range }, body: chunk });
             const j = (await res.json().catch(() => ({}))) as { data?: { done: boolean; item: { id: string } | null }; error?: string };
@@ -457,7 +466,7 @@ function EditCard({ post, data, clientId, focused, reload, name, onWatch, onCanc
       } catch (e) {
         notify(`${f.name}: ${e instanceof Error ? e.message : 'upload failed'}`, 'error');
       }
-    }
+    });
     setProgress(null);
     setBusy(null);
     if (fileInput.current) fileInput.current.value = '';
