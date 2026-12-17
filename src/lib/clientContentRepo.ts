@@ -1,7 +1,9 @@
 // Client content (migration 094), server side. The files live in Lauren's
 // OneDrive: Thrive Content/<client>/From Them/<YYYY-MM>/ for what the client
 // sends (uploaded straight from their phone through a Graph upload session),
-// Thrive Content/<client>/Edited/ for what she exports from CapCut / Edits.
+// Thrive Content/<client>/Posts/<post>/ for each post she makes (095): starting
+// an edit moves the clips in, and she exports the finished file into the same
+// folder. (Thrive Content/<client>/Edited/ is the older catch-all.)
 // Synced to her Mac, they're just there in Finder; nothing is downloaded by
 // hand. These tables keep the OneDrive item ids, notes and status.
 
@@ -438,7 +440,7 @@ export async function contentForClient(db: SupabaseClient, clientId: string) {
   const ready = await contentReady(db);
   const [uploads, posts, folder, projects] = await Promise.all([
     db.from('content_uploads').select(UPLOAD_COLUMNS).eq('client_id', clientId).not('status', 'in', '(uploading,failed)').order('created_at', { ascending: false }).limit(300),
-    db.from('content_posts').select(POST_COLUMNS).eq('client_id', clientId).order('created_at', { ascending: false }).limit(200),
+    db.from('content_posts').select('*').eq('client_id', clientId).order('created_at', { ascending: false }).limit(200),
     db.from('content_folders').select('root_path, edited_id, web_url').eq('client_id', clientId).maybeSingle(),
     db.from('portal_projects').select('id, name, kind, archived').eq('client_id', clientId).order('created_at', { ascending: false }),
   ]);
@@ -460,7 +462,7 @@ export async function contentForClient(db: SupabaseClient, clientId: string) {
       withPostMedia(db, postList, (p) => p.status !== 'posted'),
     ]);
     mediaMap = m;
-    postsOut = withMedia;
+    postsOut = await withFound(db, withMedia, list);
     edited = (e.value ?? [])
       .filter((it) => it.file && kindOf(it.file.mimeType, it.name) !== 'other')
       .map((it) => ({
@@ -478,6 +480,82 @@ export async function contentForClient(db: SupabaseClient, clientId: string) {
     posts: postsOut,
     edited,
   };
+}
+
+/** Each open post's own folder: the files in it other than its clips (the finished edit). */
+async function withFound(db: SupabaseClient, posts: ContentPost[], uploads: ContentUpload[]): Promise<ContentPost[]> {
+  const clipItems = new Set(uploads.map((u) => u.item_id).filter(Boolean));
+  return Promise.all(posts.map(async (p) => {
+    if (!p.folder_id || p.status === 'posted') return p;
+    const res = await graph<{ value: DriveItem[] }>(db, `/me/drive/items/${p.folder_id}/children?$expand=thumbnails&$top=200`).catch(() => null);
+    if (!res) return { ...p, found: [] };
+    const found = (res.value ?? [])
+      .filter((it) => it.file && !clipItems.has(it.id) && kindOf(it.file.mimeType, it.name) !== 'other')
+      .map((it) => ({
+        item_id: it.id, name: it.name, mime: it.file?.mimeType ?? null, size: it.size ?? 0,
+        media: mediaOf(it), modified_at: it.lastModifiedDateTime ?? null, in_post: p.id,
+      }))
+      .sort((a, b) => (b.modified_at ?? '').localeCompare(a.modified_at ?? ''));
+    return { ...p, found };
+  }));
+}
+
+/** Move the client's clips into a post's folder (no copying: OneDrive just files them there). */
+async function moveClips(db: SupabaseClient, clientId: string, folderId: string, sourceIds: string[]) {
+  if (!sourceIds.length) return;
+  const { data } = await db.from('content_uploads').select('id, item_id, folder_id').eq('client_id', clientId).in('id', sourceIds);
+  await Promise.all((data ?? []).map(async (u) => {
+    if (!u.item_id || u.folder_id === folderId) return;
+    try {
+      await graph(db, `/me/drive/items/${u.item_id}`, { method: 'PATCH', body: JSON.stringify({ parentReference: { id: folderId } }) });
+      await db.from('content_uploads').update({ folder_id: folderId }).eq('id', u.id);
+    } catch (e) {
+      console.error('[content] move clip', u.id, e);
+    }
+  }));
+}
+
+/**
+ * Start an edit: a draft post with its own folder, Thrive Content/<client>/Posts/<name>,
+ * and the picked clips moved into it, ready to open in CapCut.
+ */
+export async function startEdit(db: SupabaseClient, clientId: string, input: { title: string; source_ids: string[]; project_id?: string | null }) {
+  await clientRow(db, clientId);
+  await requireReady(db);
+  const title = input.title.trim();
+  if (!title) throw new ContentError('Give it a name.');
+  const root = await ensureFolder(db, clientId);
+  let folder: DriveItem;
+  try {
+    const posts = await childFolder(db, root.root_id, 'Posts');
+    folder = await graph<DriveItem>(db, `/me/drive/items/${posts.id}/children`, {
+      method: 'POST',
+      body: JSON.stringify({ name: safeName(title, 'Post'), folder: {}, '@microsoft.graph.conflictBehavior': 'rename' }),
+    });
+  } catch {
+    const fresh = await ensureFolder(db, clientId, true);
+    const posts = await childFolder(db, fresh.root_id, 'Posts');
+    folder = await graph<DriveItem>(db, `/me/drive/items/${posts.id}/children`, {
+      method: 'POST',
+      body: JSON.stringify({ name: safeName(title, 'Post'), folder: {}, '@microsoft.graph.conflictBehavior': 'rename' }),
+    });
+  }
+  const now = new Date().toISOString();
+  const { data, error } = await db.from('content_posts').insert({
+    client_id: clientId,
+    project_id: input.project_id ?? null,
+    title,
+    files: [],
+    source_ids: input.source_ids,
+    folder_id: folder.id,
+    folder_path: `${root.root_path}/Posts/${folder.name}`,
+    folder_url: folder.webUrl ?? null,
+    history: [{ at: now, by: 'admin', action: 'started' }],
+  }).select('id').single();
+  if (error) throw new ContentError(/folder_/.test(error.message) ? 'Run migration 095 in Supabase first.' : error.message, 500);
+  await moveClips(db, clientId, folder.id, input.source_ids);
+  if (input.source_ids.length) await db.from('content_uploads').update({ status: 'using' }).eq('client_id', clientId).in('id', input.source_ids).eq('status', 'new');
+  return { id: data.id as string };
 }
 
 /** Make the client's folders now (Lauren's "Set up the folder"), so she can export into Edited. */
@@ -499,11 +577,17 @@ export async function updateUpload(db: SupabaseClient, id: string, patch: { stat
 }
 
 /** An upload session into the client's Edited folder, for a finished file Lauren sends from admin. */
-export async function adminUploadSession(db: SupabaseClient, clientId: string, file: StartFile) {
+export async function adminUploadSession(db: SupabaseClient, clientId: string, file: StartFile, postId?: string | null) {
   const problem = contentFileProblem(file);
   if (problem) throw new ContentError(problem);
   await requireReady(db);
-  const folderId = await editedFolder(db, clientId);
+  let folderId: string | null = null;
+  if (postId) {
+    const post = await loadPost(db, postId);
+    if (post.client_id !== clientId) throw new ContentError('Post not found', 404);
+    folderId = post.folder_id ?? null;
+  }
+  folderId ??= await editedFolder(db, clientId);
   return { upload_url: await uploadSession(db, folderId, file.name) };
 }
 
@@ -530,7 +614,7 @@ async function markUsed(db: SupabaseClient, clientId: string, ids: string[]) {
 
 export async function createPost(db: SupabaseClient, clientId: string, input: PostInput, send: boolean) {
   await clientRow(db, clientId);
-  if (!input.item_ids.length) throw new ContentError('Add the finished video or photo.');
+  if (send && !input.item_ids.length) throw new ContentError('Add the finished video or photo.');
   await requireReady(db);
   const files = await filesOf(db, input.item_ids);
   const now = new Date().toISOString();
@@ -552,7 +636,7 @@ export async function createPost(db: SupabaseClient, clientId: string, input: Po
 }
 
 async function loadPost(db: SupabaseClient, id: string) {
-  const { data } = await db.from('content_posts').select(POST_COLUMNS).eq('id', id).maybeSingle();
+  const { data } = await db.from('content_posts').select('*').eq('id', id).maybeSingle();
   if (!data) throw new ContentError('Post not found', 404);
   return asPost(data);
 }
@@ -561,18 +645,32 @@ export async function editPost(db: SupabaseClient, id: string, input: Partial<Po
   const post = await loadPost(db, id);
   if (post.status === 'posted') throw new ContentError('This one is already posted.', 409);
   const update: Record<string, unknown> = { updated_at: new Date().toISOString() };
-  if (input.title !== undefined) update.title = input.title.trim();
+  if (input.title !== undefined) {
+    update.title = input.title.trim();
+    if (post.folder_id && update.title && update.title !== post.title) {
+      // Keep the OneDrive folder named after the post (best effort: it may be open in CapCut).
+      const renamed = await graph<DriveItem>(db, `/me/drive/items/${post.folder_id}`, {
+        method: 'PATCH', body: JSON.stringify({ name: safeName(String(update.title), 'Post'), '@microsoft.graph.conflictBehavior': 'rename' }),
+      }).catch(() => null);
+      if (renamed && post.folder_path) update.folder_path = `${post.folder_path.slice(0, post.folder_path.lastIndexOf('/'))}/${renamed.name}`;
+    }
+  }
   if (input.caption !== undefined) update.caption = input.caption?.trim() || null;
   if (input.platforms !== undefined) update.platforms = input.platforms;
   if (input.post_on !== undefined) update.post_on = input.post_on || null;
   if (input.project_id !== undefined) update.project_id = input.project_id;
   if (input.item_ids) {
-    if (!input.item_ids.length) throw new ContentError('A post needs at least one file.');
+    if (!input.item_ids.length && post.status !== 'draft' && post.status !== 'changes') throw new ContentError('A post needs at least one file.');
     update.files = await filesOf(db, input.item_ids);
   }
   if (input.source_ids) {
     update.source_ids = input.source_ids;
-    await markUsed(db, post.client_id, input.source_ids);
+    if (post.folder_id) {
+      await moveClips(db, post.client_id, post.folder_id, input.source_ids.filter((x) => !post.source_ids.includes(x)));
+      await db.from('content_uploads').update({ status: 'using' }).eq('client_id', post.client_id).in('id', input.source_ids).eq('status', 'new');
+    } else {
+      await markUsed(db, post.client_id, input.source_ids);
+    }
   }
   const { error } = await db.from('content_posts').update(update).eq('id', id);
   if (error) throw new ContentError(error.message, 500);
@@ -582,7 +680,9 @@ export async function editPost(db: SupabaseClient, id: string, input: Partial<Po
 export async function sendPost(db: SupabaseClient, id: string): Promise<string> {
   const post = await loadPost(db, id);
   if (post.status === 'posted') throw new ContentError('This one is already posted.', 409);
+  if (!post.files.length) throw new ContentError('Add the finished video or photo first.');
   const again = post.status !== 'draft';
+  await markUsed(db, post.client_id, post.source_ids);
   const now = new Date().toISOString();
   await db.from('content_posts').update({
     status: 'sent', sent_at: now, updated_at: now,

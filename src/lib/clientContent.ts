@@ -49,6 +49,12 @@ export type ContentPost = {
   posted_at: string | null;
   post_url: string | null;
   created_at: string;
+  /** Its own OneDrive folder (095): the clips and the finished edit. */
+  folder_id?: string | null;
+  folder_path?: string | null;
+  folder_url?: string | null;
+  /** Admin only: files in that folder other than the clips (finished edits). */
+  found?: EditedFile[];
 };
 
 /** A file sitting in the client's Edited folder in OneDrive. */
