@@ -28,6 +28,15 @@ export async function GET(req: Request) {
   const contactOf = new Map((contacts.data ?? []).map((c) => [c.portal_client_id as string, c.id as string]));
   const paid = (paidInvoices.data ?? []).filter((i) => i.status === 'paid' || i.deposit_paid_at);
 
+  // Projects that reached completion (100% or the Completed stage) before that
+  // finished them: stamp them now so they sit under Finished.
+  const unstamped = (projects.data ?? []).filter((p) => !p.completed_at && ((p.progress ?? 0) >= 100 || p.status === 'completed'));
+  if (unstamped.length) {
+    const at = new Date().toISOString();
+    const { error } = await db.from('portal_projects').update({ completed_at: at }).in('id', unstamped.map((p) => p.id));
+    if (!error) for (const p of unstamped) p.completed_at = at;
+  }
+
   const rows = (projects.data ?? []).map((p) => {
     const t = (tasks.data ?? []).filter((x) => x.project_id === p.id);
     const a = (accounts.data ?? []).filter((x) => x.project_id === p.id) as { metrics: Metric[] }[];

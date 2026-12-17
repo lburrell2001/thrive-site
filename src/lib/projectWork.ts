@@ -83,6 +83,26 @@ export async function setProjectProgress(db: SupabaseClient, projectId: string, 
   const now = status === undefined ? (await db.from('portal_projects').select('status').eq('id', projectId).maybeSingle()).data?.status ?? null : status;
   const next = now === 'kickoff' && pct > 0 ? 'in_progress' : undefined;
   await db.from('portal_projects').update({ progress: pct, ...(next ? { status: next } : {}) }).eq('id', projectId);
+  await markCompletion(db, projectId);
+}
+
+/**
+ * A project is finished once it reaches completion: 100% or its Completed stage
+ * (the completion report also finishes it). That stamps completed_at, which puts
+ * it under Projects → Finished. Moved back below 100% off Completed, it's open
+ * again (and un-archived, unless it was archived on purpose with Archive).
+ */
+export async function markCompletion(db: SupabaseClient, projectId: string): Promise<void> {
+  let { data: p, error } = await db.from('portal_projects').select('status, progress, completed_at, archived, archived_state').eq('id', projectId).maybeSingle();
+  if (error) ({ data: p } = await db.from('portal_projects').select('status, progress, completed_at, archived').eq('id', projectId).maybeSingle() as unknown as { data: typeof p }); // before 096
+  if (!p) return;
+  const complete = (p.progress ?? 0) >= 100 || p.status === 'completed';
+  if (complete && !p.completed_at) {
+    await db.from('portal_projects').update({ completed_at: new Date().toISOString() }).eq('id', projectId);
+  } else if (!complete && p.completed_at) {
+    const onPurpose = Boolean((p as { archived_state?: unknown }).archived_state);
+    await db.from('portal_projects').update({ completed_at: null, ...(p.archived && !onPurpose ? { archived: false } : {}) }).eq('id', projectId);
+  }
 }
 
 /**

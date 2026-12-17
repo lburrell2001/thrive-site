@@ -26,6 +26,7 @@ export function WorkLine({ row }: { row: WorkRow }) {
         {row.needs_start_stats && <span className={k.flag}>Add starting stats</span>}
         {!row.completed_at && !row.archived && pct >= 100 && <span className={k.flagGreen}>At 100% · send the summary</span>}
         {row.completed_at && <span className={k.flagDone}>Finished</span>}
+        {row.completed_at && !row.report_sent_at && <span className={k.flagGreen}>Summary not sent</span>}
         {row.archived && !row.completed_at && <span className={k.flagDone}>Archived</span>}
         <span className={k.lineMeta}>
           {row.minutes ? `${hoursText(row.minutes)} logged` : 'Nothing logged'}

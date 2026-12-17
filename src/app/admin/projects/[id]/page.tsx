@@ -252,7 +252,7 @@ export default function ProjectWorkPage({ params }: { params: Promise<{ id: stri
   };
   const refreshAll = () => { void load(); void loadClient(); };
 
-  const finishing = project.progress === 100 && !project.completed_at && !sentForThis.length;
+  const finishing = project.progress === 100 && !sentForThis.length;
   const finishOpen = openFinish ?? finishing;
 
   return (

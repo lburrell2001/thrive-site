@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { markCompletion } from '@/lib/projectWork';
 import { createClient } from '@supabase/supabase-js';
 import { signDocs } from '@/lib/clientDocs';
 import { nextInvoiceNumberFor, addInterval, addOneMonth, IntervalUnit } from '@/lib/invoiceHelpers';
@@ -149,6 +150,7 @@ export async function POST(req: NextRequest) {
           .update({ name, status, progress: Number(progress) })
           .eq('id', id);
         if (error) return err(error.message);
+        await markCompletion(admin, String(id));
         return NextResponse.json({ ok: true });
       }
 

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse, after } from 'next/server';
+import { markCompletion } from '@/lib/projectWork';
 import { archiveProject, restoreProject } from '@/lib/projectArchive';
 import { projectChecklistFromInvoice } from '@/lib/projectWork';
 import { needsWelcome, welcomeDoneAt } from '@/lib/portalWelcome';
@@ -390,6 +391,8 @@ export async function POST(req: NextRequest) {
         if (stages !== undefined) {
           await admin.from('portal_projects').update({ stages }).eq('id', id);
         }
+        // 100% or the Completed stage: it's finished (Projects → Finished).
+        await markCompletion(admin, String(id));
         if (prev) {
           const statusChanged = prev.status !== status;
           const progressChanged = prev.progress !== Number(progress);
