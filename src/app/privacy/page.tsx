@@ -15,7 +15,7 @@ export const metadata: Metadata = buildPageMetadata({
 export default function PrivacyPage() {
   const mail = <a href={`mailto:${BUSINESS.email}`}>{BUSINESS.email}</a>;
   return (
-    <LegalPage title="Privacy Policy" updated="December 8, 2026">
+    <LegalPage title="Privacy Policy" updated="December 19, 2026">
       <p>
         Thrive Creative Studios (“Thrive”, “we”, “us”) is a creative studio based in Texas. This policy covers
         thrivecreativestudios.org and our client portal: what we collect, why, who helps us, and what you can ask us to do.
@@ -38,7 +38,7 @@ export default function PrivacyPage() {
       <ul>
         <li><strong>Basic visit counts.</strong> Pages viewed, time spent, whether you scrolled or clicked (yes or no, to spot bots), how you found us, device type, and approximate city from your IP address. We don’t store the IP address, only a scrambled code that changes daily. We keep no lasting ID in your browser unless you agree to analytics. If you send us a form, we connect it to that visit. Choosing “Necessary only” turns this off.</li>
         <li><strong>Analytics, if you agree.</strong> We add a random ID in your browser so we can tell when you come back, and connect earlier visits to a form you send. Opinly, which publishes our blog, and Vercel, our host, also count visits. If you type your email into one of our forms, Opinly receives it and keeps a one-way hash to match visits to inquiries.</li>
-        <li><strong>Advertising, if you agree.</strong> Google Ads and Google Tag Manager use cookies to tell us whether our ads work and may show you our ads on other sites. Google receives your IP address and the page you’re on.</li>
+        <li><strong>Advertising, if you agree.</strong> Google Ads and Google Tag Manager use cookies to tell us whether our ads work and may show you our ads on other sites. Google receives your IP address and the page you’re on. If you send us a form or book a call, Google is told that it happened, along with a one-way hash of contact details you typed, such as your email, to match it to an ad click.</li>
       </ul>
       <p>
         Analytics and advertising scripts don’t run in the client portal or on private document links. You can change your mind

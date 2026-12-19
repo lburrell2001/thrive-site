@@ -7,10 +7,10 @@
 import Script from 'next/script';
 import { useEffect } from 'react';
 import { usePathname } from 'next/navigation';
+import { GOOGLE_ADS_ID } from '@/lib/ads';
 import { PRIVATE_PATH, useConsent } from '@/lib/consent';
 import { isBrowserExcluded } from './SiteTracker';
 
-const GOOGLE_ADS_ID = 'AW-18142291257';
 const GTM_ID = 'GTM-M3WHLQR6';
 
 export function GoogleTags() {

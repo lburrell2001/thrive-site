@@ -6,10 +6,11 @@
 //
 // The form sends exactly what the live page sends to /api/contact (field
 // names the route reads, page URL, referrer, first-touch attribution, the
-// Opinly id) and reports the same Google Ads conversion.
+// Opinly id) and reports a Google Ads conversion once it's saved.
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { trackConversion } from '@/lib/ads';
 import type { WorkPhoto } from '@/lib/workPhotos';
 import { readAttribution } from '../../components/SiteTracker';
 import { opinlyAnonId, opinlyIdentify } from '../../components/OpinlyPixel';
@@ -48,10 +49,14 @@ export default function ContactView({ titles, photos }: { titles: Record<string,
   const [sent, setSent] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  // Set at once, unlike state: one submission at a time, so one conversion.
+  const busy = useRef(false);
   const set = (key: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => setForm((f) => ({ ...f, [key]: e.target.value }));
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (busy.current) return;
+    busy.current = true;
     setSending(true); setError('');
     try {
       const res = await fetch('/api/contact', {
@@ -72,9 +77,7 @@ export default function ContactView({ titles, photos }: { titles: Record<string,
       if (res.ok) {
         setSent(true);
         opinlyIdentify(form.email);
-        // Google Ads conversion, as the live contact page reports it.
-        const gtag = (window as unknown as { gtag?: (...args: unknown[]) => void }).gtag;
-        gtag?.('event', 'conversion', { send_to: 'AW-18142291257/UtwfCIi36agcELnK9cpD' });
+        trackConversion('contact');
       } else {
         const data = await res.json().catch(() => ({}));
         setError(data?.error || ERROR);
@@ -82,6 +85,7 @@ export default function ContactView({ titles, photos }: { titles: Record<string,
     } catch {
       setError('Network error. Please try again, or email hello@thrivecreativestudios.org.');
     } finally {
+      busy.current = false;
       setSending(false);
     }
   }

@@ -4,10 +4,11 @@
 // zone), then a short form. Times come from /api/booking and are checked
 // again when the booking is made.
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from 'react';
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import Shell from '../_site/Shell';
 import FounderNote from '../components/FounderNote';
 import PhotoStrip from '../components/PhotoStrip';
+import { trackConversion } from '@/lib/ads';
 import type { WorkPhoto } from '@/lib/workPhotos';
 import { readAttribution } from '../components/SiteTracker';
 import { opinlyAnonId, opinlyIdentify } from '../components/OpinlyPixel';
@@ -51,6 +52,8 @@ export default function BookView({ photos }: { photos: WorkPhoto[] }) {
   const [form, setForm] = useState({ name: '', email: '', company: '', phone: '', service_slug: '', notes: '', website: '' });
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  // Set at once, unlike state: one submission at a time, so one conversion.
+  const busy = useRef(false);
   const [booked, setBooked] = useState<Booked | null>(null);
   const tz = useMemo(visitorTz, []);
   // Sent here by a strong application (/apply).
@@ -87,7 +90,8 @@ export default function BookView({ photos }: { photos: WorkPhoto[] }) {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (!slot) return;
+    if (!slot || busy.current) return;
+    busy.current = true;
     setSending(true); setError('');
     try {
       const res = await fetch('/api/booking', {
@@ -109,10 +113,12 @@ export default function BookView({ photos }: { photos: WorkPhoto[] }) {
       } else {
         setBooked(body.data);
         opinlyIdentify(form.email);
+        trackConversion('booking');
       }
     } catch {
       setError('Network error — please try again.');
     }
+    busy.current = false;
     setSending(false);
   }
 

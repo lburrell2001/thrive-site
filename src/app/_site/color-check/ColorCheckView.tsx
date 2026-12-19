@@ -6,6 +6,7 @@
 
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
+import { trackConversion } from '@/lib/ads';
 import { COLOR_CHECK } from '@/lib/websiteCheck';
 import type { WorkPhoto } from '@/lib/workPhotos';
 import { opinlyAnonId, opinlyIdentify } from '../../components/OpinlyPixel';
@@ -28,6 +29,8 @@ export default function ColorCheckView({ photos }: { photos: WorkPhoto[] }) {
   const [apply, setApply] = useState('/apply');
   const [sending, setSending] = useState(false);
   const [error, setError] = useState('');
+  // Set at once, unlike state: one submission at a time, so one conversion.
+  const busy = useRef(false);
   const head = useRef<HTMLHeadingElement>(null);
   const shown = useRef(0);
 
@@ -51,6 +54,8 @@ export default function ColorCheckView({ photos }: { photos: WorkPhoto[] }) {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (busy.current) return;
+    busy.current = true;
     setSending(true); setError('');
     const message = [
       `Brand Color Check: ${score} of ${MAX_SCORE}. ${result.title}`,
@@ -69,6 +74,7 @@ export default function ColorCheckView({ photos }: { photos: WorkPhoto[] }) {
       });
       if (res.ok) {
         opinlyIdentify(form.email);
+        trackConversion('colorCheck');
         const data = await res.json().catch(() => ({}));
         setApply(data?.contact ? `/apply?contact=${data.contact}` : '/apply');
         setStep(QUESTIONS.length + 1);
@@ -79,6 +85,7 @@ export default function ColorCheckView({ photos }: { photos: WorkPhoto[] }) {
     } catch {
       setError('Network error. Please try again, or email hello@thrivecreativestudios.org.');
     } finally {
+      busy.current = false;
       setSending(false);
     }
   }
