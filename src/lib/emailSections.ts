@@ -325,7 +325,7 @@ ${b.buttonLabel ? button(b, t, b.buttonLabel, b.buttonHref, 'buttonLabel') : ''}
   // The greeting sits under a leading logo bar, not above it.
   const lead = blocks[0]?.type === 'header' ? 1 : 0;
   const greetTone = toneFor(blocks[lead]?.bg || d.contentBg, d);
-  const greeting = opts.firstName
+  const greeting = opts.firstName && d.greeting
     ? `<tr><td class="sec" bgcolor="${greetTone.bg}" style="background:${greetTone.bg};padding:28px ${SIDE}px ${blocks[lead]?.pad === 'none' || blocks[lead]?.type === 'image' ? 24 : 0}px;"><p style="margin:0;font-family:${fonts.body};font-size:16px;line-height:1.5;color:${greetTone.text};">Hi ${esc(opts.firstName)},</p></td></tr>`
     : '';
   const rows = blocks.map(section);
@@ -387,7 +387,7 @@ ${esc(opts.postalAddress)}
 </table></td></tr></table>
 </body></html>`;
 
-  return { html, text: sectionsText(blocks, opts) };
+  return { html, text: sectionsText(blocks, { ...opts, firstName: d.greeting ? opts.firstName : '' }) };
 }
 
 /** The plain-text version: every section's words and links, in order. */

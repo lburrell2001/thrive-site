@@ -328,6 +328,7 @@ export function StylePanel({ design, onDesign, onTheme, notify }: {
           <Field label="Text font"><select className={p.select} value={design.bodyFont} onChange={(e) => set('bodyFont', e.target.value as EmailFont)}>{fontOptions}</select></Field>
         </div>
         <Toggle label="Headlines in capitals" checked={design.uppercase} onChange={(v) => set('uppercase', v)} />
+        <Toggle label="Start with “Hi <name>,”" checked={design.greeting} onChange={(v) => set('greeting', v)} />
         <Segmented label="Corners" value={design.corners} onChange={(v) => set('corners', v)}
           options={[{ value: 'square', label: 'Square' }, { value: 'soft', label: 'Soft' }, { value: 'round', label: 'Round' }]} />
         <p className={d.hint}>Apple Mail and iPhones show these fonts. Gmail and Outlook swap in a close standard font — for exact lettering, put it in an image.</p>

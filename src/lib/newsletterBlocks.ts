@@ -87,6 +87,8 @@ export const designSchema = z.object({
   corners: z.enum(['square', 'soft', 'round']),
   /** Headlines in capitals (Bungee is capitals anyway). */
   uppercase: z.boolean(),
+  /** Open with "Hi <first name>," (off when the headline already greets them). */
+  greeting: z.boolean(),
   /** The theme last applied; new sections take its band colours. */
   theme: z.string().max(20),
 });
@@ -108,6 +110,7 @@ export const DEFAULT_DESIGN: NewsletterDesign = {
   website: 'https://thrivecreativestudios.org',
   corners: 'soft',
   uppercase: true,
+  greeting: true,
   theme: 'studio',
 };
 
