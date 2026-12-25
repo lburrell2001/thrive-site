@@ -17,6 +17,7 @@ import {
   type Theme,
 } from '@/lib/newsletterBlocks';
 import { ColorField, Field, ImageInput, LinkInput, Segmented, TextInput, Toggle, type Notify } from './fields';
+import { PortfolioPicker } from './PortfolioPicker';
 
 const PADS = [
   { value: 'none' as const, label: '0' },
@@ -117,6 +118,7 @@ export function SectionInspector({ block: b, onChange, notify, onMove, onDuplica
           <Items label="Project" items={g.items} max={6} make={() => ({ src: '', alt: '', href: '/portfolio', title: '', caption: '' })} onChange={(items) => set({ items })}
             render={(it, s) => (
               <>
+                <PortfolioPicker notify={notify} onPick={s} />
                 <ImageInput src={it.src} alt={it.alt} href={it.href} notify={notify} onChange={s} />
                 <div className={d.pair}>
                   <TextInput label="Title" value={it.title} onChange={(v) => s({ title: v })} />
