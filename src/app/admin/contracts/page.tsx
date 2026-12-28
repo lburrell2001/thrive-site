@@ -14,7 +14,7 @@ import { apiGet, apiSend } from '../proposals/adminApi';
 import { useCrm } from '../crm/CrmContext';
 import { ReminderDialog } from '../ReminderDialog';
 import { Markdown } from '@/lib/miniMarkdown';
-import { KIND_LABEL, PLACEHOLDERS, STATUS_LABEL, type ContractKind, type ContractStatus } from '@/lib/contracts';
+import { INTERN_PLACEHOLDERS, PLACEHOLDERS, STATUS_LABEL, TEMPLATE_LABEL, type ContractKind, type ContractStatus, type TemplateKind } from '@/lib/contracts';
 import type { ReminderPreview, ReminderResult } from '@/lib/reminders';
 
 type Row = {
@@ -22,7 +22,7 @@ type Row = {
   title: string; template_version: number; status: ContractStatus; sent_at: string; signed_at: string | null; signed_name: string | null;
   estimate_number: string | null; held_invoices: number;
 };
-type Template = { kind: ContractKind; title: string; body: string; version: number; updated_at: string };
+type Template = { kind: TemplateKind; title: string; body: string; version: number; updated_at: string };
 type Full = Row & { body: string; signed_ip: string | null; signed_user_agent: string | null; signature_hash: string | null };
 type Tab = 'contracts' | 'templates';
 
@@ -215,16 +215,16 @@ export default function ContractsPage() {
 }
 
 function Templates({ templates, ready, onSaved, notify }: { templates: Template[]; ready: boolean; onSaved: () => void; notify: (m: string, k?: 'ok' | 'error') => void }) {
-  const [kind, setKind] = useState<ContractKind>('client');
+  const [kind, setKind] = useState<TemplateKind>('client');
   const current = templates.find((t) => t.kind === kind);
   const [draft, setDraft] = useState<{ title: string; body: string } | null>(null);
   const [preview, setPreview] = useState(false);
   const [saving, setSaving] = useState(false);
-  const title = draft?.title ?? current?.title ?? KIND_LABEL[kind];
+  const title = draft?.title ?? current?.title ?? TEMPLATE_LABEL[kind];
   const body = draft?.body ?? current?.body ?? '';
   const dirty = !!draft && (draft.title !== current?.title || draft.body !== current?.body);
 
-  function pick(k: ContractKind) {
+  function pick(k: TemplateKind) {
     if (dirty && !confirm('Leave without saving your changes?')) return;
     setKind(k); setDraft(null); setPreview(false);
   }
@@ -244,15 +244,17 @@ function Templates({ templates, ready, onSaved, notify }: { templates: Template[
   return (
     <div style={{ display: 'grid', gap: 12 }}>
       <div className={w.chips}>
-        {(['client', 'subcontract'] as ContractKind[]).map((k) => (
-          <button key={k} type="button" className={`${w.chip} ${kind === k ? w.chipOn : ''}`} onClick={() => pick(k)}>{KIND_LABEL[k]}</button>
+        {(['client', 'subcontract', 'intern', 'intern_consent'] as TemplateKind[]).filter((k) => !k.startsWith('intern') || templates.some((t) => t.kind === k)).map((k) => (
+          <button key={k} type="button" className={`${w.chip} ${kind === k ? w.chipOn : ''}`} onClick={() => pick(k)}>{TEMPLATE_LABEL[k]}</button>
         ))}
       </div>
       <p className={w.muted} style={{ margin: 0, fontSize: 13 }}>
         {kind === 'client'
           ? 'Sent to clients when they accept their first estimate.'
+          : kind === 'intern' ? 'Filled in from an intern’s page (Interns → Create agreement).'
+          : kind === 'intern_consent' ? 'Added to the end of the intern agreement when they’re under 18. Their parent or guardian signs it.'
           : 'Sent instead on deals marked as subcontract work (Sales → Subcontracts): the prime signs it.'}
-        {current ? ` Version ${current.version}, saved ${day(current.updated_at)}.` : ''} Contracts already sent keep the wording they went out with. To send the new wording to someone, use Send fresh on the Contracts tab.
+        {current ? ` Version ${current.version}, saved ${day(current.updated_at)}.` : ''} Contracts already sent keep the wording they went out with. {kind.startsWith('intern') ? 'To send new wording, cancel the agreement on the intern’s page and create another.' : 'To send the new wording to someone, use Send fresh on the Contracts tab.'}
       </p>
       <div className={w.card} style={{ padding: 16, display: 'grid', gap: 10 }}>
         <label className={p.field}>
@@ -268,7 +270,7 @@ function Templates({ templates, ready, onSaved, notify }: { templates: Template[
           : <textarea className={p.textarea} value={body} onChange={(e) => setDraft({ title, body: e.target.value })} rows={28} style={{ fontSize: 14, lineHeight: 1.55 }} />}
         <p className={w.muted} style={{ margin: 0, fontSize: 12.5 }}>
           <strong>### </strong>starts a heading, <strong>**bold**</strong>, a blank line starts a new paragraph, lines starting “- ” make a list. Fill-ins:{' '}
-          {PLACEHOLDERS.map((ph, i) => <span key={ph.key} title={ph.help}>{i ? ', ' : ''}<code>{`{{${ph.key}}}`}</code></span>)} (hover for what each becomes).
+          {(kind.startsWith('intern') ? INTERN_PLACEHOLDERS : PLACEHOLDERS).map((ph, i) => <span key={ph.key} title={ph.help}>{i ? ', ' : ''}<code>{`{{${ph.key}}}`}</code></span>)} (hover for what each becomes).
         </p>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <button type="button" className={`${p.btn} ${p.btnPrimary}`} disabled={!dirty || saving} onClick={save}>{saving ? 'Saving…' : 'Save'}</button>

@@ -11,7 +11,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { crmContact, deliver, type ClientMessage, type Contact } from './clientNotify';
 import { tellLauren } from './agencyNotify';
 import { SITE_URL } from './seo';
-import { fillContract, longDay, type ContractKind, type ContractStatus } from './contracts';
+import { fillContract, longDay, type ContractKind, type ContractStatus, type TemplateKind } from './contracts';
 
 export type ContractRow = {
   id: string; kind: ContractKind; crm_contact_id: string | null; portal_client_id: string | null;
@@ -21,7 +21,7 @@ export type ContractRow = {
   signature_hash: string | null; created_at: string;
 };
 
-export type Template = { kind: ContractKind; title: string; body: string; version: number; updated_at: string };
+export type Template = { kind: TemplateKind; title: string; body: string; version: number; updated_at: string };
 
 type EstimateRef = {
   id: string; estimate_number: string; title: string | null; client_name: string | null;

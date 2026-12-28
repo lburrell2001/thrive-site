@@ -110,6 +110,16 @@ const nextConfig: NextConfig = {
         headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
       },
       {
+        // Intern agreements are signed through a secret link (097): never
+        // indexed, never cached, and the key never leaves in a Referer.
+        source: "/intern-agreement/:path*",
+        headers: [
+          { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive, noimageindex" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "Cache-Control", value: "private, no-store" },
+        ],
+      },
+      {
         // Proposals are private documents behind a secret link. The noindex
         // meta tag in app/p/layout.tsx covers crawlers that render; this
         // covers the ones that only read headers.

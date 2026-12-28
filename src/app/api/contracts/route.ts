@@ -16,7 +16,7 @@ export async function GET(req: Request) {
 }
 
 const templateSchema = z.object({
-  kind: z.enum(['client', 'subcontract']),
+  kind: z.enum(['client', 'subcontract', 'intern', 'intern_consent']),
   title: z.string().trim().min(2, 'Give it a title').max(120),
   body: z.string().trim().min(50, 'The contract is too short').max(60000),
 });
@@ -28,6 +28,7 @@ export async function PUT(req: Request) {
   if (!parsed.success) return badRequest(parsed.error.issues[0]?.message ?? 'Invalid template');
   const { data: cur, error: curErr } = await auth.db.from('contract_templates').select('version').eq('kind', parsed.data.kind).maybeSingle();
   if (curErr) return badRequest('Run migration 078 first');
+  if (!cur && parsed.data.kind.startsWith('intern')) return badRequest('Run migration 097 first');
   const { data, error } = await auth.db.from('contract_templates').upsert({
     kind: parsed.data.kind, title: parsed.data.title, body: parsed.data.body,
     version: (cur?.version ?? 0) + 1, updated_at: new Date().toISOString(),

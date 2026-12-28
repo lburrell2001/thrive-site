@@ -28,6 +28,7 @@ const ACTIONS = [
   { label: 'Contracts', hint: 'Client and subcontractor agreements: who’s signed, templates', href: '/admin/contracts' },
   { label: 'Client content', hint: 'Videos and photos clients send, and posts for approval', href: '/admin/content' },
   { label: 'Subcontracts', hint: 'Work for agencies: the protocol, checklist and emails', href: '/admin/subcontracts' },
+  { label: 'Interns', hint: 'Their details, payments and agreements', href: '/admin/interns' },
   { label: 'Price list', hint: 'Services, add-ons and fees for estimates', href: '/admin/price-list' },
   { label: 'Clients', hint: 'People with a won deal or a portal login', href: '/admin/crm/contacts?view=client' },
   { label: 'Projects', hint: 'Every client project: work log, progress, money, files, completion summary', href: '/admin/projects' },

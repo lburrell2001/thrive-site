@@ -52,6 +52,7 @@ const PRIVATE_TABLES = [
   'crm_contacts', 'crm_deals', 'crm_activities', 'contact_inquiries', 'bookings', 'client_reminders',
   'proposal_clients', 'proposals', 'proposal_signatures', 'email_replies', 'prospect_emails', 'newsletter_sends',
   'marketing_recipients', 'site_pageviews', 'admin_config', 'rate_limit_hits',
+  'interns', 'intern_payments', 'intern_agreements',
 ];
 
 const DAY = 86_400_000;
@@ -74,7 +75,7 @@ async function exposureChecks(): Promise<Check[]> {
   }));
 
   const listed: string[] = [];
-  for (const [bucket, prefix] of [['course-media', 'proposals'], ['course-media', 'client-files'], [DOC_BUCKET, 'proposals'], [DOC_BUCKET, 'client-files']] as const) {
+  for (const [bucket, prefix] of [['course-media', 'proposals'], ['course-media', 'client-files'], [DOC_BUCKET, 'proposals'], [DOC_BUCKET, 'client-files'], [DOC_BUCKET, 'interns']] as const) {
     const { data } = await anon.storage.from(bucket).list(prefix, { limit: 1 });
     if ((data?.length ?? 0) > 0) listed.push(`${bucket}/${prefix}`);
   }
