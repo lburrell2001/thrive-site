@@ -85,8 +85,8 @@ export default function InternsPage() {
                 <span className={s.hideSmall}><span className={`${w.pill} ${r.status === 'active' ? w.pillClient : w.pillMuted}`}>{INTERN_STATUS_LABEL[r.status]}</span></span>
                 <span><strong>{formatMoneyCents(r.paid_cents)}</strong>{r.pending_cents > 0 && <span className={w.itemSub}>{formatMoneyCents(r.pending_cents)} pending</span>}</span>
                 <span className={`${s.line} ${s.hideSmall}`}>
-                  <span className={`${w.pill} ${r.agreement === 'signed' ? w.pillClient : r.agreement === 'sent' ? w.pillBlue : w.pillMuted}`}>
-                    {r.agreement === 'signed' ? 'Agreement signed' : r.agreement === 'sent' ? 'Agreement sent' : 'No agreement'}
+                  <span className={`${w.pill} ${r.agreement === 'signed' ? w.pillClient : r.agreement === 'ready' ? w.pillProspect : r.agreement === 'sent' ? w.pillBlue : w.pillMuted}`}>
+                    {r.agreement === 'signed' ? 'Agreement signed' : r.agreement === 'ready' ? 'Your turn to sign' : r.agreement === 'sent' ? 'Agreement sent' : 'No agreement'}
                   </span>
                   {r.consent_missing && <span className={`${w.pill} ${w.pillProspect}`}>Consent missing</span>}
                 </span>

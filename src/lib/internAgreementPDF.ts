@@ -16,7 +16,8 @@ export type AgreementForPDF = {
   internName: string;
   minor: boolean;
   guardianName: string | null;
-  signature?: { name: string; at: string; hash: string } | null;
+  /** Every signature, Lauren's last, once they're all in. */
+  signatures?: { by: 'intern' | 'guardian' | 'studio'; name: string; at: string; hash: string }[];
 };
 
 // The PDF's built-in font covers Western European letters. Others lose their
@@ -111,17 +112,19 @@ export async function agreementPDF(a: AgreementForPDF): Promise<Buffer> {
   }
 
   // Signatures, kept together on one page.
-  const signed = a.signature ?? null;
-  const signedDay = signed ? new Date(signed.at).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'America/Chicago' }) : '';
-  const rows: { label: string; value: string | null; date: string }[] = !a.minor
-    ? [{ label: `Intern: ${a.internName}`, value: signed?.name ?? null, date: signedDay }]
-    : signed
-      // Online, the parent or guardian signs for them, so there's no empty intern line.
-      ? [{ label: `Parent or legal guardian${a.guardianName ? `: ${a.guardianName}` : ''}, signing for ${a.internName} (under 18)`, value: signed.name, date: signedDay }]
-      : [{ label: `Parent or legal guardian${a.guardianName ? `: ${a.guardianName}` : ''}`, value: null, date: '' }, { label: `Intern: ${a.internName}`, value: null, date: '' }];
-  rows.push({ label: `For ${BUSINESS.officialName}: Lauren Burrell`, value: signed ? 'Lauren Burrell' : null, date: signedDay });
+  const signed = a.signatures ?? [];
+  const dayOf = (at: string) => new Date(at).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'America/Chicago' });
+  const row = (by: 'intern' | 'guardian' | 'studio', label: string) => {
+    const x = signed.find((z) => z.by === by);
+    return { label, value: x?.name ?? null, date: x ? dayOf(x.at) : '' };
+  };
+  const rows = [
+    row('intern', `Intern: ${a.internName}`),
+    ...(a.minor ? [row('guardian', `Parent or legal guardian${a.guardianName ? `: ${a.guardianName}` : ''}`)] : []),
+    row('studio', `For ${BUSINESS.officialName}: Lauren Burrell`),
+  ];
 
-  room(16 + rows.length * 22 + (signed ? 18 : 0));
+  room(16 + rows.length * 22 + signed.length * 12);
   y += 4;
   heading('Signatures', 12.5, PINK);
   for (const r of rows) {
@@ -135,11 +138,13 @@ export async function agreementPDF(a: AgreementForPDF): Promise<Buffer> {
     doc.setTextColor(MUTED).text(label, M, y).text('Date', M + 122, y);
     y += label.length * 3.8;
   }
-  if (signed) {
-    y += 6;
-    const when = new Date(signed.at).toLocaleString('en-US', { timeZone: 'America/Chicago', dateStyle: 'long', timeStyle: 'short' });
-    const note = `Signed online by ${signed.name} on ${when} (Central Time) by typing their full name and agreeing to this document. Fingerprint of the text, name and time (SHA-256): ${signed.hash}`;
-    doc.setFontSize(8).setTextColor(MUTED).text(doc.splitTextToSize(pdfText(note), TEXT_W) as string[], M, y);
+  if (signed.length) y += 6;
+  for (const x of signed) {
+    const when = new Date(x.at).toLocaleString('en-US', { timeZone: 'America/Chicago', dateStyle: 'long', timeStyle: 'short' });
+    const note = `Signed online by ${x.name} on ${when} (Central Time) by typing their full name and agreeing to this document. Fingerprint (SHA-256): ${x.hash}`;
+    const lines = doc.setFont('helvetica', 'normal').setFontSize(8).splitTextToSize(pdfText(note), TEXT_W) as string[];
+    doc.setTextColor(MUTED).text(lines, M, y);
+    y += lines.length * 3.6 + 2;
   }
 
   const pages = doc.getNumberOfPages();

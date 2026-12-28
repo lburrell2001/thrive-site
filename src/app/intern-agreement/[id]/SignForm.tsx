@@ -5,14 +5,15 @@
 import { useState } from 'react';
 import { Markdown } from '@/lib/miniMarkdown';
 
-export function SignForm({ id, token, title, body, minor, internName }: {
-  id: string; token: string; title: string; body: string; minor: boolean; internName: string;
+export function SignForm({ id, token, title, body, as, minor, internName }: {
+  id: string; token: string; title: string; body: string; as: 'intern' | 'guardian'; minor: boolean; internName: string;
 }) {
   const [name, setName] = useState('');
   const [agreed, setAgreed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [done, setDone] = useState(false);
+  const guardian = as === 'guardian';
   const ready = agreed && name.trim().length >= 2;
 
   async function sign(e: React.FormEvent) {
@@ -35,28 +36,31 @@ export function SignForm({ id, token, title, body, minor, internName }: {
   if (done) {
     return (
       <main className="agreement">
-        <p className="proposalNotice proposalNoticeGood" role="status">Signed. Thank you! I’ll email you the signed copy to keep.</p>
+        <p className="proposalNotice proposalNoticeGood" role="status">Signed. Thank you! Once everyone has signed, I’ll email you the finished copy to keep.</p>
       </main>
     );
   }
   return (
     <main className="agreement">
       <p className="proposalNotice proposalNoticeWarn" style={{ marginBottom: 16 }}>
-        {minor ? `Please read this and sign at the bottom as ${internName}’s parent or legal guardian.` : 'Please read this and sign at the bottom.'}
+        {guardian ? `Please read this and sign at the bottom as ${internName}’s parent or legal guardian.`
+          : minor ? `${internName}, please read this and sign at the bottom. Your parent or guardian signs from their own link.`
+          : 'Please read this and sign at the bottom.'}
       </p>
       <div className="agreementPaper">
         <h1 className="agreementTitle">{title}</h1>
         <Markdown source={body} className="agreementBody" />
         <form className="agreementForm" onSubmit={sign} noValidate>
           <label className="agreementField">
-            <span>{minor ? 'Parent or guardian: type your full name to sign' : 'Type your full name to sign'}</span>
+            <span>{guardian ? 'Parent or guardian: type your full name to sign' : 'Type your full name to sign'}</span>
             <input value={name} onChange={(e) => setName(e.target.value)} autoComplete="name" maxLength={160} required />
           </label>
           {name.trim().length > 1 && <p className="agreementSignature agreementPreview" aria-hidden>{name.trim()}</p>}
           <label className="agreementAgree">
             <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
-            <span>{minor
+            <span>{guardian
               ? `I’m ${internName}’s parent or legal guardian. I’ve read this agreement, I agree to it and give my consent, and typing my name is my signature.`
+              : minor ? `I’m ${internName}. I’ve read this agreement and agree to it, and typing my name is my signature.`
               : 'I’ve read this agreement and agree to it, and typing my name is my signature.'}</span>
           </label>
           {error && <p className="agreementError" role="alert">{error}</p>}

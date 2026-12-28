@@ -52,7 +52,7 @@ const PRIVATE_TABLES = [
   'crm_contacts', 'crm_deals', 'crm_activities', 'contact_inquiries', 'bookings', 'client_reminders',
   'proposal_clients', 'proposals', 'proposal_signatures', 'email_replies', 'prospect_emails', 'newsletter_sends',
   'marketing_recipients', 'site_pageviews', 'admin_config', 'rate_limit_hits',
-  'interns', 'intern_payments', 'intern_agreements',
+  'interns', 'intern_payments', 'intern_agreements', 'intern_agreement_signers',
 ];
 
 const DAY = 86_400_000;

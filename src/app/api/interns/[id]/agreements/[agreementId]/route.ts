@@ -1,15 +1,16 @@
 export const runtime = 'nodejs';
 
 // One agreement (097). POST { action }:
-//   send { to }    email the draft; `to` must be the address the server would use
-//   send_again     the same agreement to the same address, link good for 30 more days
-//   cancel         stop its signing link
+//   send { to }    email the draft; `to` must be the addresses the server would use
+//   send_again     again to whoever hasn't signed, links good for 30 more days
+//   countersign    Lauren signs, once everyone else has
+//   cancel         stop its signing links
 //   upload_url     a one-time link for the signed copy → then attach { path, name }
 //   open { which } a five-minute link to the original or the signed copy
 // PATCH marks it sent/signed by hand; DELETE removes it and its files.
 
 import { z } from 'zod';
-import { cancelAgreement, sendAgain, sendAgreement, signedCopyPath } from '@/lib/internAgreements';
+import { cancelAgreement, countersign, sendAgain, sendAgreement, signedCopyPath } from '@/lib/internAgreements';
 import {
   InternError, attachUpload, deleteAgreement, fileLink, filedSchema, getAgreement, internRoute, readBody, startUpload, updateFiled,
 } from '@/lib/internRepo';
@@ -19,8 +20,9 @@ export const maxDuration = 60;
 type Ctx = { params: Promise<{ id: string; agreementId: string }> };
 
 const schema = z.discriminatedUnion('action', [
-  z.object({ action: z.literal('send'), to: z.string().max(254) }),
+  z.object({ action: z.literal('send'), to: z.array(z.string().max(254)).min(1).max(2) }),
   z.object({ action: z.literal('send_again') }),
+  z.object({ action: z.literal('countersign'), name: z.string().trim().min(2).max(160) }),
   z.object({ action: z.literal('cancel') }),
   z.object({ action: z.literal('upload_url'), type: z.string().max(100), size: z.number().int().positive() }),
   z.object({ action: z.literal('attach'), path: z.string().max(300), name: z.string().trim().min(1).max(300) }),
@@ -35,6 +37,7 @@ export const POST = (req: Request, { params }: Ctx) => internRoute(req, async (d
   switch (b.action) {
     case 'send': return sendAgreement(db, id, agreementId, b.to);
     case 'send_again': return sendAgain(db, id, agreementId);
+    case 'countersign': return countersign(db, id, agreementId, b.name);
     case 'cancel': return cancelAgreement(db, id, agreementId);
     case 'upload_url': return startUpload(db, id, agreementId, b);
     case 'attach': return attachUpload(db, id, agreementId, b);

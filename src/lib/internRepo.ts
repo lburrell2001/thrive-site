@@ -12,7 +12,7 @@ import { requireAdmin } from './adminAuth';
 import { DOC_BUCKET } from './clientDocs';
 import {
   FILE_MAX, FILE_TYPES, consentMissing, dallasDay, paymentTotals,
-  type Intern, type InternAgreement, type InternPayment, type InternRow,
+  type Intern, type InternAgreement, type InternPayment, type InternRow, type SignerKind,
 } from './interns';
 
 export class InternError extends Error {
@@ -24,7 +24,7 @@ type DbError = { code?: string } | null;
 /** Throws a safe message for a database error; the code alone is logged. */
 export function check(error: DbError, what: string): void {
   if (!error) return;
-  if (error.code === '42P01' || error.code === 'PGRST205') throw new InternError('Run migration 097_interns.sql in Supabase to turn this on.', 503);
+  if (error.code === '42P01' || error.code === 'PGRST205') throw new InternError('Run migrations 097_interns.sql and 098_intern_signers.sql in Supabase to turn this on.', 503);
   console.error('[interns]', what, error.code ?? 'unknown');
   throw new InternError(`${what} didn’t work. Please try again.`, 500);
 }
@@ -114,17 +114,32 @@ export type AgreementRecord = {
   file_path: string | null; file_name: string | null; file_size: number | null; file_type: string | null;
   generated: boolean; scope: string | null; fee_cents: number | null; start_date: string | null; due_date: string | null; cover_message: string | null;
   body: string | null; intern_name: string | null; for_minor: boolean;
-  recipient_kind: 'intern' | 'guardian' | null; recipient_name: string | null; recipient_email: string | null;
-  pdf_path: string | null; access_token: string | null; link_expires_at: string | null;
+  pdf_path: string | null; link_expires_at: string | null; ready_at: string | null;
   signed_at: string | null; signed_name: string | null; signature_hash: string | null; created_at: string;
 };
 
-/** What the admin page may see: no paths, no link key. */
-const forPage = (a: AgreementRecord): InternAgreement => ({
+/** One person's own link and signature (098), for the server only. */
+export type SignerRecord = {
+  id: string; agreement_id: string; kind: SignerKind; name: string; email: string; access_token: string; emailed_at: string | null;
+  signed_at: string | null; signed_name: string | null; signature_hash: string | null;
+};
+
+export const getSigners = async (db: SupabaseClient, agreementId: string): Promise<SignerRecord[]> => {
+  const { data, error } = await db.from('intern_agreement_signers').select('*').eq('agreement_id', agreementId);
+  check(error, 'Loading who signs');
+  return bySigner((data ?? []) as SignerRecord[]);
+};
+/** The intern first, then the parent/guardian. */
+const bySigner = (list: SignerRecord[]) => [...list].sort((a, b) => Number(a.kind === 'guardian') - Number(b.kind === 'guardian'));
+
+/** What the admin page may see: no paths, no link keys. */
+const forPage = (a: AgreementRecord, signers: SignerRecord[]): InternAgreement => ({
   id: a.id, agreement_type: a.agreement_type, status: a.status, date_sent: a.date_sent, date_signed: a.date_signed,
   guardian_consent: a.guardian_consent, generated: a.generated, for_minor: a.for_minor,
   scope: a.scope, fee_cents: a.fee_cents, start_date: a.start_date, due_date: a.due_date, cover_message: a.cover_message,
-  recipient_kind: a.recipient_kind, recipient_email: a.recipient_email, signed_name: a.signed_name, link_expires_at: a.link_expires_at,
+  signers: bySigner(signers).map((x) => ({ kind: x.kind, name: x.name, email: x.email, emailed: !!x.emailed_at, signed_name: x.signed_name, signed_at: x.signed_at })),
+  ready: a.status === 'sent' && signers.length > 0 && signers.every((x) => x.signed_at),
+  signed_name: a.signed_name, link_expires_at: a.link_expires_at,
   file_name: a.file_name, has_file: !!a.file_path || !!a.signed_name, has_pdf: !!a.pdf_path,
 });
 
@@ -142,11 +157,11 @@ async function all<T>(what: string, page: (from: number, to: number) => PromiseL
 
 export async function listInterns(db: SupabaseClient): Promise<InternRow[]> {
   const what = 'Loading interns';
-  type A = { intern_id: string; status: InternAgreement['status']; guardian_consent: boolean };
+  type A = { intern_id: string; status: InternAgreement['status']; guardian_consent: boolean; ready_at: string | null };
   const [interns, payments, agreements] = await Promise.all([
     all<Intern>(what, (a, b) => db.from('interns').select('id, name, role, status, start_date, is_minor').order('name').order('id').range(a, b)),
     all<InternPayment & { intern_id: string }>(what, (a, b) => db.from('intern_payments').select('intern_id, amount_cents, status').order('id').range(a, b)),
-    all<A>(what, (a, b) => db.from('intern_agreements').select('intern_id, status, guardian_consent').order('created_at', { ascending: false }).order('id').range(a, b)),
+    all<A>(what, (a, b) => db.from('intern_agreements').select('intern_id, status, guardian_consent, ready_at').order('created_at', { ascending: false }).order('id').range(a, b)),
   ]);
   const group = <T extends { intern_id: string }>(rows: T[]) => {
     const m = new Map<string, T[]>();
@@ -157,11 +172,11 @@ export async function listInterns(db: SupabaseClient): Promise<InternRow[]> {
   return interns.map((i) => {
     const t = paymentTotals(pay.get(i.id) ?? []);
     const mine = agr.get(i.id) ?? [];
-    const latest = mine.find((a) => a.status === 'sent' || a.status === 'signed')?.status;
+    const latest = mine.find((a) => a.status === 'sent' || a.status === 'signed');
     return {
       id: i.id, name: i.name, role: i.role, status: i.status, start_date: i.start_date, is_minor: i.is_minor,
       paid_cents: t.paid, pending_cents: t.pending,
-      agreement: latest === 'sent' || latest === 'signed' ? latest : null,
+      agreement: !latest ? null : latest.status === 'signed' ? 'signed' : latest.ready_at ? 'ready' : 'sent',
       consent_missing: consentMissing(i.is_minor, mine),
     };
   });
@@ -182,7 +197,14 @@ export async function internDetail(db: SupabaseClient, id: string) {
     all<AgreementRecord>('Loading agreements', (a, b) => db.from('intern_agreements').select('*').eq('intern_id', id)
       .order('created_at', { ascending: false }).order('id').range(a, b)),
   ]);
-  return { intern, payments, agreements: agreements.map(forPage) };
+  const signers: SignerRecord[] = [];
+  // In batches, so a long list of ids never makes the request too big.
+  for (let n = 0; n < agreements.length; n += 100) {
+    const { data, error } = await db.from('intern_agreement_signers').select('*').in('agreement_id', agreements.slice(n, n + 100).map((a) => a.id));
+    check(error, 'Loading who signs');
+    signers.push(...((data ?? []) as SignerRecord[]));
+  }
+  return { intern, payments, agreements: agreements.map((a) => forPage(a, signers.filter((x) => x.agreement_id === a.id))) };
 }
 
 // ------------------------------------------------------------ interns and payments

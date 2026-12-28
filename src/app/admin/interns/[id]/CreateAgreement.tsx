@@ -1,17 +1,20 @@
 'use client';
 
 // Writing an agreement from the template: scope, fee and dates filled in from
-// what's known and editable, the PDF to check, and the address it goes to in
-// plain sight before Send. The server works that address out for itself.
+// what's known and editable, the PDF to check, and the addresses it goes to in
+// plain sight before Send. The server works those out for itself.
 
 import { useState } from 'react';
 import p from '../../proposals/proposals.module.css';
 import w from '../../crm/workspace.module.css';
 import s from '../interns.module.css';
 import { apiSend } from '../../proposals/adminApi';
-import { agreementRecipient, centsFrom, defaultCover, type Intern, type InternAgreement, type InternPayment } from '@/lib/interns';
+import { SIGNER_LABEL, agreementSigners, centsFrom, defaultCover, type Intern, type InternAgreement, type InternPayment } from '@/lib/interns';
 import { Dialog } from '../Dialog';
 import { openInTab } from './openInTab';
+
+export type Sent = { to: string[]; missed: string[] };
+export const sentText = (r: Sent) => `Sent to ${r.to.join(' and ')}.${r.missed.length ? ` The email to ${r.missed.join(' and ')} didn’t send: check the address, then use Send again.` : ''}`;
 
 const money = (cents: number | null | undefined) => (cents == null ? '' : (cents / 100).toFixed(2).replace(/\.00$/, ''));
 
@@ -19,7 +22,9 @@ export function CreateAgreement({ intern, draft, agreements, payments, onClose, 
   intern: Intern; draft: InternAgreement | null; agreements: InternAgreement[]; payments: InternPayment[];
   onClose: () => void; onDone: (message: string) => void;
 }) {
-  const to = agreementRecipient(intern);
+  const signers = agreementSigners(intern);
+  const emails = signers.flatMap((x) => x.email ?? []);
+  const missing = signers.filter((x) => !x.email);
   const [draftId, setDraftId] = useState(draft?.id ?? null);
   const [v, setV] = useState(() => {
     // A new one starts from a pending payment, else the last agreement, else their role.
@@ -31,15 +36,14 @@ export function CreateAgreement({ intern, draft, agreements, payments, onClose, 
     };
     return {
       scope: from.scope ?? '', fee: money(from.fee_cents), start_date: from.start_date ?? '', due_date: from.due_date ?? '',
-      cover_message: from.cover_message ?? defaultCover(to.kind, intern.name.trim().split(/\s+/)[0]),
+      cover_message: from.cover_message ?? defaultCover(intern.is_minor, intern.name.trim().split(/\s+/)[0]),
     };
   });
   const [busy, setBusy] = useState<'' | 'preview' | 'save' | 'send'>('');
   const [error, setError] = useState('');
   const set = (patch: Partial<typeof v>) => setV((c) => ({ ...c, ...patch }));
   const base = `/api/interns/${intern.id}/agreements`;
-  const who = to.kind === 'guardian' ? 'parent/guardian' : 'intern';
-  const sameEmail = to.kind === 'guardian' && !!to.email && to.email === intern.email;
+  const sameEmail = emails.length === 2 && emails[0] === emails[1];
 
   function data() {
     const fee_cents = centsFrom(v.fee);
@@ -71,24 +75,25 @@ export function CreateAgreement({ intern, draft, agreements, payments, onClose, 
 
   const send = () => run('send', async () => {
     data();
-    if (!to.email) throw new Error('Add their email first.');
-    if (!confirm(`Send this agreement to the ${who}, ${to.name}, at ${to.email}?`)) return;
+    if (missing.length) throw new Error('Add the missing email to their details first.');
+    if (!confirm(`Send this agreement to:\n\n${signers.map((x) => `${SIGNER_LABEL[x.kind]}: ${x.name}, ${x.email}`).join('\n')}\n\n${signers.length > 1 ? 'They each sign' : 'They sign'} from their own link, then you sign.`)) return;
     const id = await save();
-    const r = await apiSend<{ to: string }>(`${base}/${id}`, 'POST', { action: 'send', to: to.email });
-    onDone(`Sent to ${r.to}.`);
+    const r = await apiSend<Sent>(`${base}/${id}`, 'POST', { action: 'send', to: emails });
+    onDone(sentText(r));
   });
 
   return (
     <Dialog title="Create Agreement" onClose={() => { if (!busy) onClose(); }}>
-      {to.email ? (
-        <p className={s.goingTo}>
-          Goes to the {who}{to.kind === 'guardian' ? ` (${intern.name} is under 18)` : ''}: {to.name}
-          <strong>{to.email}</strong>
-        </p>
-      ) : (
-        <p className={s.warn}>{to.kind === 'guardian' ? 'Add the parent or guardian’s email to their details before you can send this.' : 'Add their email to their details before you can send this.'}</p>
+      <div className={s.goingTo}>
+        {signers.length > 1 ? `${intern.name} is under 18, so both of these people sign:` : 'Goes to the intern to sign:'}
+        {signers.map((x) => (
+          <p key={x.kind} style={{ margin: '8px 0 0' }}>{SIGNER_LABEL[x.kind]}: {x.name}<strong>{x.email ?? 'No email yet'}</strong></p>
+        ))}
+      </div>
+      {missing.length > 0 && (
+        <p className={s.warn}>Before you can send this, add {missing.map((x) => (x.kind === 'guardian' ? 'the parent or guardian’s email' : `${intern.name}’s email`)).join(' and ')} under Details → Edit. You can save a draft now.</p>
       )}
-      {sameEmail && <p className={s.warn}>The parent or guardian’s email is the same as the intern’s. Check it’s really the parent’s before you send.</p>}
+      {sameEmail && <p className={s.warn}>The parent or guardian’s email is the same as the intern’s. Both links would go there, so check that’s right before you send.</p>}
 
       <form onSubmit={(e) => { e.preventDefault(); void send(); }}>
         <div className={s.fields}>
@@ -102,18 +107,18 @@ export function CreateAgreement({ intern, draft, agreements, payments, onClose, 
           <label className={p.field}><span className={p.label}>Due date</span>
             <input className={p.input} type="date" value={v.due_date} onChange={(e) => set({ due_date: e.target.value })} /></label>
           <label className={`${p.field} ${s.wide}`}><span className={p.label}>Message in the email</span>
-            <textarea className={p.textarea} value={v.cover_message} maxLength={3000} rows={4} onChange={(e) => set({ cover_message: e.target.value })} /></label>
+            <textarea className={p.textarea} value={v.cover_message} maxLength={3000} rows={6} onChange={(e) => set({ cover_message: e.target.value })} /></label>
         </div>
         <p className={w.muted} style={{ fontSize: 12.5, margin: '0 0 14px' }}>
-          The email has the PDF attached and a private link to sign online. The rest of the wording is in Contracts → Templates.
+          {signers.length > 1 ? 'They each get their own email with' : 'The email has'} the PDF and a private link to sign online. You sign last, on this page, once {signers.length > 1 ? 'they’ve both' : 'they’ve'} signed. The rest of the wording is in Contracts → Templates.
         </p>
         {error && <p className={s.error} role="alert">{error}</p>}
         <div className={s.actions}>
           <button type="button" className={p.btn} disabled={!!busy} onClick={() => void preview()}>{busy === 'preview' ? 'Making the PDF…' : 'Preview PDF'}</button>
           <button type="button" className={p.btn} disabled={!!busy} onClick={() => void run('save', async () => { await save(); onDone('Draft saved.'); })}>{busy === 'save' ? 'Saving…' : 'Save draft'}</button>
           <button type="button" className={p.btn} disabled={!!busy} onClick={onClose}>Cancel</button>
-          <button type="submit" className={`${p.btn} ${p.btnPrimary}`} disabled={!!busy || !to.email} style={{ whiteSpace: 'normal' }}>
-            {busy === 'send' ? 'Sending…' : to.email ? `Send to ${who}: ${to.email}` : 'Send'}
+          <button type="submit" className={`${p.btn} ${p.btnPrimary}`} disabled={!!busy || missing.length > 0} style={{ whiteSpace: 'normal' }}>
+            {busy === 'send' ? 'Sending…' : missing.length ? 'Send' : `Send to ${emails.join(' and ')}`}
           </button>
         </div>
       </form>

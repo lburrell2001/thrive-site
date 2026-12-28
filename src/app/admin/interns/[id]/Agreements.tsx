@@ -10,11 +10,11 @@ import s from '../interns.module.css';
 import { apiSend, formatDate, formatMoneyCents } from '../../proposals/adminApi';
 import { useCrm } from '../../crm/CrmContext';
 import {
-  AGREEMENT_STATUS_LABEL, AGREEMENT_TYPES, FILE_MAX, FILE_TYPES, consentMissing, dallasDay,
+  AGREEMENT_STATUS_LABEL, SIGNER_LABEL, AGREEMENT_TYPES, FILE_MAX, FILE_TYPES, consentMissing, dallasDay,
   type AgreementStatus, type Intern, type InternAgreement, type InternPayment,
 } from '@/lib/interns';
 import { Dialog } from '../Dialog';
-import { CreateAgreement } from './CreateAgreement';
+import { CreateAgreement, sentText, type Sent } from './CreateAgreement';
 import { openInTab } from './openInTab';
 
 const PILL: Record<AgreementStatus, string> = { draft: w.pillMuted, sent: w.pillBlue, signed: w.pillClient, cancelled: w.pill };
@@ -32,6 +32,7 @@ export function Agreements({ intern, agreements, payments, reload }: { intern: I
   const { notify } = useCrm();
   const [writing, setWriting] = useState<InternAgreement | 'new' | null>(null);
   const [filing, setFiling] = useState<InternAgreement | 'new' | null>(null);
+  const [signing, setSigning] = useState<InternAgreement | null>(null);
   const [busy, setBusy] = useState(false);
   const base = `/api/interns/${intern.id}/agreements`;
 
@@ -41,7 +42,7 @@ export function Agreements({ intern, agreements, payments, reload }: { intern: I
     try { const done = await what(); if (done) { notify(done); await reload(); } } catch (e) { notify(e instanceof Error ? e.message : 'Could not do that', 'error'); }
     setBusy(false);
   }
-  const act = (a: InternAgreement, body: unknown) => apiSend<{ to?: string }>(`${base}/${a.id}`, 'POST', body);
+  const act = <T,>(a: InternAgreement, body: unknown) => apiSend<T>(`${base}/${a.id}`, 'POST', body);
   const open = (a: InternAgreement, which: 'original' | 'signed') => run(() => openInTab(async () => (await apiSend<{ url: string }>(`${base}/${a.id}`, 'POST', { action: 'open', which })).url));
 
   const small = `${p.btn} ${p.btnSmall}`;
@@ -60,12 +61,12 @@ export function Agreements({ intern, agreements, payments, reload }: { intern: I
       {agreements.length === 0 && <p className={w.empty}>No agreements yet.</p>}
       {agreements.map((a) => {
         const minor = a.for_minor || intern.is_minor;
-        const expired = a.status === 'sent' && !!a.link_expires_at && new Date(a.link_expires_at) < new Date();
+        const expired = a.status === 'sent' && !a.ready && !!a.link_expires_at && new Date(a.link_expires_at) < new Date();
         return (
           <div key={a.id} className={s.entry}>
             <div className={s.line}>
               <strong>{a.agreement_type}</strong>
-              <span className={`${w.pill} ${PILL[a.status]}`}>{AGREEMENT_STATUS_LABEL[a.status]}</span>
+              <span className={`${w.pill} ${a.ready ? w.pillProspect : PILL[a.status]}`}>{a.ready ? 'Your turn to sign' : AGREEMENT_STATUS_LABEL[a.status]}</span>
               {minor && a.status !== 'draft' && a.status !== 'cancelled' && (
                 <span className={`${w.pill} ${a.guardian_consent ? w.pillClient : w.pillProspect}`}>{a.guardian_consent ? 'Parent consent on file' : 'No parent consent yet'}</span>
               )}
@@ -74,13 +75,23 @@ export function Agreements({ intern, agreements, payments, reload }: { intern: I
             </div>
             <div className={`${w.muted} ${s.small}`}>
               {[
-                a.date_sent && `Sent ${formatDate(a.date_sent)}${a.recipient_email ? ` to ${a.recipient_email}${a.recipient_kind === 'guardian' ? ' (parent/guardian)' : ''}` : ''}`,
-                a.date_signed && `Signed ${formatDate(a.date_signed)}${a.signed_name ? ` online by ${a.signed_name}` : ''}`,
+                a.date_sent && `Sent ${formatDate(a.date_sent)}`,
+                a.date_signed && `Signed ${formatDate(a.date_signed)}`,
                 a.generated && a.fee_cents != null && (a.fee_cents ? formatMoneyCents(a.fee_cents) : 'Unpaid'),
                 a.generated && a.due_date && `Due ${formatDate(a.due_date)}`,
               ].filter(Boolean).join(' · ')}
             </div>
+            {a.signers.length > 0 && a.status !== 'draft' && (
+              <ul className={s.signers}>
+                {a.signers.map((x) => (
+                  <li key={x.kind}>{SIGNER_LABEL[x.kind]}: <strong>{x.name}</strong> · {x.signed_at ? `Signed ${formatDate(dallasDay(new Date(x.signed_at)))}`
+                    : a.status !== 'sent' ? 'Didn’t sign online' : x.emailed ? `Waiting · ${x.email}` : `Email didn’t send · ${x.email}`}</li>
+                ))}
+                <li>You: {a.signed_name ? <><strong>{a.signed_name}</strong> · Signed {formatDate(a.date_signed!)}</> : a.ready ? 'Ready for you to sign' : a.status === 'sent' ? 'You sign last' : 'Didn’t sign online'}</li>
+              </ul>
+            )}
             <div className={s.actions}>
+              {a.ready && <button type="button" className={`${small} ${p.btnPrimary}`} disabled={busy} onClick={() => setSigning(a)}>Sign it</button>}
               {a.status === 'draft' && <button type="button" className={`${small} ${p.btnPrimary}`} disabled={busy} onClick={() => setWriting(a)}>Open draft</button>}
               {a.has_file && <button type="button" className={`${small} ${p.btnPrimary}`} disabled={busy} onClick={() => void open(a, 'signed')}>View signed copy</button>}
               {a.has_pdf && <button type="button" className={small} disabled={busy} onClick={() => void open(a, 'original')}>View what was sent</button>}
@@ -89,11 +100,12 @@ export function Agreements({ intern, agreements, payments, reload }: { intern: I
               )}
               {a.status === 'sent' && a.generated && (
                 <>
+                  {!a.ready && <button type="button" className={small} disabled={busy} onClick={() => {
+                    const left = a.signers.filter((x) => !x.signed_at).map((x) => x.email).join(' and ');
+                    if (confirm(`Send it again to ${left}? The signing link works for another 30 days.`)) void run(async () => sentText(await act<Sent>(a, { action: 'send_again' })));
+                  }}>Send again</button>}
                   <button type="button" className={small} disabled={busy} onClick={() => {
-                    if (confirm(`Send it again to ${a.recipient_email}? The signing link works for another 30 days.`)) void run(async () => `Sent to ${(await act(a, { action: 'send_again' })).to}.`);
-                  }}>Send again</button>
-                  <button type="button" className={small} disabled={busy} onClick={() => {
-                    if (confirm('Cancel this agreement? Its signing link stops working. They aren’t told.')) void run(async () => { await act(a, { action: 'cancel' }); return 'Cancelled.'; });
+                    if (confirm('Cancel this agreement? The signing links stop working. They aren’t told.')) void run(async () => { await act(a, { action: 'cancel' }); return 'Cancelled.'; });
                   }}>Cancel it</button>
                 </>
               )}
@@ -109,11 +121,51 @@ export function Agreements({ intern, agreements, payments, reload }: { intern: I
         <CreateAgreement intern={intern} draft={writing === 'new' ? null : writing} agreements={agreements} payments={payments}
           onClose={() => { setWriting(null); void reload(); }} onDone={(m) => { setWriting(null); notify(m); void reload(); }} />
       )}
+      {signing && (
+        <SignDialog agreement={signing} onClose={() => { setSigning(null); void reload(); }} onView={() => void open(signing, 'original')}
+          onSign={async (name) => {
+            const { missed } = await act<{ missed: string[] }>(signing, { action: 'countersign', name });
+            setSigning(null);
+            notify(missed.length ? `Signed. The copy to ${missed.join(' and ')} didn’t send: open View signed copy and email it yourself.` : 'Signed. Everyone has the finished copy.', missed.length ? 'error' : undefined);
+            await reload();
+          }} />
+      )}
       {filing && (
         <FileForm intern={intern} agreement={filing === 'new' ? null : filing} base={base}
           onClose={() => { setFiling(null); void reload(); }} onDone={() => { setFiling(null); notify('Saved.'); void reload(); }} />
       )}
     </section>
+  );
+}
+
+/** Lauren's signature, once everyone else's is in. */
+function SignDialog({ agreement: a, onClose, onView, onSign }: { agreement: InternAgreement; onClose: () => void; onView: () => void; onSign: (name: string) => Promise<void> }) {
+  const [name, setName] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (busy) return;
+    setBusy(true); setError('');
+    try { await onSign(name.trim()); } catch (err) { setError(err instanceof Error ? err.message : 'Could not sign it'); setBusy(false); }
+  }
+  return (
+    <Dialog title="Sign The Agreement" onClose={() => { if (!busy) onClose(); }}>
+      <form onSubmit={submit}>
+        <ul className={s.signers} style={{ marginBottom: 16 }}>
+          {a.signers.map((x) => <li key={x.kind}>{SIGNER_LABEL[x.kind]}: <strong>{x.signed_name}</strong> · Signed {formatDate(dallasDay(new Date(x.signed_at!)))}</li>)}
+        </ul>
+        <label className={p.field}><span className={p.label}>Type your full name to sign for Thrive Creative Studio</span>
+          <input className={p.input} value={name} maxLength={160} autoComplete="name" required minLength={2} onChange={(e) => setName(e.target.value)} />
+          <span className={p.hint}>The finished copy is emailed to {a.signers.map((x) => x.email).join(' and ')}.</span></label>
+        {error && <p className={s.error} role="alert">{error}</p>}
+        <div className={s.actions} style={{ marginTop: 16 }}>
+          <button type="button" className={p.btn} disabled={busy} onClick={onView}>Read it first</button>
+          <button type="button" className={p.btn} disabled={busy} onClick={onClose}>Cancel</button>
+          <button type="submit" className={`${p.btn} ${p.btnPrimary}`} disabled={busy || name.trim().length < 2}>{busy ? 'Signing…' : 'Sign and send copies'}</button>
+        </div>
+      </form>
+    </Dialog>
   );
 }
 
