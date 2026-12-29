@@ -18,7 +18,7 @@ type Data = {
   topics: string[];
   days: { date: string; slots: string[] }[];
   projects: string[];
-  upcoming: { id: string; starts_at: string; ends_at: string; title: string; note: string | null; state: 'confirmed' | 'theirs' | 'waiting'; join_url: string | null; manage: string }[];
+  upcoming: { id: string; starts_at: string; ends_at: string; title: string; note: string | null; state: 'confirmed' | 'theirs' | 'waiting'; join_url: string | null; call_phone: string | null; manage: string }[];
 };
 
 /** A day, then one of its open times. */
@@ -66,12 +66,13 @@ function Request({ call, days, onDone }: { call: Data['upcoming'][number]; days:
       <div>
         <h2 className={s.h2}>Lauren Asked For A Call</h2>
         <p style={{ margin: '6px 0 0', fontSize: 16 }}><strong>{fullLabel(call.starts_at)}</strong> · {call.title}</p>
+        {call.call_phone && <p style={{ margin: '6px 0 0', fontSize: 15 }}>By phone: I’ll call you at {call.call_phone}.</p>}
         {call.note && <p className={s.muted} style={{ marginTop: 6, fontSize: 14, whiteSpace: 'pre-wrap' }}>{call.note}</p>}
       </div>
       {error && <p className={s.err}>{error}</p>}
       {!suggesting ? (
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
-          <button type="button" className={`${s.btn} ${s.btnPrimary}`} disabled={busy} onClick={() => void answer({ action: 'approve' }, `You’re booked for ${fullLabel(call.starts_at)}. The Teams invite is on its way to your email.`)}>
+          <button type="button" className={`${s.btn} ${s.btnPrimary}`} disabled={busy} onClick={() => void answer({ action: 'approve' }, `You’re booked for ${fullLabel(call.starts_at)}. ${call.call_phone ? `I’ll call you at ${call.call_phone}.` : 'The Teams invite is on its way to your email.'}`)}>
             {busy ? 'Saving…' : 'Accept'}
           </button>
           <button type="button" className={s.btn} disabled={busy} onClick={() => setSuggesting(true)}>Suggest Another Time</button>
@@ -153,7 +154,7 @@ export default function CallsPage() {
               <li key={b.id} className={s.file}>
                 <span>
                   <strong>{fullLabel(b.starts_at)}</strong><br />
-                  <span className={s.muted}>{b.title}{b.state === 'waiting' ? ' · Waiting for Lauren to confirm' : ''}</span>
+                  <span className={s.muted}>{b.title}{b.call_phone ? ` · Phone call, I’ll call ${b.call_phone}` : ''}{b.state === 'waiting' ? ' · Waiting for Lauren to confirm' : ''}</span>
                 </span>
                 <span style={{ display: 'flex', gap: 14, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                   {b.join_url && <a href={b.join_url} target="_blank" rel="noreferrer" style={{ fontSize: 14, whiteSpace: 'nowrap' }}>Join On Teams</a>}

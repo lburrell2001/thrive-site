@@ -1,7 +1,7 @@
 'use client';
 
-// On /book/<token> when Lauren asked for the call: Accept (the Teams invite
-// follows by email) or Suggest another time (one of her open booking times,
+// On /book/<token> when Lauren asked for the call: Accept (the Teams invite,
+// or a calendar invite for a phone call, follows by email) or Suggest another time (one of her open booking times,
 // with a note). POST /api/booking/<token>/respond.
 
 import { useEffect, useState } from 'react';
@@ -15,7 +15,7 @@ const dayParts = (iso: string) => {
 const timeLabel = (iso: string) => new Date(iso).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 const fullLabel = (iso: string) => new Date(iso).toLocaleString('en-US', { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 
-export default function RespondBox({ token }: { token: string }) {
+export default function RespondBox({ token, phone }: { token: string; /** Set when it's a phone call. */ phone: string | null }) {
   const [state, setState] = useState<'idle' | 'suggest' | 'accepted' | 'suggested'>('idle');
   const [busy, setBusy] = useState(false);
   const [days, setDays] = useState<Day[] | null>(null);
@@ -40,7 +40,7 @@ export default function RespondBox({ token }: { token: string }) {
     setError(j?.error ?? 'Something went wrong. Please try again.');
   }
 
-  if (state === 'accepted') return <p className={s.lede} role="status"><strong>You’re booked.</strong> The Microsoft Teams invite is on its way to your email.</p>;
+  if (state === 'accepted') return <p className={s.lede} role="status"><strong>You’re booked.</strong> {phone ? `Lauren will call you at ${phone}. The calendar invite is on its way to your email.` : 'The Microsoft Teams invite is on its way to your email.'}</p>;
   if (state === 'suggested') return <p className={s.lede} role="status"><strong>Sent.</strong> Lauren will confirm {slot ? fullLabel(slot) : 'your time'} or suggest another, and you’ll get an email either way.</p>;
 
   const day = days?.find((d) => d.date === date) ?? days?.[0] ?? null;

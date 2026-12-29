@@ -8,7 +8,8 @@
 //
 // Calls between Lauren and a client (093) go on when they're approved, as a
 // Teams meeting on Lauren's own calendar with them as an attendee, so Outlook
-// sends them the Teams invite (and the cancellation if it's called off).
+// sends them the Teams invite (and the cancellation if it's called off). A
+// phone call (100) goes on the same calendar with the number to call instead.
 
 import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -40,14 +41,14 @@ export async function addBookingToCalendar(
   booking: BookingRow,
   settings: BookingSettings,
   /** Teams meeting with them invited (approved client calls); returns its join link. */
-  opts: { teams?: boolean; title?: string } = {},
+  opts: { teams?: boolean; /** A phone call: the number to call, as shown. */ phone?: string; title?: string } = {},
 ): Promise<{ joinUrl: string | null; invited: boolean }> {
   const none = { joinUrl: null, invited: false };
   try {
     const conn = await loadConnection(db);
     // A Teams meeting is organised from Lauren's own calendar (a shared
     // mailbox has no Teams); else the calendar chosen in Settings → Booking.
-    const mailbox = opts.teams && conn && canWriteCalendar(conn, conn.account_email) ? conn.account_email : settings.calendar_mailbox;
+    const mailbox = (opts.teams || opts.phone) && conn && canWriteCalendar(conn, conn.account_email) ? conn.account_email : settings.calendar_mailbox;
     if (!mailbox) return none;
     if (!conn || !canWriteCalendar(conn, mailbox)) {
       console.error('[booking calendar] not added: reconnect Outlook with calendar access, or pick a connected mailbox');
@@ -55,11 +56,11 @@ export async function addBookingToCalendar(
     }
     const service = booking.service_slug ? (SERVICE_SEO as Record<string, { name: string } | undefined>)[booking.service_slug]?.name : null;
     const rows: [string, string | null | undefined][] = [
-      ['Name', booking.name], ['Email', booking.email], ['Phone', booking.phone], ['Company', booking.company],
-      ['Interested in', service], ['Notes', booking.notes], ['Meeting link', settings.meeting_link],
+      ['Name', booking.name], ['Email', booking.email], [opts.phone ? 'Call them at' : 'Phone', opts.phone ?? booking.phone], ['Company', booking.company],
+      ['Interested in', service], ['Notes', booking.notes], ['Meeting link', opts.phone ? null : settings.meeting_link],
     ];
     const body = [
-      `<p><strong>${esc(opts.title ?? settings.title)}</strong>${opts.teams ? '' : ', booked on thrivecreativestudios.org/book'}.</p>`,
+      `<p><strong>${esc(opts.title ?? settings.title)}</strong>${opts.teams || opts.phone ? '' : ', booked on thrivecreativestudios.org/book'}.</p>`,
       '<table>',
       ...rows.filter(([, v]) => v).map(([k, v]) => `<tr><td style="padding:2px 12px 2px 0;color:#6b6b6b">${k}</td><td>${esc(String(v)).replace(/\n/g, '<br>')}</td></tr>`),
       '</table>',
@@ -73,7 +74,7 @@ export async function addBookingToCalendar(
         body: { contentType: 'HTML', content: body },
         start: { dateTime: utc(booking.starts_at), timeZone: 'UTC' },
         end: { dateTime: utc(booking.ends_at), timeZone: 'UTC' },
-        location: !teams && settings.meeting_link ? { displayName: settings.meeting_link } : undefined,
+        location: opts.phone ? { displayName: `Phone: ${opts.phone}` } : !teams && settings.meeting_link ? { displayName: settings.meeting_link } : undefined,
         ...(teams ? {
           isOnlineMeeting: true,
           onlineMeetingProvider: 'teamsForBusiness',

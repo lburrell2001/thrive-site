@@ -73,6 +73,8 @@ export interface CrmCallRow {
   /** Booked calls (093): a request waiting on 'you' (they asked) or 'them' (you asked); the Teams link once confirmed. */
   waiting_on?: 'you' | 'them' | null;
   join_url?: string | null;
+  /** A phone call instead of Teams (100): `phone` is the number to call. */
+  by_phone?: boolean;
 }
 
 export interface CrmCallLog {

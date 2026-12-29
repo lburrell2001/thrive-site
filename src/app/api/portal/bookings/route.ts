@@ -13,6 +13,7 @@ import { z } from 'zod';
 import { requirePortalClient } from '@/lib/portalAuth';
 import { BookingError, availability, bookForContact } from '@/lib/booking';
 import { resolveSiteOrigin } from '@/lib/proposalUrls';
+import { formatPhone } from '@/lib/phone';
 import { allow } from '@/lib/rateLimit';
 
 const TOPICS = ['Project check-in', 'A question about my project', 'A new project idea', 'Something else'] as const;
@@ -24,12 +25,12 @@ const bookSchema = z.object({
   notes: z.string().trim().max(2000).optional(),
 });
 
-type Upcoming = { id: string; token: string; starts_at: string; ends_at: string; notes: string | null; status: string; requested_by?: string; teams_join_url?: string | null };
+type Upcoming = { id: string; token: string; starts_at: string; ends_at: string; notes: string | null; status: string; requested_by?: string; teams_join_url?: string | null; call_phone?: string | null };
 
 /** Their calls to come: confirmed ones and requests either way (093; confirmed only before it). */
 async function upcomingFor(db: Parameters<typeof availability>[0], contactId: string): Promise<{ data: Upcoming[] }> {
   const since = new Date().toISOString();
-  const r = await db.from('bookings').select('id, token, starts_at, ends_at, notes, status, requested_by, teams_join_url')
+  const r = await db.from('bookings').select('*')
     .eq('crm_contact_id', contactId).in('status', ['confirmed', 'pending']).gte('ends_at', since).order('starts_at');
   if (!r.error) return { data: (r.data ?? []) as Upcoming[] };
   const old = await db.from('bookings').select('id, token, starts_at, ends_at, notes, status')
@@ -67,6 +68,7 @@ export async function GET(req: Request) {
         // 'confirmed', 'theirs' (Lauren asked: accept or suggest a time) or 'waiting' (they asked: Lauren confirms).
         state: b.status === 'confirmed' ? 'confirmed' : b.requested_by === 'admin' ? 'theirs' : 'waiting',
         join_url: b.teams_join_url ?? null,
+        call_phone: b.call_phone ? formatPhone(b.call_phone) : null,
         manage: `${site}/book/${b.token}`,
       })),
   }, { headers: { 'Cache-Control': 'no-store' } });
@@ -98,6 +100,7 @@ export async function POST(req: Request) {
       title: projectName ? `${topic}: ${projectName}` : topic,
       notes: notes || null,
       deal_id: null,
+      call_phone: null,
       notify: true,
     }, resolveSiteOrigin(req), { kind: 'portal', clientId: auth.user.id, project: projectName });
     return NextResponse.json({ ok: true, starts_at: result.starts_at, pending: result.pending });

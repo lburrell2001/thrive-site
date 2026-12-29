@@ -16,6 +16,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { Resend } from 'resend';
 import { brandEmail, button as emailButton, paragraph, rows, signoff } from '@/lib/emailLayout';
 import { z } from 'zod';
+import { formatPhone, normalizePhone } from '@/lib/phone';
 import { attributionFor, type AttributionInput } from '@/lib/inquiryAttribution';
 import { SERVICE_SEO, type ServiceSlug } from '@/lib/serviceSeo';
 import { advanceLead } from '@/lib/leadPipeline';
@@ -406,6 +407,13 @@ export const adminBookSchema = z.object({
   title: z.string().trim().min(2).max(80),
   notes: z.string().trim().max(2000).optional().transform((v) => v || null),
   deal_id: z.string().uuid().nullish(),
+  /** The number to call, for a phone call; without one it's a Teams meeting (100). */
+  call_phone: z.string().trim().max(40).nullish().transform((v, ctx) => {
+    if (!v) return null;
+    const phone = normalizePhone(v);
+    if (!phone) ctx.addIssue({ code: 'custom', message: 'Check the phone number.' });
+    return phone;
+  }),
   /** Email them the request (and the confirmation once they accept). */
   notify: z.boolean(),
   /** Book even though it overlaps another booking or something on Outlook. */
@@ -480,6 +488,7 @@ export async function bookForContact(
   }
 
   const name = contact.name || contact.company || contact.email || 'Client';
+  const phone = input.call_phone ? formatPhone(input.call_phone) : null;
   const base = {
     token: randomBytes(24).toString('base64url'), starts_at: startsAt, ends_at: endsAt,
     name, email: contact.email ?? '', company: contact.company, phone: contact.phone,
@@ -487,7 +496,9 @@ export async function bookForContact(
     visitor_tz: settings.timezone, crm_contact_id: contact.id, crm_deal_id: dealId,
   };
   let { data: booking, error } = await db.from('bookings')
-    .insert({ ...base, ...PENDING_COLUMNS, requested_by: side, ...(counter ? { counter_of: counter.of } : {}) }).select('*').single();
+    .insert({ ...base, ...PENDING_COLUMNS, requested_by: side, ...(input.call_phone ? { call_phone: input.call_phone } : {}), ...(counter ? { counter_of: counter.of } : {}) }).select('*').single();
+  // Before 100 a phone call would quietly turn into a Teams one.
+  if (error && input.call_phone && error.message.includes('call_phone')) throw new BookingError('Phone calls need migration 100. Run it in Supabase, or pick Teams.');
   let legacy = false;
   if (error && (error.code === '23514' || error.code === '42703' || error.code === 'PGRST204')) {
     // Before 093: no requests yet, so book it straight away as before.
@@ -511,7 +522,7 @@ export async function bookForContact(
     contact_id: contact.id, deal_id: dealId, kind: 'note',
     body: side === 'client'
       ? `${counter ? 'Suggested another time' : 'Asked for a call'} from their portal: ${studioTime} (${input.duration_minutes} min), ${input.title}.${input.notes ? `\n\n${input.notes}` : ''}${counter?.note ? `\n\n${counter.note}` : ''}`
-      : `${counter ? 'Suggested another time' : 'Asked them for a call'}: ${studioTime} (${input.duration_minutes} min), ${input.title}. Waiting on them to accept.`,
+      : `${counter ? 'Suggested another time' : `Asked them for a ${phone ? 'phone call' : 'call'}`}: ${studioTime} (${input.duration_minutes} min), ${input.title}.${phone ? ` You’ll call ${phone}.` : ''} Waiting on them to accept.`,
   });
 
   const manage = `${site}/book/${booking.token}`;
@@ -528,12 +539,14 @@ export async function bookForContact(
             counter ? 'That time didn’t work for me, so here’s another one.' : `I’d like to set up a call: ${input.title}.`,
             ...(counter?.note ? [counter.note] : []),
             ...(input.notes ? [input.notes] : []),
-            'Accept it and you’ll get the Teams invite, or suggest a time that works better for you.',
+            phone
+              ? `It’s a phone call: I’ll call you at ${phone}. Accept it, or suggest a time that works better for you.`
+              : 'Accept it and you’ll get the Teams invite, or suggest a time that works better for you.',
           ],
           { href: manage, label: 'Accept or suggest a time' },
-          { details: [{ label: 'When', value: `${studioTime} (Central)` }, { label: 'How long', value: `${input.duration_minutes} minutes` }], toClient: true },
+          { details: [{ label: 'When', value: `${studioTime} (Central)` }, { label: 'How long', value: `${input.duration_minutes} minutes` }, ...(phone ? [{ label: 'Where', value: `By phone, I’ll call ${phone}` }] : [])], toClient: true },
         ),
-        `${input.title} on ${studioTime} (Central), ${input.duration_minutes} minutes.\n\nAccept or suggest another time: ${manage}`,
+        `${input.title} on ${studioTime} (Central), ${input.duration_minutes} minutes.${phone ? ` It's a phone call: I'll call you at ${phone}.` : ''}\n\nAccept or suggest another time: ${manage}`,
       );
     }
   } else {
@@ -549,7 +562,9 @@ export async function bookForContact(
               `About: ${input.title}`,
               counter?.note ? `Their note: ${counter.note}` : '',
               input.notes ? `Their note: ${input.notes}` : '',
-              'Approve it (it goes on your calendar with a Teams invite to them) or suggest another time.',
+              phone
+                ? `It’s a phone call: you’ll call ${phone}. Approve it (it goes on your calendar) or suggest another time.`
+                : 'Approve it (it goes on your calendar with a Teams invite to them) or suggest another time.',
             ].filter(Boolean), { href: link, label: 'Approve or suggest a time' }),
             `${name} ${counter ? 'suggested' : 'asked for'} a call: ${studioTime}, ${input.title}${input.notes ? `\n\n${input.notes}` : ''}\n\nApprove or suggest another time: ${link}`,
           )
@@ -560,7 +575,7 @@ export async function bookForContact(
             contact.email,
             `Call requested: ${studioTime}`,
             emailHtml('Got it, I’ll confirm soon', [
-              `You asked for ${input.title} on ${studioTime} (Central). I’ll confirm it, or suggest another time, and you’ll get the Teams invite once it’s set.`,
+              `You asked for ${input.title} on ${studioTime} (Central). I’ll confirm it, or suggest another time${phone ? `. It’s a phone call: I’ll call you at ${phone}.` : ', and you’ll get the Teams invite once it’s set.'}`,
             ], { href: manage, label: 'See or cancel the request' }, { toClient: true }),
             `You asked for ${input.title} on ${studioTime} (Central). I'll confirm soon. See or cancel: ${manage}`,
           )
@@ -573,10 +588,10 @@ export async function bookForContact(
 type BookingRecord = Record<string, unknown> & {
   id: string; token: string; starts_at: string; ends_at: string; name: string; email: string; company: string | null; phone: string | null;
   notes: string | null; crm_contact_id: string | null; crm_deal_id: string | null; status: string; requested_by?: string;
-  service_slug: string | null; teams_join_url?: string | null;
+  service_slug: string | null; teams_join_url?: string | null; call_phone?: string | null;
 };
 
-/** Approved: a Teams meeting on Lauren's calendar with them invited, a task, and both told. */
+/** Approved: a Teams meeting on Lauren's calendar with them invited (or a plain event with their number, for a phone call), a task, and both told. */
 async function confirmBooking(db: SupabaseClient, booking: BookingRecord, site: string, approvedBy: Side, opts: { notify?: boolean; legacy?: boolean } = {}) {
   const settings = await loadSettings(db);
   const title = firstLine(booking.notes);
@@ -602,10 +617,11 @@ async function confirmBooking(db: SupabaseClient, booking: BookingRecord, site: 
   }
   await advanceLead(db, booking.crm_deal_id, 'call');
 
-  // Teams meeting with them invited, when they have an email.
-  const cal = await addBookingToCalendar(db, booking, settings, { teams: true, title });
-  const join = cal.joinUrl ?? settings.meeting_link;
-  const where = cal.joinUrl ? 'Microsoft Teams (the invite is in your email)' : settings.meeting_link ?? settings.meeting_note;
+  // Teams meeting with them invited, when they have an email. A phone call has no link of any kind.
+  const phone = booking.call_phone ? formatPhone(booking.call_phone) : null;
+  const cal = await addBookingToCalendar(db, booking, settings, phone ? { phone, title } : { teams: true, title });
+  const join = phone ? null : cal.joinUrl ?? settings.meeting_link;
+  const where = phone ? `By phone, I’ll call you at ${phone}` : cal.joinUrl ? 'Microsoft Teams (the invite is in your email)' : settings.meeting_link ?? settings.meeting_note;
   const manage = `${site}/book/${booking.token}`;
   const clientId = await portalClientOf(db, booking.crm_contact_id);
   await portalActivity(db, clientId, `Call confirmed: ${title}, ${studioTime}`);
@@ -618,24 +634,24 @@ async function confirmBooking(db: SupabaseClient, booking: BookingRecord, site: 
           `Confirmed: ${title} on ${studioTime}`,
           emailHtml(first ? `You’re booked, ${first}!` : 'You’re booked!', [
             `${title} with Lauren at Thrive Creative Studios.`,
-            cal.invited ? 'The Microsoft Teams invite is on its way from my calendar. Accept it to add the call to yours.' : 'The calendar invite is attached.',
+            phone ? `It’s a phone call: I’ll call you at ${phone}. The calendar invite is attached.` : cal.invited ? 'The Microsoft Teams invite is on its way from my calendar. Accept it to add the call to yours.' : 'The calendar invite is attached.',
             'If something comes up, you can cancel or ask for a new time below.',
           ], join ? { href: join, label: cal.joinUrl ? 'Join on Teams' : 'Meeting link' } : { href: manage, label: 'Cancel or rebook' },
           { details: [{ label: 'When', value: `${studioTime} (Central)` }, { label: 'Where', value: where }, { label: 'Change it', value: manage }], toClient: true }),
           `Confirmed: ${title}\nWhen: ${studioTime} (Central)\nWhere: ${where}${join ? `\nJoin: ${join}` : ''}\n\nCancel or rebook: ${manage}`,
           // Outlook sends the Teams invite; otherwise attach the site's own.
-          cal.invited ? undefined : ics(booking, `${title} — Thrive Creative Studios`, `${title} with Lauren at Thrive Creative Studios.\n${where}\n\nCancel or rebook: ${manage}`, join ?? null),
+          cal.invited ? undefined : ics(booking, `${title} — Thrive Creative Studios`, `${title} with Lauren at Thrive Creative Studios.\n${where}\n\nCancel or rebook: ${manage}`, phone ? `Phone: ${phone}` : join ?? null),
         )
       : Promise.resolve(),
     approvedBy === 'client'
       ? Promise.all([
           process.env.CONTACT_NOTIFY_TO
             ? sendEmail(process.env.CONTACT_NOTIFY_TO, `Call accepted: ${booking.name} — ${studioTime}`,
-                emailHtml('They accepted the call', [`${booking.name} accepted ${title} on ${studioTime}.`, cal.joinUrl ? 'It’s on your Outlook calendar as a Teams meeting with them invited.' : 'It’s on your calendar.'],
+                emailHtml('They accepted the call', [`${booking.name} accepted ${title} on ${studioTime}.`, phone ? `It’s a phone call: call them at ${phone}. It’s on your calendar.` : cal.joinUrl ? 'It’s on your Outlook calendar as a Teams meeting with them invited.' : 'It’s on your calendar.'],
                   booking.crm_contact_id ? { href: `${site}/admin?contact=${booking.crm_contact_id}`, label: 'Open them' } : undefined),
-                `${booking.name} accepted ${title} on ${studioTime}.`)
+                `${booking.name} accepted ${title} on ${studioTime}.${phone ? ` Call them at ${phone}.` : ''}`)
             : Promise.resolve(),
-          textAgency(`${booking.name} accepted the call: ${title}, ${studioTime}`),
+          textAgency(`${booking.name} accepted the call: ${title}, ${studioTime}${phone ? `. Call ${phone}` : ''}`),
         ])
       : Promise.resolve(),
   ]);
@@ -678,6 +694,7 @@ export async function respondToBooking(
       title: firstLine(booking.notes),
       notes: restOf(booking.notes),
       deal_id: booking.crm_deal_id,
+      call_phone: booking.call_phone ?? null,
       notify: true,
     }, site, who === 'admin' ? { kind: 'admin' } : { kind: 'portal', clientId: null, project: null }, { of: booking.id, note: answer.note || null });
   } catch (e) {

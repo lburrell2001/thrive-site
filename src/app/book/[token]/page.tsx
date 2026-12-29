@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import Shell from '../../_site/Shell';
 import { serviceClient } from '@/lib/adminAuth';
 import { describeTime } from '@/lib/bookingTime';
+import { formatPhone } from '@/lib/phone';
 import CancelButton from './CancelButton';
 import RespondBox from './RespondBox';
 import s from '../book.module.css';
@@ -24,9 +25,9 @@ export default async function ManageBooking({ params }: Props) {
 
   const db = serviceClient();
   // Requests (093): who asked, the Teams link, and the time suggested instead of a declined one.
-  type Row = { id: string; starts_at: string; ends_at: string; status: string; visitor_tz: string | null; name: string; notes: string | null; requested_by?: string; teams_join_url?: string | null };
+  type Row = { id: string; starts_at: string; ends_at: string; status: string; visitor_tz: string | null; name: string; notes: string | null; requested_by?: string; teams_join_url?: string | null; call_phone?: string | null };
   let { data: booking } = await db.from('bookings')
-    .select('id, starts_at, ends_at, status, visitor_tz, name, notes, requested_by, teams_join_url')
+    .select('*')
     .eq('token', token).maybeSingle<Row>();
   if (!booking) ({ data: booking } = await db.from('bookings').select('id, starts_at, ends_at, status, visitor_tz, name, notes').eq('token', token).maybeSingle<Row>());
   if (!booking) notFound();
@@ -38,6 +39,8 @@ export default async function ManageBooking({ params }: Props) {
   const minutes = Math.round((Date.parse(booking.ends_at) - Date.parse(booking.starts_at)) / 60_000);
 
   const when = describeTime(booking.starts_at, booking.visitor_tz ?? 'America/Chicago');
+  // A phone call instead of Teams (100).
+  const phone = booking.call_phone ? formatPhone(booking.call_phone) : null;
   const past = hasPassed(booking.starts_at);
 
   return (
@@ -66,16 +69,17 @@ export default async function ManageBooking({ params }: Props) {
             <p className={s.lede}>{booking.status === 'pending' ? 'This request has passed.' : 'This call has already happened.'}</p>
           ) : booking.status === 'pending' && booking.requested_by === 'admin' ? (
             <>
-              <p className={s.lede}>Lauren would like to talk. Accept and you’ll get the Microsoft Teams invite, or suggest a time that works better.</p>
-              <RespondBox token={token} />
+              <p className={s.lede}>{phone ? `Lauren would like to talk by phone, and will call you at ${phone}. Accept, or suggest a time that works better.` : 'Lauren would like to talk. Accept and you’ll get the Microsoft Teams invite, or suggest a time that works better.'}</p>
+              <RespondBox token={token} phone={phone} />
             </>
           ) : booking.status === 'pending' ? (
             <>
-              <p className={s.lede}>Lauren will confirm this time or suggest another, and you’ll get the Microsoft Teams invite by email once it’s set.</p>
+              <p className={s.lede}>{phone ? `Lauren will confirm this time or suggest another. It’s a phone call, to ${phone}.` : 'Lauren will confirm this time or suggest another, and you’ll get the Microsoft Teams invite by email once it’s set.'}</p>
               <CancelButton token={token} label="Cancel the request" />
             </>
           ) : (
             <>
+              {phone && <p className={s.lede}>It’s a phone call: Lauren will call you at <strong>{phone}</strong>.</p>}
               {booking.teams_join_url && <p className={s.lede}><a href={booking.teams_join_url} target="_blank" rel="noreferrer"><strong>Join on Microsoft Teams →</strong></a></p>}
               <p className={s.lede}>Need a different time? Cancel this one, then pick a new slot.</p>
               <CancelButton token={token} />

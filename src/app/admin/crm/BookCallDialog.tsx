@@ -2,7 +2,8 @@
 
 // Ask someone already in the CRM (a client, lead, prospect or contact) for a
 // call: it's a request (093) they accept or answer with another time; once
-// accepted it's a Teams meeting on your Outlook calendar with them invited. Pick them (or open it from their panel), a topic, a time (one of
+// accepted it's a Teams meeting on your Outlook calendar with them invited, or a
+// phone call (100) with the number to call. Pick them (or open it from their panel), a topic, a time (one of
 // your open booking slots, or any time), how long, and whether to email them
 // the invite. POST /api/bookings/book → bookForContact(): it's on your Outlook
 // calendar, the Calls page, their timeline and a task on the day; their email
@@ -14,7 +15,7 @@ import s from './crm.module.css';
 import { useCrm } from './CrmContext';
 import { lifecycleOf } from './shared';
 import { adminHeaders } from '@/lib/adminSession';
-import { formatPhone } from '@/lib/phone';
+import { formatPhone, normalizePhone } from '@/lib/phone';
 
 export type Day = { date: string; slots: string[] };
 
@@ -49,6 +50,10 @@ export function BookCallDialog({ contactId: given, onClose, onBooked }: {
   const [slot, setSlot] = useState<string | null>(null);
   const [other, setOther] = useState(false);
   const [at, setAt] = useState(soon);
+  const [byPhone, setByPhone] = useState(false);
+  const [typedPhone, setPhone] = useState<string | null>(null);
+  const phone = typedPhone ?? formatPhone(person?.phone);
+  const phoneOk = !byPhone || Boolean(normalizePhone(phone));
   const [notes, setNotes] = useState('');
   const [notifyState, setNotify] = useState<boolean | null>(null);
   const notify = notifyState ?? Boolean(person?.email);
@@ -92,12 +97,12 @@ export function BookCallDialog({ contactId: given, onClose, onBooked }: {
       const res = await fetch('/api/bookings/book', {
         method: 'POST',
         headers: { ...(await adminHeaders()), 'Content-Type': 'application/json' },
-        body: JSON.stringify({ contact_id: person.id, starts_at: startsAt, duration_minutes: minutes ?? 30, title: topic, notes, notify, force }),
+        body: JSON.stringify({ contact_id: person.id, starts_at: startsAt, duration_minutes: minutes ?? 30, title: topic, notes, call_phone: byPhone ? phone : null, notify, force }),
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) { setError(j.error ?? 'Could not book the call'); setClashOn(j.clash ? `${startsAt}|${minutes}` : null); setBusy(false); return; }
       onBooked(j.data.pending
-        ? `Asked ${person.name || person.email} for ${j.data.studioTime}.${notify ? ' They’ll get an email to accept or suggest another time.' : ''} Once they accept it goes on your calendar with a Teams invite.`
+        ? `Asked ${person.name || person.email} for ${j.data.studioTime}.${notify ? ' They’ll get an email to accept or suggest another time.' : ''} Once they accept it goes on your calendar ${byPhone ? `as a phone call to ${phone}` : 'with a Teams invite'}.`
         : `Booked: ${topic} with ${person.name || person.email}, ${j.data.studioTime}${notify ? '. Invite emailed.' : '.'}`);
       onClose();
     } catch (e) {
@@ -180,6 +185,22 @@ export function BookCallDialog({ contactId: given, onClose, onBooked }: {
               </div>
             </div>
 
+            <div>
+              <span className={s.miniLabel}>Where?</span>
+              <div className={s.kindPicker} style={{ margin: 0 }} role="group" aria-label="Where">
+                {([[false, 'Teams'], [true, 'Phone']] as const).map(([v, label]) => (
+                  <button key={label} type="button" className={`${p.filterChip} ${byPhone === v ? p.filterChipOn : ''}`} aria-pressed={byPhone === v} onClick={() => setByPhone(v)}>{label}</button>
+                ))}
+              </div>
+              {byPhone && (
+                <label style={{ display: 'block', marginTop: 10 }}>
+                  <span className={s.miniLabel}>Number you’ll call (just for this call)</span>
+                  <input className={p.input} type="tel" value={phone} maxLength={40} onChange={(e) => setPhone(e.target.value)} placeholder="(806) 555-0100" aria-invalid={!phoneOk} />
+                  {!phoneOk && <span className={s.eventMeta} style={{ display: 'block', marginTop: 4 }}>{phone.trim() ? 'That doesn’t look like a full phone number.' : 'No number saved for them. Add one to ask for a phone call.'}</span>}
+                </label>
+              )}
+            </div>
+
             <label>
               <span className={s.miniLabel}>Agenda or note (optional, it’s in their email)</span>
               <textarea className={p.textarea} style={{ minHeight: 70 }} value={notes} onChange={(e) => setNotes(e.target.value)} maxLength={2000}
@@ -193,11 +214,11 @@ export function BookCallDialog({ contactId: given, onClose, onBooked }: {
 
             {error && <p style={{ color: 'var(--a-danger)', fontSize: 13.5, margin: 0 }}>{error}</p>}
             <div className={s.modalActions} style={{ marginTop: 0 }}>
-              {!given && <button type="button" className={p.btn} disabled={busy} onClick={() => setContactId('')}>← Someone else</button>}
+              {!given && <button type="button" className={p.btn} disabled={busy} onClick={() => { setContactId(''); setPhone(null); }}>← Someone else</button>}
               <button type="button" className={p.btn} disabled={busy} onClick={onClose}>Cancel</button>
               {clashOn === `${startsAt}|${minutes}`
-                ? <button type="button" className={`${p.btn} ${p.btnPrimary}`} disabled={busy} onClick={() => void book(true)}>Book anyway</button>
-                : <button type="button" className={`${p.btn} ${p.btnPrimary}`} disabled={busy || !startsAt || !topic.trim()} onClick={() => void book()}>{busy ? 'Sending…' : 'Ask them for this time'}</button>}
+                ? <button type="button" className={`${p.btn} ${p.btnPrimary}`} disabled={busy || !phoneOk} onClick={() => void book(true)}>Book anyway</button>
+                : <button type="button" className={`${p.btn} ${p.btnPrimary}`} disabled={busy || !startsAt || !topic.trim() || !phoneOk} onClick={() => void book()}>{busy ? 'Sending…' : 'Ask them for this time'}</button>}
             </div>
           </div>
         )}

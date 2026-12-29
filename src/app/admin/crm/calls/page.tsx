@@ -87,7 +87,7 @@ export default function CallsPage() {
     setApproving(c.booking_id);
     try {
       await apiSend(`/api/bookings/${c.booking_id}/respond`, 'POST', { action: 'approve' });
-      notify(`Confirmed with ${c.contact_name}. It’s on your calendar and the Teams invite is on its way to them.`);
+      notify(`Confirmed with ${c.contact_name}. ${c.by_phone ? `It’s on your calendar: call ${formatPhone(c.phone)}.` : 'It’s on your calendar and the Teams invite is on its way to them.'}`);
       refresh();
     } catch (e) {
       notify(e instanceof Error ? e.message : 'Could not approve', 'error');
@@ -198,7 +198,7 @@ export default function CallsPage() {
                     {c.meeting.join_url && <> · <a href={c.meeting.join_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>Join</a></>}
                   </p>
                 ) : (
-                  <p className={w.itemSub}>{[c.phone && formatPhone(c.phone), c.deal_title].filter(Boolean).join(' · ') || 'Booked through the website'}</p>
+                  <p className={w.itemSub}>{[c.by_phone && 'Phone call', c.phone && formatPhone(c.phone), c.deal_title].filter(Boolean).join(' · ') || 'Booked through the website'}</p>
                 )}
                 {c.body && <p className={w.itemQuote}>{c.body}</p>}
               </div>

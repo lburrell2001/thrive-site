@@ -229,7 +229,7 @@ export default function AdminHome() {
           { id: 'pay-over-time', title: 'Pay over time — set up the plan', count: plans.length, hot: true, note: 'They accepted and chose to pay over time. Set the payments and send the invoice from the estimate.' },
           { id: 'portal-accepted', title: 'Accepted — set up their portal', count: accepted.length, hot: true, note: 'They said yes without a login. One click makes their portal, project and invoice, and emails them.' },
           { id: 'portal-setup', title: 'Set up the portal', count: setups.length, hot: true, note: 'New clients: invite, questionnaires, estimate or invoice, milestones' },
-          { id: 'call-requests', title: 'Call requests', count: d.callRequests?.length ?? 0, hot: true, link: { href: '/admin/crm/calls', label: 'Calls' }, note: 'Approve to send them the Teams invite, or suggest another time' },
+          { id: 'call-requests', title: 'Call requests', count: d.callRequests?.length ?? 0, hot: true, link: { href: '/admin/crm/calls', label: 'Calls' }, note: 'Approve to confirm it with them, or suggest another time' },
           { id: 'follow-ups', title: 'Follow-ups', count: d.followUps.length, hot: overdue > 0 },
           { id: 'inquiries', title: 'New inquiries', count: d.newInquiries.length, hot: true },
           { id: 'signatures', title: 'Waiting on a signature', count: d.proposalsAwaiting.length, link: { href: '/admin/crm/proposals', label: 'Proposals' } },
