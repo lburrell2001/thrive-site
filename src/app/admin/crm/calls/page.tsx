@@ -81,6 +81,8 @@ export default function CallsPage() {
 
   // A call request from them (093): approve → Teams meeting on your calendar, invite to them.
   const [suggesting, setSuggesting] = useState<CrmCallRow | null>(null);
+  // A booked call (or a request of yours they haven't answered) getting a new time.
+  const [moving, setMoving] = useState<CrmCallRow | null>(null);
   const [approving, setApproving] = useState<string | null>(null);
   async function approve(c: CrmCallRow) {
     if (!c.booking_id) return;
@@ -173,7 +175,13 @@ export default function CallsPage() {
                       <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => setSuggesting(c)}>Suggest another time</button>
                     </>
                   ) : (
-                    <button type="button" className={`${p.btn} ${p.btnSmall} ${p.btnDanger}`} onClick={() => void cancelBooking(c)}>Withdraw</button>
+                    <>
+                      <button type="button" className={`${p.btn} ${p.btnSmall} ${p.btnPrimary}`} disabled={approving === c.booking_id} onClick={() => void approve(c)}>
+                        {approving === c.booking_id ? 'Booking…' : 'Book it'}
+                      </button>
+                      <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => setMoving(c)}>Change time</button>
+                      <button type="button" className={`${p.btn} ${p.btnSmall} ${p.btnDanger}`} onClick={() => void cancelBooking(c)}>Withdraw</button>
+                    </>
                   )}
                 </span>
               </span>
@@ -188,7 +196,7 @@ export default function CallsPage() {
           {log.upcoming.map((c) => (
             <div key={c.key} className={w.item} role="button" tabIndex={0} style={{ cursor: c.contact_id ? 'pointer' : undefined }}
               onClick={() => c.contact_id && openContact(c.contact_id, c.deal_id)}
-              onKeyDown={(e) => { if (e.key === 'Enter' && c.contact_id) openContact(c.contact_id, c.deal_id); }}>
+              onKeyDown={(e) => { if (e.key === 'Enter' && e.target === e.currentTarget && c.contact_id) openContact(c.contact_id, c.deal_id); }}>
               <span className={w.avatar} style={{ background: avatarColor(c.contact_id ?? c.key) }}>{initials(c.contact_name)}</span>
               <div className={w.itemMain}>
                 <p className={w.itemTitle}>{c.contact_name}{c.company ? <span className={w.muted}> · {c.company}</span> : null}</p>
@@ -205,7 +213,10 @@ export default function CallsPage() {
               <span style={{ display: 'grid', gap: 6, justifyItems: 'end' }}>
                 <span className={w.itemWhen}>{when(c.at)}</span>
                 {c.booking_id && (
-                  <button type="button" className={`${p.btn} ${p.btnSmall} ${p.btnDanger}`} onClick={(e) => { e.stopPropagation(); void cancelBooking(c); }}>Cancel</button>
+                  <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }} onClick={(e) => e.stopPropagation()}>
+                    <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => setMoving(c)}>Change time</button>
+                    <button type="button" className={`${p.btn} ${p.btnSmall} ${p.btnDanger}`} onClick={() => void cancelBooking(c)}>Cancel</button>
+                  </span>
                 )}
                 {c.join_url && <a className={`${p.btn} ${p.btnSmall}`} href={c.join_url} target="_blank" rel="noreferrer" onClick={(e) => e.stopPropagation()}>Join on Teams</a>}
                 {c.meeting && <MeetingLink eventId={c.meeting.id} contactId={c.contact_id} matchedBy={c.meeting.matched_by} onDone={refresh} />}
@@ -262,6 +273,10 @@ export default function CallsPage() {
       {suggesting?.booking_id && (
         <SuggestTimeDialog bookingId={suggesting.booking_id} name={suggesting.contact_name}
           onClose={() => setSuggesting(null)} onDone={(m) => { notify(m); refresh(); }} />
+      )}
+      {moving?.booking_id && (
+        <SuggestTimeDialog bookingId={moving.booking_id} name={moving.contact_name} move={moving.at}
+          onClose={() => setMoving(null)} onDone={(m) => { notify(m); refresh(); }} />
       )}
       {booking && <BookCallDialog onClose={() => setBooking(false)} onBooked={(message) => { notify(message); refresh(); }} />}
       {logging && contacts && (

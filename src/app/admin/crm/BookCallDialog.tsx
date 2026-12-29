@@ -1,13 +1,13 @@
 'use client';
 
-// Ask someone already in the CRM (a client, lead, prospect or contact) for a
-// call: it's a request (093) they accept or answer with another time; once
-// accepted it's a Teams meeting on your Outlook calendar with them invited, or a
+// Book a call with someone already in the CRM (a client, lead, prospect or
+// contact). It's booked at once (they can move it to another open time or
+// cancel): a Teams meeting on your Outlook calendar with them invited, or a
 // phone call (100) with the number to call. Pick them (or open it from their panel), a topic, a time (one of
 // your open booking slots, or any time), how long, and whether to email them
 // the invite. POST /api/bookings/book → bookForContact(): it's on your Outlook
 // calendar, the Calls page, their timeline and a task on the day; their email
-// has the calendar invite and a cancel-or-rebook link.
+// has the calendar invite and a change-or-cancel link.
 
 import { useEffect, useMemo, useState } from 'react';
 import p from '../proposals/proposals.module.css';
@@ -101,9 +101,7 @@ export function BookCallDialog({ contactId: given, onClose, onBooked }: {
       });
       const j = await res.json().catch(() => ({}));
       if (!res.ok) { setError(j.error ?? 'Could not book the call'); setClashOn(j.clash ? `${startsAt}|${minutes}` : null); setBusy(false); return; }
-      onBooked(j.data.pending
-        ? `Asked ${person.name || person.email} for ${j.data.studioTime}.${notify ? ' They’ll get an email to accept or suggest another time.' : ''} Once they accept it goes on your calendar ${byPhone ? `as a phone call to ${phone}` : 'with a Teams invite'}.`
-        : `Booked: ${topic} with ${person.name || person.email}, ${j.data.studioTime}${notify ? '. Invite emailed.' : '.'}`);
+      onBooked(`Booked: ${topic} with ${person.name || person.email}, ${j.data.studioTime}.${notify ? ' Invite emailed; they can change the time or cancel from it.' : ''}`);
       onClose();
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not book the call');
@@ -196,7 +194,7 @@ export function BookCallDialog({ contactId: given, onClose, onBooked }: {
                 <label style={{ display: 'block', marginTop: 10 }}>
                   <span className={s.miniLabel}>Number you’ll call (just for this call)</span>
                   <input className={p.input} type="tel" value={phone} maxLength={40} onChange={(e) => setPhone(e.target.value)} placeholder="(806) 555-0100" aria-invalid={!phoneOk} />
-                  {!phoneOk && <span className={s.eventMeta} style={{ display: 'block', marginTop: 4 }}>{phone.trim() ? 'That doesn’t look like a full phone number.' : 'No number saved for them. Add one to ask for a phone call.'}</span>}
+                  {!phoneOk && <span className={s.eventMeta} style={{ display: 'block', marginTop: 4 }}>{phone.trim() ? 'That doesn’t look like a full phone number.' : 'No number saved for them. Add one to book a phone call.'}</span>}
                 </label>
               )}
             </div>
@@ -209,7 +207,7 @@ export function BookCallDialog({ contactId: given, onClose, onBooked }: {
 
             <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 14 }}>
               <input type="checkbox" checked={notify} disabled={!person.email} onChange={(e) => setNotify(e.target.checked)} />
-              {person.email ? `Email them to accept or suggest another time (${person.email})` : 'No email saved, so they can’t be asked by email. Add one under Details.'}
+              {person.email ? `Email them the invite, with a link to change the time or cancel (${person.email})` : 'No email saved, so they won’t get an invite. Add one under Details.'}
             </label>
 
             {error && <p style={{ color: 'var(--a-danger)', fontSize: 13.5, margin: 0 }}>{error}</p>}
@@ -218,7 +216,7 @@ export function BookCallDialog({ contactId: given, onClose, onBooked }: {
               <button type="button" className={p.btn} disabled={busy} onClick={onClose}>Cancel</button>
               {clashOn === `${startsAt}|${minutes}`
                 ? <button type="button" className={`${p.btn} ${p.btnPrimary}`} disabled={busy || !phoneOk} onClick={() => void book(true)}>Book anyway</button>
-                : <button type="button" className={`${p.btn} ${p.btnPrimary}`} disabled={busy || !startsAt || !topic.trim() || !phoneOk} onClick={() => void book()}>{busy ? 'Sending…' : 'Ask them for this time'}</button>}
+                : <button type="button" className={`${p.btn} ${p.btnPrimary}`} disabled={busy || !startsAt || !topic.trim() || !phoneOk} onClick={() => void book()}>{busy ? 'Booking…' : 'Book it'}</button>}
             </div>
           </div>
         )}

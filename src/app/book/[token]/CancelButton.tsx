@@ -24,10 +24,10 @@ export default function CancelButton({ token, label = 'Cancel this call' }: { to
     return <p className={s.lede} role="status">Cancelled. <Link href="/book">Pick a new time →</Link></p>;
   }
   return (
-    <div className={s.form}>
+    <div className={s.form} style={{ marginTop: 14 }}>
       {error && <p className={s.error} role="alert">{error}</p>}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
-        <button type="button" className={s.submit} onClick={cancel} disabled={state === 'working'}>
+        <button type="button" className={s.submit} style={{ background: '#fff', color: '#141414', border: '2px solid #141414' }} onClick={cancel} disabled={state === 'working'}>
           {state === 'working' ? 'Cancelling…' : label}
         </button>
       </div>

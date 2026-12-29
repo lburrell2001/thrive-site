@@ -41,7 +41,7 @@ export async function addBookingToCalendar(
   booking: BookingRow,
   settings: BookingSettings,
   /** Teams meeting with them invited (approved client calls); returns its join link. */
-  opts: { teams?: boolean; /** A phone call: the number to call, as shown. */ phone?: string; title?: string } = {},
+  opts: { teams?: boolean; /** A phone call: the number to call, as shown. */ phone?: string; title?: string; /** false: don't have Outlook invite them. */ invite?: boolean } = {},
 ): Promise<{ joinUrl: string | null; invited: boolean }> {
   const none = { joinUrl: null, invited: false };
   try {
@@ -78,7 +78,7 @@ export async function addBookingToCalendar(
         ...(teams ? {
           isOnlineMeeting: true,
           onlineMeetingProvider: 'teamsForBusiness',
-          attendees: [{ emailAddress: { address: booking.email, name: booking.name }, type: 'required' }],
+          ...(opts.invite === false ? {} : { attendees: [{ emailAddress: { address: booking.email, name: booking.name }, type: 'required' }] }),
         } : {}),
         showAs: 'busy',
         isReminderOn: true,
@@ -89,10 +89,35 @@ export async function addBookingToCalendar(
     const joinUrl = event.onlineMeeting?.joinUrl ?? null;
     await db.from('bookings').update({ outlook_event_id: event.id, outlook_mailbox: mailbox }).eq('id', booking.id);
     if (joinUrl) await db.from('bookings').update({ teams_join_url: joinUrl }).eq('id', booking.id).then(() => undefined, () => undefined);
-    return { joinUrl, invited: teams };
+    return { joinUrl, invited: teams && opts.invite !== false };
   } catch (e) {
     console.error('[booking calendar] add failed', e);
     return none;
+  }
+}
+
+/**
+ * The call has a new time: move its event (Outlook sends anyone invited the
+ * update; the Teams link stays the same). True when Outlook has the new time,
+ * or when the call was never on a calendar.
+ */
+export async function moveBookingOnCalendar(db: SupabaseClient, booking: { starts_at: string; ends_at: string; outlook_event_id?: unknown; outlook_mailbox?: unknown }): Promise<boolean> {
+  const id = booking.outlook_event_id as string | null | undefined;
+  const mailbox = booking.outlook_mailbox as string | null | undefined;
+  if (!id || !mailbox) return true;
+  try {
+    const conn = await loadConnection(db);
+    if (!conn) return false;
+    await graph(db, `${mailboxPath(conn, mailbox)}/events/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ start: { dateTime: utc(booking.starts_at), timeZone: 'UTC' }, end: { dateTime: utc(booking.ends_at), timeZone: 'UTC' } }),
+    });
+    // The copy the site reads, so the old time frees up now and not at the next sync.
+    await db.from('calendar_events').update({ starts_at: booking.starts_at, ends_at: booking.ends_at }).eq('graph_id', id);
+    return true;
+  } catch (e) {
+    console.error('[booking calendar] move failed', e);
+    return false;
   }
 }
 

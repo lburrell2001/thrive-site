@@ -158,7 +158,7 @@ export default function CallsPage() {
                 </span>
                 <span style={{ display: 'flex', gap: 14, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                   {b.join_url && <a href={b.join_url} target="_blank" rel="noreferrer" style={{ fontSize: 14, whiteSpace: 'nowrap' }}>Join On Teams</a>}
-                  <a href={b.manage} style={{ fontSize: 14, whiteSpace: 'nowrap' }}>{b.state === 'waiting' ? 'Cancel Request' : 'Cancel or Move It'}</a>
+                  <a href={b.manage} style={{ fontSize: 14, whiteSpace: 'nowrap' }}>{b.state === 'waiting' ? 'Cancel Request' : 'Change or Cancel'}</a>
                 </span>
               </li>
             ))}

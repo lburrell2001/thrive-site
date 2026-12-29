@@ -388,7 +388,7 @@ export async function loadContactDetail(db: SupabaseClient, id: string): Promise
         : b.status === 'pending' ? 'Call request · waiting on an answer'
         : b.status === 'declined' ? 'Call request · another time suggested'
         : upcoming ? 'Booked call · coming up' : 'Booked call',
-      meta: `${minutes} min, ${b.inquiry_id ? 'booked through the website' : (b as { requested_by?: string }).requested_by === 'client' ? 'asked for by them' : 'asked for by you'}${(b as { call_phone?: string | null }).call_phone ? ', by phone' : ''}`,
+      meta: `${minutes} min, ${b.inquiry_id ? 'booked through the website' : (b as { requested_by?: string }).requested_by === 'client' ? 'asked for by them' : 'booked by you'}${(b as { call_phone?: string | null }).call_phone ? ', by phone' : ''}`,
       body: b.notes || null,
       dealId: b.crm_deal_id,
     });

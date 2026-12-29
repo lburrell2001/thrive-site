@@ -10,7 +10,7 @@
 // minutes), and taking a booking re-checks that one slot live in Outlook.
 
 import 'server-only';
-import { addBookingToCalendar, removeBookingFromCalendar } from './bookingCalendar';
+import { addBookingToCalendar, moveBookingOnCalendar, removeBookingFromCalendar } from './bookingCalendar';
 import { randomBytes } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { Resend } from 'resend';
@@ -92,25 +92,42 @@ function calendarBlocks(events: CalendarBusy[], timeZone: string): Busy[] {
     : { starts_at: e.starts_at, ends_at: e.ends_at });
 }
 
-export async function availability(db: SupabaseClient): Promise<{ settings: BookingSettings; days: DaySlots[] }> {
-  const settings = await loadSettings(db);
+/** A call being moved: its own time shouldn't count as taken. */
+type Moving = { id: string; starts_at: string; ends_at: string };
+
+/** Leaves out the one calendar block that is the moving call itself. */
+function withoutOwn(blocks: Busy[], moving?: Moving): Busy[] {
+  if (!moving) return blocks;
+  const own = blocks.findIndex((b) => Date.parse(b.starts_at) === Date.parse(moving.starts_at) && Date.parse(b.ends_at) === Date.parse(moving.ends_at));
+  return own < 0 ? blocks : blocks.filter((_, i) => i !== own);
+}
+
+const minutesOf = (b: { starts_at: string; ends_at: string }) => Math.round((Date.parse(b.ends_at) - Date.parse(b.starts_at)) / 60_000);
+
+/** Open times. With `moving`, the times that call could move to, at its own length. */
+export async function availability(db: SupabaseClient, moving?: Moving): Promise<{ settings: BookingSettings; days: DaySlots[] }> {
+  const saved = await loadSettings(db);
+  const settings = moving ? { ...saved, duration_minutes: minutesOf(moving) } : saved;
   if (!settings.enabled) return { settings, days: [] };
   const now = Date.now();
   const [blackouts, busy, calendar] = await Promise.all([
     db.from('booking_blackouts').select('starts_on, ends_on').gte('ends_on', localDate(now, settings.timezone)),
     // A request waiting on an answer (093) holds its time too.
-    db.from('bookings').select('starts_at, ends_at').in('status', ['confirmed', 'pending']).gte('ends_at', new Date(now).toISOString()),
+    db.from('bookings').select('id, starts_at, ends_at').in('status', ['confirmed', 'pending']).gte('ends_at', new Date(now).toISOString()),
     // Busy on the Outlook calendar (migrations 043/044; [] without them).
     calendarBusy(db, new Date(now - 86_400_000).toISOString(), new Date(now + (settings.max_days_ahead + 2) * 86_400_000).toISOString()),
   ]);
   return {
     settings,
-    days: openSlots(settings, (blackouts.data ?? []) as Blackout[], [...(busy.data ?? []), ...calendarBlocks(calendar, settings.timezone)], now),
+    days: openSlots(settings, (blackouts.data ?? []) as Blackout[], [
+      ...(busy.data ?? []).filter((b) => b.id !== moving?.id),
+      ...withoutOwn(calendarBlocks(calendar, settings.timezone), moving),
+    ], now),
   };
 }
 
 /** True when the slot clashes with something on the Outlook calendar right now (read live). */
-async function clashesWithCalendarNow(db: SupabaseClient, settings: BookingSettings, startsAt: string, endsAt: string): Promise<boolean> {
+async function clashesWithCalendarNow(db: SupabaseClient, settings: BookingSettings, startsAt: string, endsAt: string, moving?: Moving): Promise<boolean> {
   if (!outlookConfigured()) return false;
   const conn = await loadConnection(db).catch(() => null);
   const buffer = settings.buffer_minutes * 60_000;
@@ -119,7 +136,7 @@ async function clashesWithCalendarNow(db: SupabaseClient, settings: BookingSetti
   // A day either side, so all-day events are caught.
   const events = await liveBusy(db, conn, new Date(start - 86_400_000).toISOString(), new Date(end + 86_400_000).toISOString());
   if (!events) return false; // can't read it live; the slot list already used the mirror
-  return calendarBlocks(events, settings.timezone).some((b) => start < Date.parse(b.ends_at) && end > Date.parse(b.starts_at));
+  return withoutOwn(calendarBlocks(events, settings.timezone), moving).some((b) => start < Date.parse(b.ends_at) && end > Date.parse(b.starts_at));
 }
 
 function validZone(tz: string | undefined) {
@@ -143,7 +160,7 @@ function icsText(s: string) {
 }
 
 /** A calendar file both sides can add. METHOD:CANCEL removes it again. */
-function ics(b: { id: string; starts_at: string; ends_at: string }, summary: string, description: string, location: string | null, cancel = false) {
+function ics(b: { id: string; starts_at: string; ends_at: string }, summary: string, description: string, location: string | null, cancel = false, moved = false) {
   return [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
@@ -158,7 +175,8 @@ function ics(b: { id: string; starts_at: string; ends_at: string }, summary: str
     `DESCRIPTION:${icsText(description)}`,
     ...(location ? [`LOCATION:${icsText(location)}`] : []),
     `STATUS:${cancel ? 'CANCELLED' : 'CONFIRMED'}`,
-    `SEQUENCE:${cancel ? 1 : 0}`,
+    // Higher than any earlier version, so calendars take the change (minutes since 1970).
+    `SEQUENCE:${cancel || moved ? Math.floor(Date.now() / 60_000) : 0}`,
     ...(cancel ? [] : ['BEGIN:VALARM', 'TRIGGER:-PT30M', 'ACTION:DISPLAY', 'DESCRIPTION:Call in 30 minutes', 'END:VALARM']),
     'END:VEVENT',
     'END:VCALENDAR',
@@ -307,13 +325,13 @@ export async function createBooking(
         `You're booked, ${input.name.split(' ')[0]}!`,
         [
           `${settings.title} with Lauren at Thrive Creative Studios.`,
-          'The calendar invite is attached. If something comes up, you can cancel or pick a new time below.',
+          'The calendar invite is attached. If something comes up, you can pick a new time or cancel below.',
         ],
-        { href: manage, label: 'Cancel or rebook' },
+        { href: manage, label: 'Change the time or cancel' },
         { details: [{ label: 'When', value: visitorTime }, { label: 'Where', value: where }], toClient: true },
       ),
-      `You're booked: ${settings.title}\nWhen: ${visitorTime}\nWhere: ${where}\n\nCancel or rebook: ${manage}`,
-      ics(booking, summary, `${settings.title} with Lauren at Thrive Creative Studios.\n${where}\n\nCancel or rebook: ${manage}`, settings.meeting_link),
+      `You're booked: ${settings.title}\nWhen: ${visitorTime}\nWhere: ${where}\n\nChange the time or cancel: ${manage}`,
+      ics(booking, summary, `${settings.title} with Lauren at Thrive Creative Studios.\n${where}\n\nChange the time or cancel: ${manage}`, settings.meeting_link),
     ),
     process.env.CONTACT_NOTIFY_TO
       ? sendEmail(
@@ -389,9 +407,11 @@ export async function cancelBooking(
 
 // ---------------------------------------------------------------- calls between Lauren and a client (093)
 //
-// A call Lauren books for someone, or a client books from their portal, is a
-// request (status 'pending', requested_by 'admin' | 'client') until the
-// other side answers:
+// A call Lauren books is booked: confirmed at once (2026-12-29), and the
+// client can move it to another open time or cancel it (moveBooking). A call
+// a client asks for from their portal, or a time either side suggests
+// instead of a request, is a request (status 'pending', requested_by
+// 'admin' | 'client') until the other side answers:
 //   approve → confirmed: a Teams meeting on Lauren's Outlook calendar with
 //             them invited (Outlook sends the Teams invite), a task on the
 //             day, the lead moved to Call, both told;
@@ -414,7 +434,7 @@ export const adminBookSchema = z.object({
     if (!phone) ctx.addIssue({ code: 'custom', message: 'Check the phone number.' });
     return phone;
   }),
-  /** Email them the request (and the confirmation once they accept). */
+  /** Email them the invite. */
   notify: z.boolean(),
   /** Book even though it overlaps another booking or something on Outlook. */
   force: z.boolean().optional(),
@@ -430,7 +450,6 @@ type By = { kind: 'admin' } | { kind: 'portal'; clientId: string | null; project
 
 const firstLine = (notes: string | null | undefined) => (notes ?? '').split('\n')[0] || 'Call with Lauren';
 const restOf = (notes: string | null | undefined) => (notes ?? '').split('\n').slice(2).join('\n').trim() || null;
-const PENDING_COLUMNS = { status: 'pending' } as const;
 
 async function portalClientOf(db: SupabaseClient, contactId: string | null) {
   if (!contactId) return null;
@@ -444,8 +463,9 @@ function portalActivity(db: SupabaseClient, clientId: string | null, text: strin
 }
 
 /**
- * Ask for a call: Lauren for someone in the CRM (by.kind 'admin'), or a client
- * from their portal / the booking link (by.kind 'portal', an open slot only).
+ * Lauren books a call with someone in the CRM (by.kind 'admin': confirmed at
+ * once), or a client asks for one from their portal / the booking link
+ * (by.kind 'portal', an open slot only: a request).
  * `counterOf` is the request this one answers ("that time doesn't work, how
  * about…"). Before 093 it books straight away, as it used to.
  */
@@ -458,6 +478,7 @@ export async function bookForContact(
 ) {
   const settings = await loadSettings(db);
   const side: Side = by.kind === 'portal' ? 'client' : 'admin';
+  const direct = side === 'admin' && !counter;
   if (side === 'client') {
     const { days } = await availability(db);
     if (!settings.enabled) throw new BookingError('Booking calls is switched off right now. Send me a message instead.');
@@ -465,9 +486,7 @@ export async function bookForContact(
   }
   const { data: contact } = await db.from('crm_contacts').select('id, name, email, phone, company').eq('id', input.contact_id).maybeSingle();
   if (!contact) throw new BookingError('That person was not found.');
-  if (side === 'admin' && input.notify && !contact.email) throw new BookingError('They have no email address for the request. Add one, or turn off “Email them”.');
-  // They have to see the request somewhere to answer it: their email or their portal.
-  if (side === 'admin' && !input.notify && !(await portalClientOf(db, contact.id))) throw new BookingError('They have no portal to see the request in, so turn on “Email them”.');
+  if (side === 'admin' && input.notify && !contact.email) throw new BookingError('They have no email address for the invite. Add one, or turn off “Email them”.');
 
   const startsAt = new Date(input.starts_at).toISOString();
   if (Date.parse(startsAt) < Date.now() - 5 * 60_000) throw new BookingError('That time has passed. To record a call that happened, use Log call.');
@@ -496,7 +515,7 @@ export async function bookForContact(
     visitor_tz: settings.timezone, crm_contact_id: contact.id, crm_deal_id: dealId,
   };
   let { data: booking, error } = await db.from('bookings')
-    .insert({ ...base, ...PENDING_COLUMNS, requested_by: side, ...(input.call_phone ? { call_phone: input.call_phone } : {}), ...(counter ? { counter_of: counter.of } : {}) }).select('*').single();
+    .insert({ ...base, status: direct ? 'confirmed' : 'pending', requested_by: side, ...(input.call_phone ? { call_phone: input.call_phone } : {}), ...(counter ? { counter_of: counter.of } : {}) }).select('*').single();
   // Before 100 a phone call would quietly turn into a Teams one.
   if (error && input.call_phone && error.message.includes('call_phone')) throw new BookingError('Phone calls need migration 100. Run it in Supabase, or pick Teams.');
   let legacy = false;
@@ -513,8 +532,12 @@ export async function bookForContact(
   const clientId = by.kind === 'portal' ? by.clientId ?? await portalClientOf(db, contact.id) : await portalClientOf(db, contact.id);
   const studioTime = describeTime(startsAt, settings.timezone);
 
-  if (legacy) {
-    await confirmBooking(db, booking, site, side === 'admin' ? 'client' : 'admin', { notify: input.notify, legacy: true });
+  if (legacy || direct) {
+    await db.from('crm_activities').insert({
+      contact_id: contact.id, deal_id: dealId, kind: 'note',
+      body: `Booked a ${phone ? 'phone call' : 'call'}${side === 'client' ? ' from their portal' : ''}: ${studioTime} (${input.duration_minutes} min), ${input.title}.${phone ? ` You’ll call ${phone}.` : ''}`,
+    });
+    await confirmBooking(db, booking, site, side === 'admin' ? 'admin' : 'client', { notify: input.notify, booked: true });
     return { id: booking.id as string, starts_at: startsAt, studioTime, pending: false };
   }
 
@@ -522,21 +545,21 @@ export async function bookForContact(
     contact_id: contact.id, deal_id: dealId, kind: 'note',
     body: side === 'client'
       ? `${counter ? 'Suggested another time' : 'Asked for a call'} from their portal: ${studioTime} (${input.duration_minutes} min), ${input.title}.${input.notes ? `\n\n${input.notes}` : ''}${counter?.note ? `\n\n${counter.note}` : ''}`
-      : `${counter ? 'Suggested another time' : `Asked them for a ${phone ? 'phone call' : 'call'}`}: ${studioTime} (${input.duration_minutes} min), ${input.title}.${phone ? ` You’ll call ${phone}.` : ''} Waiting on them to accept.`,
+      : `Suggested another time: ${studioTime} (${input.duration_minutes} min), ${input.title}.${phone ? ` You’ll call ${phone}.` : ''} Waiting on them to accept.`,
   });
 
   const manage = `${site}/book/${booking.token}`;
   if (side === 'admin') {
-    await portalActivity(db, clientId, `Lauren ${counter ? 'suggested a new time' : 'asked for a call'}: ${input.title}, ${studioTime}`);
+    await portalActivity(db, clientId, `Lauren suggested a new time: ${input.title}, ${studioTime}`);
     if (input.notify && contact.email) {
       const first = (contact.name || '').split(' ')[0];
       await sendEmail(
         contact.email,
-        `${counter ? 'A new time' : 'Can we talk'}? ${input.title} on ${studioTime}`,
+        `A new time? ${input.title} on ${studioTime}`,
         emailHtml(
-          counter ? `How about this time${first ? `, ${first}` : ''}?` : `Can we talk${first ? `, ${first}` : ''}?`,
+          `How about this time${first ? `, ${first}` : ''}?`,
           [
-            counter ? 'That time didn’t work for me, so here’s another one.' : `I’d like to set up a call: ${input.title}.`,
+            'That time didn’t work for me, so here’s another one.',
             ...(counter?.note ? [counter.note] : []),
             ...(input.notes ? [input.notes] : []),
             phone
@@ -592,12 +615,12 @@ type BookingRecord = Record<string, unknown> & {
 };
 
 /** Approved: a Teams meeting on Lauren's calendar with them invited (or a plain event with their number, for a phone call), a task, and both told. */
-async function confirmBooking(db: SupabaseClient, booking: BookingRecord, site: string, approvedBy: Side, opts: { notify?: boolean; legacy?: boolean } = {}) {
+async function confirmBooking(db: SupabaseClient, booking: BookingRecord, site: string, approvedBy: Side, opts: { notify?: boolean; /** Already saved as confirmed, with its own timeline note. */ booked?: boolean } = {}) {
   const settings = await loadSettings(db);
   const title = firstLine(booking.notes);
   const studioTime = describeTime(booking.starts_at, settings.timezone);
   const minutes = Math.round((Date.parse(booking.ends_at) - Date.parse(booking.starts_at)) / 60_000);
-  if (!opts.legacy) {
+  if (!opts.booked) {
     const { data: done } = await db.from('bookings').update({ status: 'confirmed', responded_at: new Date().toISOString() })
       .eq('id', booking.id).eq('status', 'pending').select('id');
     if (!done?.length) throw new BookingError('That request was already answered.');
@@ -608,7 +631,7 @@ async function confirmBooking(db: SupabaseClient, booking: BookingRecord, site: 
       .insert({ contact_id: booking.crm_contact_id, title: `${title}: ${studioTime.split(' at ')[1]}`, due_date: localDate(Date.parse(booking.starts_at), settings.timezone) })
       .select('id').single();
     await db.from('bookings').update({ crm_task_id: task?.id ?? null }).eq('id', booking.id);
-    if (!opts.legacy) {
+    if (!opts.booked) {
       await db.from('crm_activities').insert({
         contact_id: booking.crm_contact_id, deal_id: booking.crm_deal_id, kind: 'note',
         body: `Call confirmed${approvedBy === 'client' ? ' by them' : ''}: ${studioTime} (${minutes} min), ${title}.`,
@@ -619,28 +642,30 @@ async function confirmBooking(db: SupabaseClient, booking: BookingRecord, site: 
 
   // Teams meeting with them invited, when they have an email. A phone call has no link of any kind.
   const phone = booking.call_phone ? formatPhone(booking.call_phone) : null;
-  const cal = await addBookingToCalendar(db, booking, settings, phone ? { phone, title } : { teams: true, title });
+  const cal = await addBookingToCalendar(db, booking, settings, phone ? { phone, title } : { teams: true, title, invite: opts.notify !== false });
   const join = phone ? null : cal.joinUrl ?? settings.meeting_link;
   const where = phone ? `By phone, I’ll call you at ${phone}` : cal.joinUrl ? 'Microsoft Teams (the invite is in your email)' : settings.meeting_link ?? settings.meeting_note;
   const manage = `${site}/book/${booking.token}`;
   const clientId = await portalClientOf(db, booking.crm_contact_id);
-  await portalActivity(db, clientId, `Call confirmed: ${title}, ${studioTime}`);
+  const byLauren = opts.booked && approvedBy === 'admin';
+  await portalActivity(db, clientId, `${byLauren ? 'Lauren booked a call' : 'Call confirmed'}: ${title}, ${studioTime}`);
 
   const first = (booking.name || '').split(' ')[0];
   await Promise.all([
     booking.email && opts.notify !== false
       ? sendEmail(
           booking.email,
-          `Confirmed: ${title} on ${studioTime}`,
-          emailHtml(first ? `You’re booked, ${first}!` : 'You’re booked!', [
+          `${byLauren ? 'Our call' : 'Confirmed'}: ${title} on ${studioTime}`,
+          emailHtml(byLauren ? `I’ve booked us a call${first ? `, ${first}` : ''}` : first ? `You’re booked, ${first}!` : 'You’re booked!', [
             `${title} with Lauren at Thrive Creative Studios.`,
+            ...(byLauren && restOf(booking.notes) ? [restOf(booking.notes)!] : []),
             phone ? `It’s a phone call: I’ll call you at ${phone}. The calendar invite is attached.` : cal.invited ? 'The Microsoft Teams invite is on its way from my calendar. Accept it to add the call to yours.' : 'The calendar invite is attached.',
-            'If something comes up, you can cancel or ask for a new time below.',
-          ], join ? { href: join, label: cal.joinUrl ? 'Join on Teams' : 'Meeting link' } : { href: manage, label: 'Cancel or rebook' },
-          { details: [{ label: 'When', value: `${studioTime} (Central)` }, { label: 'Where', value: where }, { label: 'Change it', value: manage }], toClient: true }),
-          `Confirmed: ${title}\nWhen: ${studioTime} (Central)\nWhere: ${where}${join ? `\nJoin: ${join}` : ''}\n\nCancel or rebook: ${manage}`,
+            'If that time doesn’t work, pick another one or cancel below.',
+          ], { href: manage, label: 'Change the time or cancel' },
+          { details: [{ label: 'When', value: `${studioTime} (Central)` }, { label: 'How long', value: `${minutes} minutes` }, { label: 'Where', value: where }, ...(join && join !== where ? [{ label: 'Join', value: join }] : [])], toClient: true }),
+          `Confirmed: ${title}\nWhen: ${studioTime} (Central)\nWhere: ${where}${join ? `\nJoin: ${join}` : ''}\n\nChange the time or cancel: ${manage}`,
           // Outlook sends the Teams invite; otherwise attach the site's own.
-          cal.invited ? undefined : ics(booking, `${title} — Thrive Creative Studios`, `${title} with Lauren at Thrive Creative Studios.\n${where}\n\nCancel or rebook: ${manage}`, phone ? `Phone: ${phone}` : join ?? null),
+          cal.invited ? undefined : ics(booking, `${title} — Thrive Creative Studios`, `${title} with Lauren at Thrive Creative Studios.\n${where}\n\nChange the time or cancel: ${manage}`, phone ? `Phone: ${phone}` : join ?? null),
         )
       : Promise.resolve(),
     approvedBy === 'client'
@@ -676,7 +701,8 @@ export async function respondToBooking(
   const { data: booking } = await ('id' in ref ? q.eq('id', ref.id) : q.eq('token', ref.token)).maybeSingle();
   if (!booking || (portalContactId && booking.crm_contact_id !== portalContactId)) throw new BookingError('That call request was not found.');
   if (booking.status !== 'pending') throw new BookingError(booking.status === 'confirmed' ? 'That call is already confirmed.' : 'That request was already answered.');
-  if (booking.requested_by === who) throw new BookingError(who === 'admin' ? 'You asked for this one; it’s waiting on them.' : 'This one is waiting for Lauren to confirm.');
+  // Lauren can book her own without waiting for their answer.
+  if (booking.requested_by === who && !(who === 'admin' && answer.action === 'approve')) throw new BookingError(who === 'admin' ? 'This one is yours. Change its time instead.' : 'This one is waiting for Lauren to confirm.');
   if (Date.parse(booking.starts_at) < Date.now()) throw new BookingError('That time has passed. Suggest another one instead.');
 
   if (answer.action === 'approve') return confirmBooking(db, booking as BookingRecord, site, who);
@@ -702,4 +728,153 @@ export async function respondToBooking(
     await db.from('bookings').update({ status: 'pending', responded_at: null, decline_note: null }).eq('id', booking.id);
     throw e;
   }
+}
+
+// ---------------------------------------------------------------- moving a call
+
+export const moveSchema = z.object({
+  starts_at: z.string().datetime(),
+  note: z.string().trim().max(1000).optional(),
+  /** Lauren only: a new length, whether to email them, and moving it even though it overlaps something. */
+  duration_minutes: z.number().int().min(10).max(240).optional(),
+  notify: z.boolean().optional(),
+  force: z.boolean().optional(),
+});
+
+/** The call to move: a confirmed one to come, or (Lauren) a request of hers they haven't answered. */
+async function movable(db: SupabaseClient, ref: { id: string } | { token: string }, who: Side): Promise<BookingRecord> {
+  const q = db.from('bookings').select('*');
+  const { data } = await ('id' in ref ? q.eq('id', ref.id) : q.eq('token', ref.token)).maybeSingle();
+  const booking = data as BookingRecord | null;
+  if (!booking) throw new BookingError('That call was not found.');
+  const mine = who === 'admin' && booking.status === 'pending' && booking.requested_by === 'admin';
+  if (booking.status !== 'confirmed' && !mine) throw new BookingError(booking.status === 'pending' ? 'That call isn’t confirmed yet.' : 'That call was cancelled or changed. Refresh the page to see the latest.');
+  if (booking.status === 'confirmed' && Date.parse(booking.starts_at) < Date.now()) throw new BookingError('That call has already started. Book a new one instead.');
+  return booking;
+}
+
+/** The open times a call can move to, long enough for that call. */
+export async function moveTimes(db: SupabaseClient, ref: { id: string } | { token: string }, who: Side) {
+  const booking = await movable(db, ref, who);
+  const { settings, days } = await availability(db, booking);
+  return { minutes: minutesOf(booking), enabled: settings.enabled, days };
+}
+
+/**
+ * A call gets a new time. It stays booked and keeps its link: Lauren can pick
+ * any time, the client one of the open ones. The Outlook event moves (Outlook
+ * tells anyone invited), and so do the task, timeline and emails.
+ */
+export async function moveBooking(
+  db: SupabaseClient,
+  ref: { id: string } | { token: string },
+  input: z.infer<typeof moveSchema>,
+  who: Side,
+  site: string,
+) {
+  const old = await movable(db, ref, who);
+  const settings = await loadSettings(db);
+  const admin = who === 'admin';
+  const minutes = (admin && input.duration_minutes) || minutesOf(old);
+  const startsAt = new Date(input.starts_at).toISOString();
+  const endsAt = new Date(Date.parse(startsAt) + minutes * 60_000).toISOString();
+  if (Date.parse(startsAt) < Date.now()) throw new BookingError('That time has passed. Pick another.');
+  if (old.status === 'confirmed' && Date.parse(startsAt) === Date.parse(old.starts_at) && minutes === minutesOf(old)) throw new BookingError('It’s already at that time.');
+
+  if (!admin) {
+    const { days } = await availability(db, old);
+    if (!settings.enabled) throw new BookingError('Changing calls online is switched off right now. Reply to your invite email and I’ll move it.');
+    if (!days.some((d) => d.slots.includes(startsAt)) || await clashesWithCalendarNow(db, settings, startsAt, endsAt, old)) {
+      throw new BookingError('That time was just taken. Please pick another.');
+    }
+  } else if (!input.force) {
+    const { data: overlap } = await db.from('bookings').select('name, starts_at').in('status', ['confirmed', 'pending']).neq('id', old.id)
+      .lt('starts_at', endsAt).gt('ends_at', startsAt).limit(1);
+    if (overlap?.length) throw new BookingError(`CLASH:It overlaps the call with ${overlap[0].name} at ${describeTime(overlap[0].starts_at, settings.timezone).split(' at ')[1]}.`);
+    if (await clashesWithCalendarNow(db, { ...settings, buffer_minutes: 0 }, startsAt, endsAt, old)) throw new BookingError('CLASH:Something on your Outlook calendar is at that time.');
+  }
+
+  // Only if nobody changed it meanwhile; the unique index refuses a taken start.
+  const { data: done, error } = await db.from('bookings').update({ starts_at: startsAt, ends_at: endsAt })
+    .eq('id', old.id).eq('status', old.status).eq('starts_at', old.starts_at).select('*');
+  if (error) {
+    if (error.code === '23505') throw new BookingError(admin ? 'Another call already starts at exactly that time.' : 'That time was just taken. Please pick another.');
+    throw new BookingError(error.message);
+  }
+  if (!done?.length) throw new BookingError('That call was just changed. Refresh the page to see the latest.');
+  const booking = done[0] as BookingRecord;
+
+  const visitor = !booking.requested_by || booking.requested_by === 'visitor';
+  const title = visitor ? settings.title : firstLine(booking.notes);
+  const studioTime = describeTime(startsAt, settings.timezone);
+  const studioOld = describeTime(old.starts_at, settings.timezone);
+  const note = input.note || null;
+  const notify = !admin || input.notify !== false;
+
+  if (booking.crm_contact_id) {
+    await db.from('crm_activities').insert({
+      contact_id: booking.crm_contact_id, deal_id: booking.crm_deal_id, kind: 'note',
+      body: `Call moved by ${admin ? 'you' : 'them'}: ${title}, from ${studioOld} to ${studioTime} (${minutes} min).${note ? `\n\n${note}` : ''}`,
+    });
+  }
+
+  // A request of Lauren's that was still waiting: it's booked now.
+  if (old.status === 'pending') {
+    await confirmBooking(db, booking, site, 'admin', { notify });
+    return { studioTime, onCalendar: true };
+  }
+
+  if (booking.crm_task_id) {
+    await db.from('crm_tasks').update({
+      title: visitor ? `Intro call — ${studioTime.split(' at ')[1]}` : `${title}: ${studioTime.split(' at ')[1]}`,
+      due_date: localDate(Date.parse(startsAt), settings.timezone),
+    }).eq('id', booking.crm_task_id as string).is('completed_at', null);
+  }
+  const phone = booking.call_phone ? formatPhone(booking.call_phone) : null;
+  const onCalendar = await moveBookingOnCalendar(db, booking);
+  await portalActivity(db, await portalClientOf(db, booking.crm_contact_id), `${admin ? 'Lauren' : 'You'} moved a call: ${title}, now ${studioTime}`);
+
+  const zone = validZone(booking.visitor_tz as string | undefined) ?? settings.timezone;
+  const theirTime = describeTime(startsAt, zone);
+  const theirOld = describeTime(old.starts_at, zone);
+  const join = phone ? null : booking.teams_join_url ?? settings.meeting_link;
+  const where = phone ? `By phone, I’ll call you at ${phone}` : booking.teams_join_url ? 'Microsoft Teams (same link as before)' : settings.meeting_link ?? settings.meeting_note;
+  const manage = `${site}/book/${booking.token}`;
+  const invite = ics(booking, `${title} — Thrive Creative Studios`, `${title} with Lauren at Thrive Creative Studios.\n${where}\n\nChange the time or cancel: ${manage}`, phone ? `Phone: ${phone}` : join, false, true);
+  const problem = onCalendar ? '' : 'It couldn’t be moved on your Outlook calendar, so change it there by hand.';
+
+  await Promise.all([
+    booking.email && notify
+      ? sendEmail(
+          booking.email,
+          `New time: ${title} on ${theirTime}`,
+          emailHtml(admin ? 'Our call has a new time' : 'Your call is moved', [
+            admin ? `I’ve moved ${title}. Here’s the new time.` : `You’re set for the new time: ${title} with Lauren.`,
+            ...(admin && note ? [note] : []),
+            booking.teams_join_url && onCalendar ? 'Outlook is sending the updated Teams invite too.' : 'The updated calendar invite is attached.',
+            'If that time doesn’t work, pick another one or cancel below.',
+          ], { href: manage, label: 'Change the time or cancel' }, {
+            details: [{ label: 'New time', value: theirTime }, { label: 'Was', value: theirOld }, { label: 'How long', value: `${minutes} minutes` }, { label: 'Where', value: where }, ...(join && join !== where ? [{ label: 'Join', value: join }] : [])],
+            toClient: true,
+          }),
+          `${title} has a new time.\nNew time: ${theirTime}\nWas: ${theirOld}\nWhere: ${where}${join ? `\nJoin: ${join}` : ''}${admin && note ? `\n\n${note}` : ''}\n\nChange the time or cancel: ${manage}`,
+          booking.teams_join_url && onCalendar ? undefined : invite,
+        )
+      : Promise.resolve(),
+    !admin && process.env.CONTACT_NOTIFY_TO
+      ? sendEmail(
+          process.env.CONTACT_NOTIFY_TO,
+          `Call moved: ${booking.name} — ${studioTime}`,
+          emailHtml(`${booking.name} moved your call`, [
+            `${title} is now ${studioTime}. It was ${studioOld}.`,
+            ...(note ? [`Their note: ${note}`] : []),
+            problem || 'It’s moved on your calendar.',
+          ], { href: `${site}/admin/crm/calls`, label: 'See your calls' }),
+          `${booking.name} moved ${title} to ${studioTime}. It was ${studioOld}.${note ? `\n\nTheir note: ${note}` : ''}${problem ? `\n\n${problem}` : ''}`,
+          visitor ? invite : undefined,
+        )
+      : Promise.resolve(),
+    admin ? Promise.resolve() : textAgency(`${booking.name} moved the call: ${title}, now ${studioTime}${problem ? `. ${problem}` : ''}`),
+  ]);
+  return { studioTime, onCalendar };
 }

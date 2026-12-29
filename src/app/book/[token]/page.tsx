@@ -81,7 +81,8 @@ export default async function ManageBooking({ params }: Props) {
             <>
               {phone && <p className={s.lede}>It’s a phone call: Lauren will call you at <strong>{phone}</strong>.</p>}
               {booking.teams_join_url && <p className={s.lede}><a href={booking.teams_join_url} target="_blank" rel="noreferrer"><strong>Join on Microsoft Teams →</strong></a></p>}
-              <p className={s.lede}>Need a different time? Cancel this one, then pick a new slot.</p>
+              <p className={s.lede}>Need a different time? Pick another one and it’s changed right away, or cancel the call.</p>
+              <RespondBox token={token} phone={phone} move />
               <CancelButton token={token} />
             </>
           )}
