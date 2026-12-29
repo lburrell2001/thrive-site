@@ -1,6 +1,6 @@
 'use client';
 
-// One intern (migration 097): agreements and payments, with their details at
+// One intern (migrations 097, 101): projects, agreements and payments, with their details at
 // the side. Deleting asks for their name and removes everything.
 
 import { useCallback, useEffect, useState } from 'react';
@@ -11,13 +11,14 @@ import w from '../../crm/workspace.module.css';
 import s from '../interns.module.css';
 import { apiGet, apiSend, formatDate } from '../../proposals/adminApi';
 import { useCrm } from '../../crm/CrmContext';
-import { INTERN_STATUS_LABEL, type Intern, type InternAgreement, type InternPayment } from '@/lib/interns';
+import { ENGAGEMENT_LABEL, INTERN_STATUS_LABEL, type ClientProject, type Intern, type InternAgreement, type InternPayment, type InternProject } from '@/lib/interns';
 import { Dialog } from '../Dialog';
 import { InternForm } from '../InternForm';
 import { Agreements } from './Agreements';
 import { Payments } from './Payments';
+import { Projects } from './Projects';
 
-type Detail = { intern: Intern; payments: InternPayment[]; agreements: InternAgreement[] };
+type Detail = { intern: Intern; payments: InternPayment[]; agreements: InternAgreement[]; projects: InternProject[]; client_projects: ClientProject[] };
 
 export default function InternPage() {
   const { id } = useParams<{ id: string }>();
@@ -57,7 +58,8 @@ export default function InternPage() {
   const facts: [string, React.ReactNode][] = [
     ['Email', i.email && <a href={`mailto:${i.email}`}>{i.email}</a>],
     ['Phone', i.phone && <a href={`tel:${i.phone}`}>{i.phone}</a>],
-    ['Start date', i.start_date && formatDate(i.start_date)],
+    ['Type', ENGAGEMENT_LABEL[i.engagement]],
+    ...(i.engagement === 'ongoing' ? [['Start date', i.start_date && formatDate(i.start_date)]] as [string, React.ReactNode][] : []),
     ...(i.is_minor ? [
       ['Parent or guardian', i.guardian_name],
       ['Their email', i.guardian_email && <a href={`mailto:${i.guardian_email}`}>{i.guardian_email}</a>],
@@ -75,6 +77,7 @@ export default function InternPage() {
           <div className={s.line} style={{ marginTop: 12 }}>
             {i.role && <span>{i.role}</span>}
             <span className={`${w.pill} ${i.status === 'active' ? w.pillClient : w.pillMuted}`}>{INTERN_STATUS_LABEL[i.status]}</span>
+            {i.engagement === 'project' && <span className={w.pill}>Project-based</span>}
             {i.is_minor && <span className={w.pill}>Under 18</span>}
           </div>
         </div>
@@ -83,8 +86,9 @@ export default function InternPage() {
 
       <div className={s.layout}>
         <div className={s.stack}>
-          <Agreements intern={i} agreements={data.agreements} payments={data.payments} reload={reload} />
-          <Payments internId={i.id} payments={data.payments} reload={reload} />
+          <Projects intern={i} projects={data.projects} clientProjects={data.client_projects} agreements={data.agreements} payments={data.payments} reload={reload} />
+          <Agreements intern={i} projects={data.projects} agreements={data.agreements} payments={data.payments} reload={reload} />
+          <Payments internId={i.id} projects={data.projects} payments={data.payments} reload={reload} />
         </div>
         <aside className={w.card}>
           <div className={w.cardHead}>
@@ -113,7 +117,7 @@ export default function InternPage() {
       {deleting && (
         <Dialog title="Delete This Intern" onClose={() => { if (!busy) setDeleting(false); }}>
           <form onSubmit={remove}>
-            <p style={{ marginTop: 0 }}>This permanently deletes {i.name}’s details, payment records, agreements and files. To keep the records, edit them and set the status to Completed or Inactive instead.</p>
+            <p style={{ marginTop: 0 }}>This permanently deletes {i.name}’s details, projects, payment records, agreements and files. To keep the records, edit them and set the status to Completed or Inactive instead.</p>
             <label className={p.field}><span className={p.label}>Type their full name to delete</span>
               <input className={p.input} value={typed} autoComplete="off" onChange={(e) => setTyped(e.target.value)} /></label>
             <div className={s.actions}>

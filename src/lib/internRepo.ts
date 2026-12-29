@@ -1,4 +1,4 @@
-// Interns (migration 097): every database and file read or write. Server only.
+// Interns (migrations 097, 098, 101): every database and file read or write. Server only.
 //
 // These rows hold minors' and parents' details. Errors sent to the browser are
 // always one of the plain messages below, and logs carry only an error code —
@@ -11,8 +11,8 @@ import { z } from 'zod';
 import { requireAdmin } from './adminAuth';
 import { DOC_BUCKET } from './clientDocs';
 import {
-  FILE_MAX, FILE_TYPES, consentMissing, dallasDay, paymentTotals,
-  type Intern, type InternAgreement, type InternPayment, type InternRow, type SignerKind,
+  FILE_MAX, FILE_TYPES, consentMissing, dallasDay, paymentTotals, projectSummary, sortProjects,
+  type ClientProject, type Intern, type InternAgreement, type InternPayment, type InternProject, type InternRow, type SignerKind,
 } from './interns';
 
 export class InternError extends Error {
@@ -24,7 +24,7 @@ type DbError = { code?: string } | null;
 /** Throws a safe message for a database error; the code alone is logged. */
 export function check(error: DbError, what: string): void {
   if (!error) return;
-  if (error.code === '42P01' || error.code === 'PGRST205') throw new InternError('Run migrations 097_interns.sql and 098_intern_signers.sql in Supabase to turn this on.', 503);
+  if (['42P01', 'PGRST205', '42703', 'PGRST204'].includes(error.code ?? '')) throw new InternError('Run migrations 097_interns.sql, 098_intern_signers.sql and 101_intern_projects.sql in Supabase to turn this on.', 503);
   console.error('[interns]', what, error.code ?? 'unknown');
   throw new InternError(`${what} didn’t work. Please try again.`, 500);
 }
@@ -69,6 +69,7 @@ export const internSchema = z.object({
   email: email('Their email'),
   phone: text(40, 'The phone number'),
   role: text(160, 'The role'),
+  engagement: z.enum(['ongoing', 'project']),
   start_date: optionalDay('start date'),
   status: z.enum(['active', 'inactive', 'completed']),
   is_minor: z.boolean(),
@@ -89,6 +90,19 @@ export const paymentSchema = z.object({
   method: text(60, 'The method'),
   status: z.enum(['pending', 'paid']),
   reference: text(300, 'The reference note'),
+  project_id: z.string().uuid().nullish().transform((v) => v ?? null),
+});
+
+export const projectSchema = z.object({
+  name: z.string({ message: 'Name the project' }).trim().min(1, 'Name the project').max(160, 'The name is too long'),
+  scope: text(6000, 'The description'),
+  fee_cents: z.number().int().min(0).max(100_000_000, 'That fee is too large').nullable(),
+  start_date: optionalDay('start date'),
+  due_date: optionalDay('due date'),
+  status: z.enum(['planned', 'in_progress', 'done']),
+  portal_project_id: z.string().uuid().nullish().transform((v) => v ?? null),
+}).superRefine((v, ctx) => {
+  if (v.start_date && v.due_date && v.due_date < v.start_date) ctx.addIssue({ code: 'custom', message: 'The due date is before the start date' });
 });
 
 /** An agreement that's only filed here (signed on paper, sent another way). */
@@ -104,12 +118,13 @@ export const filedSchema = z.object({
 
 // ------------------------------------------------------------ reads
 
-const INTERN_COLS = 'id, name, email, phone, role, start_date, status, is_minor, guardian_name, guardian_email, guardian_phone, notes, created_at';
-const PAYMENT_COLS = 'id, paid_on, amount_cents, project, method, status, reference';
+const INTERN_COLS = 'id, name, email, phone, role, engagement, start_date, status, is_minor, guardian_name, guardian_email, guardian_phone, notes, created_at';
+const PAYMENT_COLS = 'id, paid_on, amount_cents, project, method, status, reference, project_id';
+const PROJECT_COLS = 'id, name, scope, fee_cents, start_date, due_date, status, portal_project_id';
 
 /** The whole row, for the server only. */
 export type AgreementRecord = {
-  id: string; intern_id: string; agreement_type: string; status: InternAgreement['status'];
+  id: string; intern_id: string; project_id: string | null; agreement_type: string; status: InternAgreement['status'];
   date_sent: string | null; date_signed: string | null; guardian_consent: boolean;
   file_path: string | null; file_name: string | null; file_size: number | null; file_type: string | null;
   generated: boolean; scope: string | null; fee_cents: number | null; start_date: string | null; due_date: string | null; cover_message: string | null;
@@ -134,7 +149,7 @@ const bySigner = (list: SignerRecord[]) => [...list].sort((a, b) => Number(a.kin
 
 /** What the admin page may see: no paths, no link keys. */
 const forPage = (a: AgreementRecord, signers: SignerRecord[]): InternAgreement => ({
-  id: a.id, agreement_type: a.agreement_type, status: a.status, date_sent: a.date_sent, date_signed: a.date_signed,
+  id: a.id, project_id: a.project_id, agreement_type: a.agreement_type, status: a.status, date_sent: a.date_sent, date_signed: a.date_signed,
   guardian_consent: a.guardian_consent, generated: a.generated, for_minor: a.for_minor,
   scope: a.scope, fee_cents: a.fee_cents, start_date: a.start_date, due_date: a.due_date, cover_message: a.cover_message,
   signers: bySigner(signers).map((x) => ({ kind: x.kind, name: x.name, email: x.email, emailed: !!x.emailed_at, signed_name: x.signed_name, signed_at: x.signed_at })),
@@ -158,23 +173,25 @@ async function all<T>(what: string, page: (from: number, to: number) => PromiseL
 export async function listInterns(db: SupabaseClient): Promise<InternRow[]> {
   const what = 'Loading interns';
   type A = { intern_id: string; status: InternAgreement['status']; guardian_consent: boolean; ready_at: string | null };
-  const [interns, payments, agreements] = await Promise.all([
-    all<Intern>(what, (a, b) => db.from('interns').select('id, name, role, status, start_date, is_minor').order('name').order('id').range(a, b)),
+  const [interns, payments, agreements, projects] = await Promise.all([
+    all<Intern>(what, (a, b) => db.from('interns').select('id, name, role, engagement, status, start_date, is_minor').order('name').order('id').range(a, b)),
     all<InternPayment & { intern_id: string }>(what, (a, b) => db.from('intern_payments').select('intern_id, amount_cents, status').order('id').range(a, b)),
     all<A>(what, (a, b) => db.from('intern_agreements').select('intern_id, status, guardian_consent, ready_at').order('created_at', { ascending: false }).order('id').range(a, b)),
+    all<InternProject & { intern_id: string }>(what, (a, b) => db.from('intern_projects').select('intern_id, name, status, due_date').order('id').range(a, b)),
   ]);
   const group = <T extends { intern_id: string }>(rows: T[]) => {
     const m = new Map<string, T[]>();
     for (const r of rows) m.set(r.intern_id, [...(m.get(r.intern_id) ?? []), r]);
     return m;
   };
-  const pay = group(payments), agr = group(agreements);
+  const pay = group(payments), agr = group(agreements), proj = group(projects);
   return interns.map((i) => {
     const t = paymentTotals(pay.get(i.id) ?? []);
     const mine = agr.get(i.id) ?? [];
     const latest = mine.find((a) => a.status === 'sent' || a.status === 'signed');
     return {
-      id: i.id, name: i.name, role: i.role, status: i.status, start_date: i.start_date, is_minor: i.is_minor,
+      id: i.id, name: i.name, role: i.role, status: i.status, start_date: i.start_date, is_minor: i.is_minor, engagement: i.engagement,
+      ...projectSummary(proj.get(i.id) ?? []),
       paid_cents: t.paid, pending_cents: t.pending,
       agreement: !latest ? null : latest.status === 'signed' ? 'signed' : latest.ready_at ? 'ready' : 'sent',
       consent_missing: consentMissing(i.is_minor, mine),
@@ -191,12 +208,19 @@ export async function getIntern(db: SupabaseClient, id: string): Promise<Intern>
 
 export async function internDetail(db: SupabaseClient, id: string) {
   const intern = await getIntern(db, id);
-  const [payments, agreements] = await Promise.all([
+  const [payments, agreements, projects, portal, clients] = await Promise.all([
     all<InternPayment>('Loading payments', (a, b) => db.from('intern_payments').select(PAYMENT_COLS).eq('intern_id', id)
       .order('paid_on', { ascending: false }).order('id').range(a, b)),
     all<AgreementRecord>('Loading agreements', (a, b) => db.from('intern_agreements').select('*').eq('intern_id', id)
       .order('created_at', { ascending: false }).order('id').range(a, b)),
+    all<InternProject>('Loading projects', (a, b) => db.from('intern_projects').select(PROJECT_COLS).eq('intern_id', id).order('id').range(a, b)),
+    all<{ id: string; name: string; client_id: string; archived: boolean | null }>('Loading client projects', (a, b) => db.from('portal_projects').select('id, name, client_id, archived').order('id').range(a, b)),
+    all<{ id: string; full_name: string | null; company_name: string | null }>('Loading client projects', (a, b) => db.from('portal_clients').select('id, full_name, company_name').order('id').range(a, b)),
   ]);
+  const clientName = new Map(clients.map((c) => [c.id, c.company_name || c.full_name || 'Client']));
+  const clientProjects: ClientProject[] = portal
+    .map((x) => ({ id: x.id, name: x.name, client: clientName.get(x.client_id) ?? 'Client', archived: !!x.archived }))
+    .sort((a, b) => a.client.localeCompare(b.client) || a.name.localeCompare(b.name));
   const signers: SignerRecord[] = [];
   // In batches, so a long list of ids never makes the request too big.
   for (let n = 0; n < agreements.length; n += 100) {
@@ -204,10 +228,10 @@ export async function internDetail(db: SupabaseClient, id: string) {
     check(error, 'Loading who signs');
     signers.push(...((data ?? []) as SignerRecord[]));
   }
-  return { intern, payments, agreements: agreements.map((a) => forPage(a, signers.filter((x) => x.agreement_id === a.id))) };
+  return { intern, payments, projects: sortProjects(projects), client_projects: clientProjects, agreements: agreements.map((a) => forPage(a, signers.filter((x) => x.agreement_id === a.id))) };
 }
 
-// ------------------------------------------------------------ interns and payments
+// ------------------------------------------------------------ interns, projects and payments
 
 const now = () => new Date().toISOString();
 
@@ -235,7 +259,47 @@ export async function deleteIntern(db: SupabaseClient, id: string, typed: string
   check(error, 'Deleting the intern');
 }
 
+/** A project may only be linked to its own intern's payments and agreements. */
+export async function checkProject(db: SupabaseClient, internId: string, projectId: string | null) {
+  if (!projectId) return;
+  const { data, error } = await db.from('intern_projects').select('id').eq('id', checkId(projectId)).eq('intern_id', checkId(internId)).maybeSingle();
+  check(error, 'Loading the project');
+  if (!data) throw new InternError('That project isn’t here any more.', 404);
+}
+
+export async function saveProject(db: SupabaseClient, internId: string, projectId: string | null, input: z.output<typeof projectSchema>) {
+  if (!projectId) {
+    await getIntern(db, internId);
+    const { error } = await db.from('intern_projects').insert({ ...input, intern_id: internId });
+    return check(error, 'Saving the project');
+  }
+  const { data, error } = await db.from('intern_projects').update({ ...input, updated_at: now() })
+    .eq('id', checkId(projectId)).eq('intern_id', checkId(internId)).select('id').maybeSingle();
+  check(error, 'Saving the project');
+  if (!data) throw new InternError('That project isn’t here any more.', 404);
+}
+
+/** Its agreements and payments stay; a payment with no description keeps the project's name. */
+export async function deleteProject(db: SupabaseClient, internId: string, projectId: string) {
+  const { data, error } = await db.from('intern_projects').select('name').eq('id', checkId(projectId)).eq('intern_id', checkId(internId)).maybeSingle();
+  check(error, 'Deleting the project');
+  if (!data) return;
+  const named = await db.from('intern_payments').update({ project: data.name }).eq('project_id', projectId).is('project', null);
+  check(named.error, 'Deleting the project');
+  const gone = await db.from('intern_projects').delete().eq('id', projectId);
+  check(gone.error, 'Deleting the project');
+}
+
+/** Files an agreement under a project (or none). Allowed at any status: the document itself doesn't change. */
+export async function setAgreementProject(db: SupabaseClient, internId: string, id: string, projectId: string | null) {
+  await getAgreement(db, internId, id);
+  await checkProject(db, internId, projectId);
+  const { error } = await db.from('intern_agreements').update({ project_id: projectId }).eq('id', id);
+  check(error, 'Saving the project');
+}
+
 export async function savePayment(db: SupabaseClient, internId: string, paymentId: string | null, input: z.output<typeof paymentSchema>) {
+  await checkProject(db, internId, input.project_id);
   if (!paymentId) {
     await getIntern(db, internId);
     const { error } = await db.from('intern_payments').insert({ ...input, intern_id: internId });

@@ -19,7 +19,7 @@ import { SITE_URL } from './seo';
 import { agreementPDF } from './internAgreementPDF';
 import { SIGN_LINK_DAYS, agreementSigners, dallasDay, dayText, type Intern } from './interns';
 import {
-  InternError, check, checkId, daySchema, getAgreement, getIntern, getSigners, optionalDay, removeFile, storePdf, today,
+  InternError, check, checkId, checkProject, daySchema, getAgreement, getIntern, getSigners, optionalDay, removeFile, storePdf, today,
   type AgreementRecord, type SignerRecord,
 } from './internRepo';
 
@@ -29,6 +29,8 @@ export const draftSchema = z.object({
   start_date: optionalDay('start date'),
   due_date: daySchema('due date'),
   cover_message: z.string().trim().min(1, 'Write a short message').max(3000, 'The message is too long'),
+  /** The intern's project it's for (101). */
+  project_id: z.string().uuid().nullish().transform((v) => v ?? null),
 }).superRefine((v, ctx) => {
   if (v.start_date && v.due_date < v.start_date) ctx.addIssue({ code: 'custom', message: 'The due date is before the start date' });
 });
@@ -74,6 +76,7 @@ export async function previewPdf(db: SupabaseClient, internId: string, d: DraftI
 
 export async function saveDraft(db: SupabaseClient, internId: string, id: string | null, d: DraftInput): Promise<{ id: string }> {
   const i = await getIntern(db, internId);
+  await checkProject(db, internId, d.project_id);
   if (!id) {
     const { data, error } = await db.from('intern_agreements').insert({
       ...d, intern_id: internId, agreement_type: 'Intern Project Agreement', status: 'draft', generated: true, for_minor: i.is_minor,

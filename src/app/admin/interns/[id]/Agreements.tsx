@@ -11,7 +11,7 @@ import { apiSend, formatDate, formatMoneyCents } from '../../proposals/adminApi'
 import { useCrm } from '../../crm/CrmContext';
 import {
   AGREEMENT_STATUS_LABEL, SIGNER_LABEL, AGREEMENT_TYPES, FILE_MAX, FILE_TYPES, consentMissing, dallasDay,
-  type AgreementStatus, type Intern, type InternAgreement, type InternPayment,
+  type AgreementStatus, type Intern, type InternAgreement, type InternPayment, type InternProject,
 } from '@/lib/interns';
 import { Dialog } from '../Dialog';
 import { CreateAgreement, sentText, type Sent } from './CreateAgreement';
@@ -28,7 +28,7 @@ async function uploadSigned(base: string, id: string, file: File) {
   await apiSend(`${base}/${id}`, 'POST', { action: 'attach', path, name: file.name });
 }
 
-export function Agreements({ intern, agreements, payments, reload }: { intern: Intern; agreements: InternAgreement[]; payments: InternPayment[]; reload: () => Promise<void> }) {
+export function Agreements({ intern, projects, agreements, payments, reload }: { intern: Intern; projects: InternProject[]; agreements: InternAgreement[]; payments: InternPayment[]; reload: () => Promise<void> }) {
   const { notify } = useCrm();
   const [writing, setWriting] = useState<InternAgreement | 'new' | null>(null);
   const [filing, setFiling] = useState<InternAgreement | 'new' | null>(null);
@@ -81,6 +81,15 @@ export function Agreements({ intern, agreements, payments, reload }: { intern: I
                 a.generated && a.due_date && `Due ${formatDate(a.due_date)}`,
               ].filter(Boolean).join(' · ')}
             </div>
+            {projects.length > 0 && (
+              <label className={`${s.line} ${s.small}`}>Project
+                <select className={p.select} style={{ width: 'auto', maxWidth: '100%' }} value={a.project_id ?? ''} disabled={busy}
+                  onChange={(e) => { const project_id = e.target.value || null; void run(async () => { await act(a, { action: 'set_project', project_id }); return 'Saved.'; }); }}>
+                  <option value="">None</option>
+                  {projects.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+                </select>
+              </label>
+            )}
             {a.signers.length > 0 && a.status !== 'draft' && (
               <ul className={s.signers}>
                 {a.signers.map((x) => (
@@ -118,7 +127,7 @@ export function Agreements({ intern, agreements, payments, reload }: { intern: I
       })}
 
       {writing && (
-        <CreateAgreement intern={intern} draft={writing === 'new' ? null : writing} agreements={agreements} payments={payments}
+        <CreateAgreement intern={intern} draft={writing === 'new' ? null : writing} project={null} projects={projects} agreements={agreements} payments={payments}
           onClose={() => { setWriting(null); void reload(); }} onDone={(m) => { setWriting(null); notify(m); void reload(); }} />
       )}
       {signing && (

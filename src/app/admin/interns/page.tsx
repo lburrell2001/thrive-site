@@ -10,7 +10,7 @@ import p from '../proposals/proposals.module.css';
 import w from '../crm/workspace.module.css';
 import s from './interns.module.css';
 import { apiGet, apiSend, formatDate, formatMoneyCents } from '../proposals/adminApi';
-import { INTERN_STATUSES, INTERN_STATUS_LABEL, type InternRow, type InternStatus } from '@/lib/interns';
+import { ENGAGEMENT_LABEL, INTERN_STATUSES, INTERN_STATUS_LABEL, dallasDay, type InternRow, type InternStatus } from '@/lib/interns';
 import { Dialog } from './Dialog';
 import { InternForm } from './InternForm';
 
@@ -35,7 +35,7 @@ export default function InternsPage() {
 
   const list = rows ?? [];
   const needle = q.trim().toLowerCase();
-  const shown = list.filter((r) => (view === 'all' || r.status === view) && (!needle || `${r.name} ${r.role ?? ''}`.toLowerCase().includes(needle)));
+  const shown = list.filter((r) => (view === 'all' || r.status === view) && (!needle || `${r.name} ${r.role ?? ''} ${r.current_project ?? ''}`.toLowerCase().includes(needle)));
   const sum = (k: 'paid_cents' | 'pending_cents') => list.reduce((t, r) => t + r[k], 0);
   const noConsent = list.filter((r) => r.status === 'active' && r.consent_missing).length;
 
@@ -44,7 +44,7 @@ export default function InternsPage() {
       <div className={w.head}>
         <div>
           <h1 className={w.title}>Interns</h1>
-          <p className={w.sub}>Their details, what you’ve paid them and their signed agreements. Interns never show up in People or email lists.</p>
+          <p className={w.sub}>Their details, projects, what you’ve paid them and their signed agreements. Interns never show up in People or email lists.</p>
         </div>
         <div className={w.headActions}>
           <button type="button" className={`${p.btn} ${p.btnPrimary}`} disabled={!rows} onClick={() => setAdding(true)}>+ Add intern</button>
@@ -71,7 +71,7 @@ export default function InternsPage() {
                 </button>
               ))}
             </div>
-            <input className={w.searchInput} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name or role" aria-label="Search interns" />
+            <input className={w.searchInput} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search by name, role or project" aria-label="Search interns" />
           </div>
 
           <div className={w.table}>
@@ -80,7 +80,13 @@ export default function InternsPage() {
               <Link key={r.id} href={`/admin/interns/${r.id}`} className={`${w.row} ${w.rowClick} ${s.list} ${s.link}`}>
                 <span className={w.whoText}>
                   <span className={w.itemTitle}>{r.name}</span>
-                  <span className={w.itemSub}>{[r.role, r.start_date && `Started ${formatDate(r.start_date)}`].filter(Boolean).join(' · ') || 'No role yet'}</span>
+                  <span className={w.itemSub}>{[r.role, ENGAGEMENT_LABEL[r.engagement], r.engagement === 'ongoing' && r.start_date && `Started ${formatDate(r.start_date)}`].filter(Boolean).join(' · ')}</span>
+                  {r.current_project && (
+                    <span className={w.itemSub}>
+                      {r.current_project}
+                      {r.next_due && ` · ${r.next_due.name === r.current_project ? '' : `${r.next_due.name} `}${r.next_due.date < dallasDay() ? 'was due' : 'due'} ${formatDate(r.next_due.date)}`}
+                    </span>
+                  )}
                 </span>
                 <span className={s.hideSmall}><span className={`${w.pill} ${r.status === 'active' ? w.pillClient : w.pillMuted}`}>{INTERN_STATUS_LABEL[r.status]}</span></span>
                 <span><strong>{formatMoneyCents(r.paid_cents)}</strong>{r.pending_cents > 0 && <span className={w.itemSub}>{formatMoneyCents(r.pending_cents)} pending</span>}</span>

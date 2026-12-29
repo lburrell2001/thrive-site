@@ -3,6 +3,12 @@
 // contact, no email audience, no portal, no ⌘K record search.
 
 export type InternStatus = 'active' | 'inactive' | 'completed';
+/** Ongoing, or working project by project (101). */
+export type Engagement = 'ongoing' | 'project';
+export const ENGAGEMENT_LABEL: Record<Engagement, string> = { ongoing: 'Ongoing', project: 'Project-based' };
+export type ProjectStatus = 'planned' | 'in_progress' | 'done';
+export const PROJECT_STATUSES: ProjectStatus[] = ['planned', 'in_progress', 'done'];
+export const PROJECT_STATUS_LABEL: Record<ProjectStatus, string> = { planned: 'Planned', in_progress: 'In progress', done: 'Done' };
 export type PaymentStatus = 'pending' | 'paid';
 export type AgreementStatus = 'draft' | 'sent' | 'signed' | 'cancelled';
 
@@ -18,7 +24,7 @@ export const SIGN_LINK_DAYS = 30;
 
 export type Intern = {
   id: string; name: string; email: string | null; phone: string | null; role: string | null;
-  start_date: string | null; status: InternStatus; is_minor: boolean;
+  engagement: Engagement; start_date: string | null; status: InternStatus; is_minor: boolean;
   guardian_name: string | null; guardian_email: string | null; guardian_phone: string | null;
   notes: string | null; created_at: string;
 };
@@ -26,7 +32,16 @@ export type Intern = {
 export type InternPayment = {
   id: string; paid_on: string; amount_cents: number; project: string | null;
   method: string | null; status: PaymentStatus; reference: string | null;
+  /** The project it pays for; `project` is the typed description. */
+  project_id: string | null;
 };
+
+export type InternProject = {
+  id: string; name: string; scope: string | null; fee_cents: number | null; start_date: string | null; due_date: string | null;
+  status: ProjectStatus; portal_project_id: string | null;
+};
+/** A client's portal project, to link an intern's project to. */
+export type ClientProject = { id: string; name: string; client: string; archived: boolean };
 
 export type SignerKind = 'intern' | 'guardian';
 export const SIGNER_LABEL: Record<SignerKind, string> = { intern: 'Intern', guardian: 'Parent/guardian' };
@@ -34,7 +49,7 @@ export type AgreementSigner = { kind: SignerKind; name: string; email: string; e
 
 /** An agreement as the admin page gets it: no storage paths, keys or signing details beyond the name. */
 export type InternAgreement = {
-  id: string; agreement_type: string; status: AgreementStatus; date_sent: string | null; date_signed: string | null;
+  id: string; project_id: string | null; agreement_type: string; status: AgreementStatus; date_sent: string | null; date_signed: string | null;
   guardian_consent: boolean; generated: boolean; for_minor: boolean;
   scope: string | null; fee_cents: number | null; start_date: string | null; due_date: string | null; cover_message: string | null;
   /** Who has to sign before Lauren does; empty for one that was only filed. */
@@ -46,7 +61,9 @@ export type InternAgreement = {
   file_name: string | null; has_file: boolean; has_pdf: boolean;
 };
 
-export type InternRow = Pick<Intern, 'id' | 'name' | 'role' | 'status' | 'start_date' | 'is_minor'> & {
+export type InternRow = Pick<Intern, 'id' | 'name' | 'role' | 'status' | 'start_date' | 'is_minor' | 'engagement'> & {
+  /** What they're on now, and the next due date with whose it is. */
+  current_project: string | null; next_due: { name: string; date: string } | null;
   paid_cents: number; pending_cents: number;
   /** The newest agreement that isn't a draft or cancelled. */
   agreement: 'sent' | 'ready' | 'signed' | null;
@@ -57,6 +74,29 @@ export const paymentTotals = (list: Pick<InternPayment, 'amount_cents' | 'status
   paid: list.reduce((t, p) => t + (p.status === 'paid' ? p.amount_cents : 0), 0),
   pending: list.reduce((t, p) => t + (p.status === 'pending' ? p.amount_cents : 0), 0),
 });
+
+type ProjectLike = Pick<InternProject, 'name' | 'status' | 'due_date'>;
+const RANK: Record<ProjectStatus, number> = { in_progress: 0, planned: 1, done: 2 };
+/** In progress first, then planned, then done; the soonest due first in each. */
+export const sortProjects = <T extends ProjectLike>(list: T[]): T[] =>
+  [...list].sort((a, b) => RANK[a.status] - RANK[b.status] || (a.due_date ?? '9999').localeCompare(b.due_date ?? '9999') || a.name.localeCompare(b.name));
+
+export function projectSummary(list: ProjectLike[]): Pick<InternRow, 'current_project' | 'next_due'> {
+  const open = sortProjects(list).filter((x) => x.status !== 'done');
+  const next = open.filter((x) => x.due_date).sort((a, b) => a.due_date!.localeCompare(b.due_date!))[0];
+  return { current_project: open[0]?.name ?? null, next_due: next ? { name: next.name, date: next.due_date! } : null };
+}
+
+/** `left` is the fee not yet paid; `open` also takes off what's already recorded as pending. */
+export function projectMoney(x: Pick<InternProject, 'id' | 'fee_cents'>, payments: InternPayment[]) {
+  const t = paymentTotals(payments.filter((y) => y.project_id === x.id));
+  const left = Math.max(0, (x.fee_cents ?? 0) - t.paid);
+  return { ...t, left, open: Math.max(0, left - t.pending) };
+}
+
+/** Its newest agreement that wasn't cancelled (the list comes newest first). */
+export const projectAgreement = <T extends Pick<InternAgreement, 'project_id' | 'status'>>(id: string, agreements: T[]): T | null =>
+  agreements.find((a) => a.project_id === id && a.status !== 'cancelled') ?? null;
 
 /** A minor with no agreement that a parent has signed or consented to. */
 export const consentMissing = (minor: boolean, agreements: Pick<InternAgreement, 'status' | 'guardian_consent'>[]) =>

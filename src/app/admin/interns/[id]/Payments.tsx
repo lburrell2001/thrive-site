@@ -8,10 +8,10 @@ import w from '../../crm/workspace.module.css';
 import s from '../interns.module.css';
 import { apiSend, formatDate, formatMoneyCents } from '../../proposals/adminApi';
 import { useCrm } from '../../crm/CrmContext';
-import { PAYMENT_METHODS, centsFrom, dallasDay, paymentTotals, type InternPayment } from '@/lib/interns';
+import { PAYMENT_METHODS, centsFrom, dallasDay, paymentTotals, type InternPayment, type InternProject } from '@/lib/interns';
 import { Dialog } from '../Dialog';
 
-export function Payments({ internId, payments, reload }: { internId: string; payments: InternPayment[]; reload: () => Promise<void> }) {
+export function Payments({ internId, projects, payments, reload }: { internId: string; projects: InternProject[]; payments: InternPayment[]; reload: () => Promise<void> }) {
   const { notify } = useCrm();
   const [editing, setEditing] = useState<InternPayment | 'new' | null>(null);
   const [busy, setBusy] = useState('');
@@ -35,14 +35,16 @@ export function Payments({ internId, payments, reload }: { internId: string; pay
           {totals.pending > 0 && <span className={w.muted}>{formatMoneyCents(totals.pending)} pending</span>}</div>
       </div>
       {payments.length === 0 && <p className={w.empty}>No payments recorded yet.</p>}
-      {payments.map((x) => (
+      {payments.map((x) => {
+        const about = [...new Set([projects.find((y) => y.id === x.project_id)?.name, x.project].filter(Boolean))].join(' · ');
+        return (
         <div key={x.id} className={s.entry}>
           <div className={s.line}>
             <strong>{formatMoneyCents(x.amount_cents)}</strong>
             <span className={`${w.pill} ${x.status === 'paid' ? w.pillClient : w.pillProspect}`}>{x.status === 'paid' ? 'Paid' : 'Pending'}</span>
             <span className={w.muted}>{[formatDate(x.paid_on), x.method].filter(Boolean).join(' · ')}</span>
           </div>
-          {(x.project || x.reference) && <div className={s.small}>{x.project}{x.reference && <span className={w.muted}>{x.project ? ' · ' : ''}Ref: {x.reference}</span>}</div>}
+          {(about || x.reference) && <div className={s.small}>{about}{x.reference && <span className={w.muted}>{about ? ' · ' : ''}Ref: {x.reference}</span>}</div>}
           <div className={s.actions}>
             {x.status === 'pending' && (
               <button type="button" className={`${p.btn} ${p.btnSmall} ${p.btnPrimary}`} disabled={!!busy}
@@ -53,10 +55,11 @@ export function Payments({ internId, payments, reload }: { internId: string; pay
               onClick={() => { if (confirm(`Delete this ${formatMoneyCents(x.amount_cents)} payment record?`)) void run(x.id, () => apiSend(url(x.id), 'DELETE'), 'Deleted.'); }}>Delete</button>
           </div>
         </div>
-      ))}
+        );
+      })}
       {editing && (
         <Dialog title={editing === 'new' ? 'Add A Payment' : 'Edit Payment'} onClose={() => setEditing(null)}>
-          <PaymentForm payment={editing === 'new' ? null : editing} onCancel={() => setEditing(null)} onSave={async (v) => {
+          <PaymentForm payment={editing === 'new' ? null : editing} projects={projects} onCancel={() => setEditing(null)} onSave={async (v) => {
             await apiSend(editing === 'new' ? url() : url(editing.id), editing === 'new' ? 'POST' : 'PATCH', v);
             setEditing(null);
             notify('Saved.');
@@ -68,11 +71,14 @@ export function Payments({ internId, payments, reload }: { internId: string; pay
   );
 }
 
-function PaymentForm({ payment, onSave, onCancel }: { payment: InternPayment | null; onSave: (v: Omit<InternPayment, 'id'>) => Promise<void>; onCancel: () => void }) {
-  const [amount, setAmount] = useState(payment ? (payment.amount_cents / 100).toFixed(2) : '');
+export function PaymentForm({ payment, projects, forProject, onSave, onCancel }: {
+  payment: InternPayment | null; projects: InternProject[]; /** A new one for this project, starting at what's left of its fee. */ forProject?: { id: string; cents: number }; onSave: (v: Omit<InternPayment, 'id'>) => Promise<void>; onCancel: () => void;
+}) {
+  const [amount, setAmount] = useState(payment ? (payment.amount_cents / 100).toFixed(2) : forProject?.cents ? (forProject.cents / 100).toFixed(2) : '');
   const [v, setV] = useState({
     paid_on: payment?.paid_on ?? dallasDay(), project: payment?.project ?? '', method: payment?.method ?? '',
     status: payment?.status ?? 'pending' as InternPayment['status'], reference: payment?.reference ?? '',
+    project_id: payment ? payment.project_id : forProject?.id ?? null,
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -92,7 +98,14 @@ function PaymentForm({ payment, onSave, onCancel }: { payment: InternPayment | n
           <input className={p.input} inputMode="decimal" placeholder="$150" value={amount} onChange={(e) => setAmount(e.target.value)} required /></label>
         <label className={p.field}><span className={p.label}>Date</span>
           <input className={p.input} type="date" value={v.paid_on} onChange={(e) => setV({ ...v, paid_on: e.target.value })} required /></label>
-        <label className={`${p.field} ${s.wide}`}><span className={p.label}>Project or description</span>
+        {projects.length > 0 && (
+          <label className={`${p.field} ${s.wide}`}><span className={p.label}>Project</span>
+            <select className={p.select} value={v.project_id ?? ''} onChange={(e) => setV({ ...v, project_id: e.target.value || null })}>
+              <option value="">Not for a project</option>
+              {projects.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </select></label>
+        )}
+        <label className={`${p.field} ${s.wide}`}><span className={p.label}>Description (optional)</span>
           <input className={p.input} value={v.project} maxLength={300} onChange={(e) => setV({ ...v, project: e.target.value })} /></label>
         <label className={p.field}><span className={p.label}>Method</span>
           <input className={p.input} list="intern-methods" value={v.method} maxLength={60} onChange={(e) => setV({ ...v, method: e.target.value })} />

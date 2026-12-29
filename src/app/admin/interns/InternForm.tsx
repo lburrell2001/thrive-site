@@ -6,19 +6,19 @@
 import { useState } from 'react';
 import p from '../proposals/proposals.module.css';
 import s from './interns.module.css';
-import { INTERN_STATUSES, INTERN_STATUS_LABEL, type Intern } from '@/lib/interns';
+import { ENGAGEMENT_LABEL, INTERN_STATUSES, INTERN_STATUS_LABEL, type Engagement, type Intern } from '@/lib/interns';
 
 export type InternInput = Omit<Intern, 'id' | 'created_at'>;
 const BLANK: InternInput = {
-  name: '', email: null, phone: null, role: null, start_date: null, status: 'active', is_minor: false,
+  name: '', email: null, phone: null, role: null, engagement: 'ongoing', start_date: null, status: 'active', is_minor: false,
   guardian_name: null, guardian_email: null, guardian_phone: null, notes: null,
 };
 
 export function InternForm({ intern, onSave, onCancel }: { intern?: Intern; onSave: (v: InternInput) => Promise<void>; onCancel: () => void }) {
   const [v, setV] = useState<InternInput>(() => {
     if (!intern) return BLANK;
-    const { name, email, phone, role, start_date, status, is_minor, guardian_name, guardian_email, guardian_phone, notes } = intern;
-    return { name, email, phone, role, start_date, status, is_minor, guardian_name, guardian_email, guardian_phone, notes };
+    const { name, email, phone, role, engagement, start_date, status, is_minor, guardian_name, guardian_email, guardian_phone, notes } = intern;
+    return { name, email, phone, role, engagement, start_date, status, is_minor, guardian_name, guardian_email, guardian_phone, notes };
   });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -52,8 +52,11 @@ export function InternForm({ intern, onSave, onCancel }: { intern?: Intern; onSa
         {field('email', 'Email', 'email')}
         {field('phone', 'Phone', 'tel')}
         <label className={p.field}>
-          <span className={p.label}>Start date</span>
-          <input className={p.input} type="date" value={v.start_date ?? ''} onChange={(e) => set({ start_date: e.target.value || null })} />
+          <span className={p.label}>Type</span>
+          <select className={p.select} value={v.engagement} onChange={(e) => set({ engagement: e.target.value as Engagement })}>
+            {(Object.keys(ENGAGEMENT_LABEL) as Engagement[]).map((x) => <option key={x} value={x}>{ENGAGEMENT_LABEL[x]}</option>)}
+          </select>
+          {v.engagement === 'project' && <span className={p.hint}>Dates and fees go on each project, on their page.</span>}
         </label>
         <label className={p.field}>
           <span className={p.label}>Status</span>
@@ -61,6 +64,12 @@ export function InternForm({ intern, onSave, onCancel }: { intern?: Intern; onSa
             {INTERN_STATUSES.map((x) => <option key={x} value={x}>{INTERN_STATUS_LABEL[x]}</option>)}
           </select>
         </label>
+        {v.engagement === 'ongoing' && (
+          <label className={p.field}>
+            <span className={p.label}>Start date</span>
+            <input className={p.input} type="date" value={v.start_date ?? ''} onChange={(e) => set({ start_date: e.target.value || null })} />
+          </label>
+        )}
         <label className={`${s.check} ${s.wide}`}>
           <input type="checkbox" checked={v.is_minor} onChange={(e) => setMinor(e.target.checked)} />
           <span>Under 18 (agreements go to their parent or guardian)</span>

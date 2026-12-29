@@ -9,7 +9,7 @@ import p from '../../proposals/proposals.module.css';
 import w from '../../crm/workspace.module.css';
 import s from '../interns.module.css';
 import { apiSend } from '../../proposals/adminApi';
-import { SIGNER_LABEL, agreementSigners, centsFrom, defaultCover, type Intern, type InternAgreement, type InternPayment } from '@/lib/interns';
+import { SIGNER_LABEL, agreementSigners, centsFrom, defaultCover, type Intern, type InternAgreement, type InternPayment, type InternProject } from '@/lib/interns';
 import { Dialog } from '../Dialog';
 import { openInTab } from './openInTab';
 
@@ -18,8 +18,11 @@ export const sentText = (r: Sent) => `Sent to ${r.to.join(' and ')}.${r.missed.l
 
 const money = (cents: number | null | undefined) => (cents == null ? '' : (cents / 100).toFixed(2).replace(/\.00$/, ''));
 
-export function CreateAgreement({ intern, draft, agreements, payments, onClose, onDone }: {
-  intern: Intern; draft: InternAgreement | null; agreements: InternAgreement[]; payments: InternPayment[];
+/** The name goes on top of what they'll do, so the agreement says which project it is. */
+const fromProject = (x: InternProject) => ({ scope: [x.name, x.scope].filter(Boolean).join('\n'), fee_cents: x.fee_cents, start_date: x.start_date, due_date: x.due_date });
+
+export function CreateAgreement({ intern, draft, project, projects, agreements, payments, onClose, onDone }: {
+  intern: Intern; draft: InternAgreement | null; /** Started from this project. */ project: InternProject | null; projects: InternProject[]; agreements: InternAgreement[]; payments: InternPayment[];
   onClose: () => void; onDone: (message: string) => void;
 }) {
   const signers = agreementSigners(intern);
@@ -30,11 +33,12 @@ export function CreateAgreement({ intern, draft, agreements, payments, onClose, 
     // A new one starts from a pending payment, else the last agreement, else their role.
     const owed = payments.find((x) => x.status === 'pending');
     const last = agreements.find((a) => a.generated && a.scope);
-    const from = draft ?? {
+    const from = draft ?? (project && { ...fromProject(project), cover_message: null }) ?? {
       scope: owed?.project ?? last?.scope ?? intern.role ?? '', fee_cents: owed?.amount_cents ?? last?.fee_cents ?? null,
       start_date: intern.start_date, due_date: null, cover_message: null,
     };
     return {
+      project_id: draft ? draft.project_id : project?.id ?? null,
       scope: from.scope ?? '', fee: money(from.fee_cents), start_date: from.start_date ?? '', due_date: from.due_date ?? '',
       cover_message: from.cover_message ?? defaultCover(intern.is_minor, intern.name.trim().split(/\s+/)[0]),
     };
@@ -50,7 +54,7 @@ export function CreateAgreement({ intern, draft, agreements, payments, onClose, 
     if (fee_cents === null) throw new Error('Type the fee like 250 or 250.00, or 0 if it’s unpaid');
     if (!v.scope.trim()) throw new Error('Describe the work');
     if (!v.due_date) throw new Error('Pick the due date');
-    return { scope: v.scope, fee_cents, start_date: v.start_date || null, due_date: v.due_date, cover_message: v.cover_message };
+    return { project_id: v.project_id, scope: v.scope, fee_cents, start_date: v.start_date || null, due_date: v.due_date, cover_message: v.cover_message };
   }
 
   async function save(): Promise<string> {
@@ -97,6 +101,19 @@ export function CreateAgreement({ intern, draft, agreements, payments, onClose, 
 
       <form onSubmit={(e) => { e.preventDefault(); void send(); }}>
         <div className={s.fields}>
+          {projects.length > 0 && (
+            <label className={`${p.field} ${s.wide}`}><span className={p.label}>Project</span>
+              <select className={p.select} value={v.project_id ?? ''} onChange={(e) => {
+                const pick = projects.find((x) => x.id === e.target.value);
+                if (!pick) return set({ project_id: null });
+                const f = fromProject(pick);
+                set({ project_id: pick.id, scope: f.scope, fee: money(f.fee_cents), start_date: f.start_date ?? '', due_date: f.due_date ?? '' });
+              }}>
+                <option value="">None</option>
+                {projects.map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+              </select>
+              <span className={p.hint}>Picking one replaces the work, fee and dates below with the project’s.</span></label>
+          )}
           <label className={`${p.field} ${s.wide}`}><span className={p.label}>The work (scope)</span>
             <textarea className={p.textarea} value={v.scope} maxLength={6000} rows={6} onChange={(e) => set({ scope: e.target.value })} />
             <span className={p.hint}>Start a line with “- ” for a list.</span></label>

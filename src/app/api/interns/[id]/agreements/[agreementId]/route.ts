@@ -6,13 +6,14 @@ export const runtime = 'nodejs';
 //   countersign    Lauren signs, once everyone else has
 //   cancel         stop its signing links
 //   upload_url     a one-time link for the signed copy → then attach { path, name }
+//   set_project    file it under one of their projects, or none (101)
 //   open { which } a five-minute link to the original or the signed copy
 // PATCH marks it sent/signed by hand; DELETE removes it and its files.
 
 import { z } from 'zod';
 import { cancelAgreement, countersign, sendAgain, sendAgreement, signedCopyPath } from '@/lib/internAgreements';
 import {
-  InternError, attachUpload, deleteAgreement, fileLink, filedSchema, getAgreement, internRoute, readBody, startUpload, updateFiled,
+  InternError, attachUpload, deleteAgreement, fileLink, filedSchema, getAgreement, internRoute, readBody, setAgreementProject, startUpload, updateFiled,
 } from '@/lib/internRepo';
 
 export const maxDuration = 60;
@@ -26,6 +27,7 @@ const schema = z.discriminatedUnion('action', [
   z.object({ action: z.literal('cancel') }),
   z.object({ action: z.literal('upload_url'), type: z.string().max(100), size: z.number().int().positive() }),
   z.object({ action: z.literal('attach'), path: z.string().max(300), name: z.string().trim().min(1).max(300) }),
+  z.object({ action: z.literal('set_project'), project_id: z.string().uuid().nullable() }),
   z.object({ action: z.literal('open'), which: z.enum(['original', 'signed']) }),
 ]);
 
@@ -41,6 +43,7 @@ export const POST = (req: Request, { params }: Ctx) => internRoute(req, async (d
     case 'cancel': return cancelAgreement(db, id, agreementId);
     case 'upload_url': return startUpload(db, id, agreementId, b);
     case 'attach': return attachUpload(db, id, agreementId, b);
+    case 'set_project': return setAgreementProject(db, id, agreementId, b.project_id);
     case 'open': {
       const a = await getAgreement(db, id, agreementId);
       if (b.which === 'signed') return fileLink(db, await signedCopyPath(db, a));
