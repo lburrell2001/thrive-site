@@ -98,14 +98,20 @@ export function classifyVisit(origin: VisitOrigin, ownHost?: string | null): Cla
   const utmMedium = origin.utm_medium?.trim().toLowerCase() || null;
   const known = referrer_host ? KNOWN.find((k) => k.match.test(referrer_host!)) : undefined;
 
+  // gclid and msclkid are only added to ad clicks. Facebook and Instagram add
+  // fbclid to every link, posts and stories included, so it isn't one.
+  const click = origin.click_id;
+  const adClick = click === 'gclid' || click === 'msclkid';
+
   const source =
     (utmSource && (UTM_NAMES[utmSource] ?? titleCase(utmSource))) ||
     known?.name ||
     referrer_host ||
-    'Direct';
+    // No tags and no referrer: the click id still says whose link it was.
+    (click === 'gclid' ? 'Google' : click === 'msclkid' ? 'Bing' : click === 'fbclid' ? 'Facebook / Instagram' : 'Direct');
 
   let channel: Channel;
-  if (origin.click_id || (utmMedium && /^(cpc|ppc|paid|paidsocial|paid_social|display|ads?)$/.test(utmMedium))) {
+  if (adClick || (utmMedium && /^(cpc|ppc|paid|paidsocial|paid_social|display|ads?)$/.test(utmMedium))) {
     channel = 'paid';
   } else if (utmMedium && /^(print|qr|postcard|flyer|mailer|letter|door_hanger|brochure|leave_behind)$/.test(utmMedium)) {
     channel = 'print';
@@ -117,6 +123,8 @@ export function classifyVisit(origin: VisitOrigin, ownHost?: string | null): Cla
     channel = 'search';
   } else if (known) {
     channel = known.channel;
+  } else if (click === 'fbclid') {
+    channel = 'social';
   } else if (utmSource) {
     const named = KNOWN.find((k) => k.name === source);
     channel = named?.channel ?? UTM_CHANNEL[source] ?? 'referral';

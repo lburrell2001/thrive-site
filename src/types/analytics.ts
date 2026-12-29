@@ -54,6 +54,8 @@ export interface ChannelRow {
 export interface CampaignRow {
   campaign: string;
   source: string;
+  /** utm_term: the keyword behind an ad click. */
+  keyword: string | null;
   visits: number;
   inquiries: number;
 }

@@ -28,8 +28,7 @@ const pageviewSchema = z.object({
   utm_medium: text(100),
   utm_campaign: text(150),
   utm_content: text(150),
-  // utm_term is accepted but not stored: site_pageviews has no column for
-  // it, and paid-search keywords are not something these links carry.
+  // The keyword behind an ad click.
   utm_term: text(150),
   click: z.enum(['gclid', 'fbclid', 'msclkid']).nullish(),
 });
@@ -126,6 +125,7 @@ export async function POST(req: Request) {
     utm_medium: data.landing ? data.utm_medium : null,
     utm_campaign: data.landing ? data.utm_campaign : null,
     utm_content: data.landing ? data.utm_content : null,
+    utm_term: data.landing ? data.utm_term : null,
     click_id: data.landing ? data.click ?? null : null,
     device: deviceOf(ua),
     country: header(req, 'x-vercel-ip-country'),
@@ -133,10 +133,13 @@ export async function POST(req: Request) {
     city: header(req, 'x-vercel-ip-city'),
   };
   const insert = (v: object) => db.from('site_pageviews').insert(v).select('id').single();
-  let { data: row, error } = await insert({ ...view, visitor_id: data.vid ?? null });
-  if (error && /visitor_id/.test(error.message)) {
-    // Migration 034 not applied yet: still count the view.
-    ({ data: row, error } = await insert(view));
+  const full: Record<string, unknown> = { ...view, visitor_id: data.vid ?? null };
+  let { data: row, error } = await insert(full);
+  // Migration 034 or 099 not applied yet: still count the view.
+  for (const column of ['utm_term', 'visitor_id']) {
+    if (!error || !error.message.includes(column)) continue;
+    delete full[column];
+    ({ data: row, error } = await insert(full));
   }
 
   if (error || !row) {

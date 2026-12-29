@@ -272,13 +272,14 @@ export function TrafficReport({ tabs }: { tabs: React.ReactNode }) {
                 <div className={s.tableWrap}>
                   <table className={s.table}>
                     <thead>
-                      <tr><th>Campaign</th><th>Source</th><th className={s.num}>Visits</th><th className={s.num}>Inquiries</th></tr>
+                      <tr><th>Campaign</th><th>Source</th><th>Keyword</th><th className={s.num}>Visits</th><th className={s.num}>Inquiries</th></tr>
                     </thead>
                     <tbody>
                       {r.campaigns.map((c) => (
-                        <tr key={`${c.campaign}|${c.source}`}>
+                        <tr key={`${c.campaign}|${c.source}|${c.keyword ?? ''}`}>
                           <td>{c.campaign}</td>
                           <td className={s.muted}>{c.source}</td>
+                          <td className={s.muted}>{c.keyword ?? '—'}</td>
                           <td className={s.num}>{c.visits}</td>
                           <td className={s.num}>{c.inquiries}</td>
                         </tr>

@@ -35,6 +35,7 @@ interface ViewRow {
   source: string | null;
   channel: Channel | null;
   utm_campaign: string | null;
+  utm_term?: string | null;
   device: string | null;
   country: string | null;
   region: string | null;
@@ -57,6 +58,7 @@ interface Session {
   source: string;
   channel: Channel;
   campaign: string | null;
+  keyword: string | null;
   device: string;
   place: string | null;
   pages: string[];
@@ -91,6 +93,7 @@ function sessionsFrom(views: ViewRow[], inquiries: InquiryRow[]): Session[] {
         source: 'Direct',
         channel: 'direct',
         campaign: null,
+        keyword: null,
         device: v.device ?? 'desktop',
         place: v.city ? [v.city, v.region].filter(Boolean).join(', ') : v.country,
         pages: [],
@@ -103,6 +106,7 @@ function sessionsFrom(views: ViewRow[], inquiries: InquiryRow[]): Session[] {
       s.source = v.source ?? 'Direct';
       s.channel = v.channel ?? 'direct';
       s.campaign = v.utm_campaign;
+      s.keyword = v.utm_term ?? null;
       s.start = v.created_at;
     }
     s.pages.push(v.path);
@@ -154,14 +158,14 @@ export async function buildReport(
   const from = new Date(now.getTime() - days * 86_400_000);
   const prevFrom = new Date(from.getTime() - days * 86_400_000);
 
-  const viewCols = 'created_at, session_id, visitor_hash, path, is_landing, source, channel, utm_campaign, device, country, region, city, engaged_ms, interacted';
+  const viewCols = 'created_at, session_id, visitor_hash, path, is_landing, source, channel, utm_campaign, utm_term, device, country, region, city, engaged_ms, interacted';
   const readViews = (cols: string) => readAll<ViewRow>((a, b) =>
     db.from('site_pageviews').select(cols).gte('created_at', prevFrom.toISOString()).order('created_at').range(a, b) as never);
   const [recordedViews, allInquiries, firstView] = await Promise.all([
-    // Without migration 035 there is no interacted column; read without it.
+    // Without migration 099 there is no utm_term column; read without it.
     readViews(viewCols).catch((error: Error) => {
-      if (!/interacted/.test(error.message)) throw error;
-      return readViews(viewCols.replace(', interacted', ''));
+      if (!/utm_term/.test(error.message)) throw error;
+      return readViews(viewCols.replace(', utm_term', ''));
     }),
     readAll<InquiryRow>((a, b) =>
       db.from('contact_inquiries').select('created_at, session_id, source, channel, crm_deal_id')
@@ -268,8 +272,8 @@ export async function buildReport(
   const campaignMap = new Map<string, CampaignRow>();
   for (const s of sessions) {
     if (!s.campaign) continue;
-    const key = `${s.campaign}|${s.source}`;
-    const c = campaignMap.get(key) ?? { campaign: s.campaign, source: s.source, visits: 0, inquiries: 0 };
+    const key = `${s.campaign}|${s.source}|${s.keyword ?? ''}`;
+    const c = campaignMap.get(key) ?? { campaign: s.campaign, source: s.source, keyword: s.keyword, visits: 0, inquiries: 0 };
     c.visits += 1;
     c.inquiries += s.inquiries;
     campaignMap.set(key, c);
