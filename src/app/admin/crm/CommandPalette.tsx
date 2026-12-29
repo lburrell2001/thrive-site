@@ -35,6 +35,8 @@ const ACTIONS = [
   { label: 'Questionnaires', hint: 'Onboarding questionnaires and responses', href: '/admin/projects?tab=questionnaires' },
   { label: 'Portal welcome', hint: 'Preview what new clients see first', href: '/admin/welcome-preview' },
   { label: 'Emails', hint: 'Newsletters, outreach, templates', href: '/admin/crm/emails' },
+  { label: 'Social posts', hint: 'Schedule Thrive’s Instagram and Facebook', href: '/admin/social' },
+  { label: 'New social post', hint: 'Photos or a video, now or later', href: '/admin/social?new=1' },
   { label: 'Campaigns', hint: 'Print and email, and what came of them', href: '/admin/crm/campaigns' },
   { label: 'Log a print campaign', hint: 'Postcard, flyer, mailer…', href: '/admin/crm/campaigns?new=1' },
   { label: 'Book a call', hint: 'With a client, lead, prospect or contact: on your calendar, invite emailed', href: '/admin/crm/calls?book=1' },

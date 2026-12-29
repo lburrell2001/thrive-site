@@ -45,6 +45,8 @@ OPINLY_WEBHOOK_SIGNING_SECRET=   # Svix signing secret of the Opinly webhook (co
 MS_TENANT_ID=                    # Outlook (optional): Microsoft Entra app registration in Lauren's tenant —
 MS_CLIENT_ID=                    #   redirect URI https://thrivecreativestudios.org/api/outlook/callback,
 MS_CLIENT_SECRET=                #   delegated Mail.Read, Mail.Send, Mail.Read.Shared, Mail.Send.Shared, Calendars.Read, Calendars.ReadWrite, Calendars.ReadWrite.Shared, Files.ReadWrite, offline_access, User.Read
+META_ACCESS_TOKEN=               # Social posts (optional): system user, long-lived user or Page token for Thrive's own Page + linked Instagram
+META_PAGE_ID=                    # Optional: which Page, if the token manages more than one
 GOOGLE_VOICE_NUMBER=             # Optional: Lauren's Google Voice number, so it's never read as the caller
 ```
 
@@ -406,6 +408,12 @@ The page's server actions (`pipeline/actions.ts`) take the admin sign-in as thei
 - Each print campaign's QR code (generated in the browser with `qrcode`, downloadable as SVG/PNG) points at `SITE_URL/m/<code>`. `src/app/m/[code]/route.ts` logs a scan in `marketing_scans` (daily-rotating visitor hash, bots skipped) and redirects to the destination with `utm_source=print&utm_medium=<piece>&utm_campaign=<code>`; analytics classifies that as the `print` channel, and an inquiry from that visit carries `utm_campaign`, which the campaign counts. Unknown codes go to the homepage.
 - Print pieces appear on each recipient's timeline (kind `print`).
 - **Google Ads** (migration `099`, `ad_spend_daily`: RLS on, no policies): `scripts/google-ads-spend-sync.js` is pasted into Google Ads (no API or OAuth) and posts the last 7 days, per campaign per day, to `POST /api/ads/spend` (`X-Ads-Sync-Secret` = `ADS_SYNC_SECRET`; upserts on date + campaign; stamps `admin_config` `ads_spend_synced_at` even with no rows). `loadAdReport()` in `src/lib/adSpend.ts` (`GET /api/ads/report?days=`) makes the "Paid ads" rows: Reached = Google's clicks (our visits underneath), Responded = inquiries with that `utm_campaign`, Leads = different contacts among them, Won = their deals won inside the period. No 60-day window; print and email are untouched by the period. A campaign's tag is its name slugged; exceptions go in `AD_CAMPAIGNS` (`src/lib/adCampaigns.ts`). Only the kind of click ID is stored, so a gclid visit with no `utm_campaign` can't be matched and is counted in the note above the table.
+
+### Social posts (Thrive's own)
+
+Migration `102`, `/admin/social` (Outreach → Social posts): Thrive's own Instagram and Facebook, not clients' (that's Client content). Calendar, drafts, posted; `?post=<id>`, `?new=1`. `social_posts` (RLS on, no policies): caption, platforms, shape (4:5, square, landscape, as is), `media` (1–10 photos or one video, uploaded straight to `course-media/social/`, or copied from the portfolio), status draft → scheduled → publishing → posted | partial | failed. Rules both sides check: `postProblems()` in `src/lib/socialPosts.ts` (`src/lib/social.ts` is prospects' handles). Meta calls: `src/lib/metaGraph.ts` (Graph v27.0; the Meta app has to be Live or only its own users see the posts).
+
+`src/lib/socialPublish.ts` must never post twice: a run claims the row (`claimed_at`), `results` is saved around every step, and `sending` is saved just before the call that makes it public. After a cut-off, Instagram's container status says whether it went out; Facebook can't be asked, so it's marked `unsure` and never retried by itself. Keep that order. `GET /api/cron/social` (every 5 minutes) publishes what's due and carries on with videos Instagram was still processing; over a day late is marked failed rather than posted. Failures email and text Lauren. Post now runs in `after()`.
 
 ### Site analytics
 

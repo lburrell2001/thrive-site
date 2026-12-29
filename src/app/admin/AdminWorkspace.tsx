@@ -49,6 +49,7 @@ const NAV: { group: string | null; items: NavItem[] }[] = [
     group: 'Outreach',
     items: [
       { href: '/admin/crm/emails', label: 'Emails', icon: 'emails' },
+      { href: '/admin/social', label: 'Social posts', icon: 'social' },
       { href: '/admin/crm/campaigns', label: 'Campaigns', icon: 'campaigns' },
       { href: '/admin/crm/calls', label: 'Calls', icon: 'calls' },
     ],

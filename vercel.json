@@ -15,6 +15,10 @@
     {
       "path": "/api/cron/outlook-sync",
       "schedule": "*/5 * * * *"
+    },
+    {
+      "path": "/api/cron/social",
+      "schedule": "*/5 * * * *"
     }
   ]
 }
