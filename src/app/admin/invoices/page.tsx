@@ -334,6 +334,23 @@ export default function InvoiceBuilder() {
         }
         const portal = params.get('client');
         const client = portal ? d.clients.find((c) => c.id === portal) : undefined;
+        // ?contact=<id>: an estimate for someone with no portal login yet.
+        const person = !client && params.get('mode') === 'estimate' ? d.contacts.find((c) => c.id === params.get('contact')) : undefined;
+        if (person) {
+          const title = (params.get('project') ?? '').slice(0, 200);
+          const key = person.portal_client_id ? `p:${person.portal_client_id}` : `c:${person.id}`;
+          const current = storedDraft();
+          const same = current.client === key && current.title === title && current.mode === 'estimate';
+          if (!same && current.text.trim() && !window.confirm(`Start a new estimate for ${contactLabel(person)}? The draft you had open will be replaced.`)) return;
+          if (!same) {
+            setEditingId(null);
+            setFromEstimateId(null);
+            setDraft({ ...blankDraft('estimate'), client: key, clientName: person.company || person.name || contactLabel(person), title });
+          }
+          setView('edit');
+          window.history.replaceState(null, '', window.location.pathname);
+          return;
+        }
         if (!client) return;
         setReturnClient(client.id);
         setView('edit');

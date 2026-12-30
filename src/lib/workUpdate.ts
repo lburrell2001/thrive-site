@@ -29,8 +29,8 @@ export async function sendWorkUpdate(
 
   const days = byDay(entries);
   const total = totalMinutes(entries);
-  const { data: proj } = await db.from('portal_projects').select('progress').eq('id', projectId).maybeSingle();
-  const progress = typeof proj?.progress === 'number' ? proj.progress : null;
+  const { data: proj } = await db.from('portal_projects').select('progress, kind').eq('id', projectId).maybeSingle();
+  const progress = typeof proj?.progress === 'number' && proj.kind !== 'care' ? proj.progress : null;
   const detail = days.map((d) => [
     `${dayLabel(d.day)} · ${hoursText(d.minutes)}`,
     ...d.entries.flatMap((e) => {

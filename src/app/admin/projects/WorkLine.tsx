@@ -22,7 +22,7 @@ export function WorkLine({ row }: { row: WorkRow }) {
     <Link href={`/admin/projects/${row.id}`} className={k.line}>
       <span className={k.lineMain}>
         <strong>{row.name}</strong>
-        <span className={w.muted}>{row.client}{row.social ? ' · social media' : ''}</span>
+        <span className={w.muted}>{row.client}{row.social ? ' · social media' : row.kind === 'care' ? ' · monthly' : ''}</span>
         {row.needs_start_stats && <span className={k.flag}>Add starting stats</span>}
         {!row.completed_at && !row.archived && pct >= 100 && <span className={k.flagGreen}>At 100% · send the summary</span>}
         {row.completed_at && <span className={k.flagDone}>Finished</span>}
@@ -34,10 +34,12 @@ export function WorkLine({ row }: { row: WorkRow }) {
           {row.total ? ` · checklist ${row.done} of ${row.total}` : ''}
         </span>
       </span>
-      <span className={k.lineProgress}>
-        <span className={k.bar}><span style={{ width: `${pct}%` }} /></span>
-        <span className={k.count}>{pct}%</span>
-      </span>
+      {row.kind === 'care' ? <span /> : (
+        <span className={k.lineProgress}>
+          <span className={k.bar}><span style={{ width: `${pct}%` }} /></span>
+          <span className={k.count}>{pct}%</span>
+        </span>
+      )}
     </Link>
   );
 }

@@ -7,6 +7,8 @@
 // can drift out of sync.
 
 import 'server-only';
+import { clientPath } from './clientPath';
+import { planForContact } from './monthlyPlans';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   STAGE_LABEL,
@@ -643,7 +645,20 @@ export async function loadContactDetail(db: SupabaseClient, id: string): Promise
 
   timeline.sort((a, b) => b.at.localeCompare(a.at));
 
+  const [plan, recurring] = await Promise.all([
+    planForContact(db, id),
+    portalId ? db.from('portal_invoice_subscriptions').select('id').eq('client_id', portalId).in('status', ['active', 'paused']).limit(1) : none,
+  ]);
+  const path = clientPath({
+    contactId: id, portalId, deals: (deals.data ?? []) as CrmDeal[], projects: (portalProjects.data ?? []) as never[], plan, recurring: !!recurring.data?.length,
+    quotes: [
+      ...((estimates.data ?? []) as { id: string; status: string; crm_deal_id?: string | null }[]).map((e) => ({ id: e.id, status: e.status, crm_deal_id: e.crm_deal_id, kind: 'estimate' as const })),
+      ...((proposals.data ?? []) as { id: string; status: string; crm_deal_id?: string | null }[]).map((e) => ({ id: e.id, status: e.status, crm_deal_id: e.crm_deal_id, kind: 'proposal' as const })),
+    ],
+  });
+
   return {
+    path,
     contact: c,
     deals: (deals.data ?? []) as CrmDeal[],
     reviews: (reviewRows ?? []).map(({ id: rid, crm_deal_id, status, rating, requested_at }) => ({ id: rid, crm_deal_id, status, rating, requested_at })),

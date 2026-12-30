@@ -64,7 +64,7 @@ const STATUS_COLORS: Record<string, { bg: string; color: string }> = {
 interface Client { id: string; full_name: string; company_name: string; initials: string; role: string; email?: string | null; phone?: string | null; sms_opt_in?: boolean; sms_opt_in_at?: string | null; welcome_on?: boolean; welcome_done_at?: string | null; billing_address?: string | null; }
 interface ReminderLog { id: string; target_type: string; target_id: string | null; email_status: string; sms_status: string; created_at: string; }
 interface Stage   { key: string; label: string; }
-interface Project { id: string; name: string; status: string; progress: number; color: string; stages?: Stage[]; archived?: boolean; crm_deal_id?: string | null; }
+interface Project { id: string; name: string; kind?: string | null; status: string; progress: number; color: string; stages?: Stage[]; archived?: boolean; crm_deal_id?: string | null; }
 interface Invoice { id: string; invoice_number: string; project_name: string; amount_cents: number; invoice_date: string; due_date: string; status: string; subscription_id?: string | null; deposit_cents?: number | null; deposit_due_date?: string | null; deposit_paid_at?: string | null; balance_open?: boolean | null; installments?: unknown; accepted_at?: string | null; accepted_by?: string | null; declined_at?: string | null; decline_reason?: string | null; contract_hold_id?: string | null; }
 interface Request { id: string; title: string; type: string; status: string; priority: string; project_name?: string | null; description?: string; created_at?: string; }
 interface PortalFile { id: string; name: string; project_name: string; file_url: string; stage?: 'draft' | 'final' | null; unlock_invoice_id?: string | null; preview_url?: string | null; reaction?: 'like' | 'dislike' | null; comments?: { id: string; author: 'client' | 'admin'; body: string; created_at: string }[]; }
@@ -1273,15 +1273,15 @@ function ProjectRow({ project, data }: { project: Project; data: ClientData }) {
       <div style={{ width: 10, height: 10, borderRadius: '50%', background: project.color, flexShrink: 0 }} />
       <div style={{ flex: 1, minWidth: 0 }}>
         <div style={{ fontFamily: F.inter, fontSize: 14, fontWeight: 700, color: DARK }}>{project.name}</div>
-        <div style={{ marginTop: 5, background: '#f0f0f0', borderRadius: 999, height: 4, width: '100%', maxWidth: 180 }}>
+        {project.kind !== 'care' && <div style={{ marginTop: 5, background: '#f0f0f0', borderRadius: 999, height: 4, width: '100%', maxWidth: 180 }}>
           <div style={{ height: 4, borderRadius: 999, background: project.color, width: `${project.progress}%` }} />
-        </div>
+        </div>}
       </div>
       {unpaid.length > 0 && <span style={{ fontFamily: F.inter, fontSize: 11, fontWeight: 700, color: '#fff', background: '#fd6100', padding: '2px 8px', borderRadius: 999 }}>{unpaid.length} unpaid</span>}
       {openRequests > 0 && <span style={{ fontFamily: F.inter, fontSize: 11, fontWeight: 700, color: '#fff', background: BLUE, padding: '2px 8px', borderRadius: 999 }}>{openRequests} request{openRequests === 1 ? '' : 's'}</span>}
       {project.archived && <span style={{ fontFamily: F.inter, fontSize: 10, fontWeight: 700, color: '#808080', background: '#f0f0f0', padding: '2px 8px', borderRadius: 999, flexShrink: 0 }}>Archived</span>}
       <Badge status={project.status} />
-      <span style={{ fontFamily: F.inter, fontSize: 12, color: '#808080', minWidth: 32 }}>{project.progress}%</span>
+      <span style={{ fontFamily: F.inter, fontSize: 12, color: '#808080', minWidth: 32 }}>{project.kind === 'care' ? 'Monthly' : `${project.progress}%`}</span>
       <span style={{ fontFamily: F.inter, fontSize: 12, fontWeight: 700, color: DARK }}>Open →</span>
     </Link>
   );

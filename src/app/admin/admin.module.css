@@ -11,7 +11,10 @@
    still name them inline pick up the site's type.
    ====================================================================== */
 
-.app {
+/* .tokens: the contact panel and search, which sit outside .app. */
+.tokens { display: contents; }
+.app,
+.tokens {
   --a-bg: #ffffff;
   --a-surface: #fff;
   --a-surface-2: #f5f5f5;
@@ -36,7 +39,9 @@
   /* The site's regular-text tracking, applied by the page frames and sidebar. */
   --a-track: -0.055em;
   --a-word: 0.1em;
+}
 
+.app {
   display: grid;
   grid-template-columns: 236px minmax(0, 1fr);
   height: 100dvh;

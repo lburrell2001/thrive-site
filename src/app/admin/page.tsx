@@ -22,6 +22,10 @@ import { STAGE_COLOR, avatarColor, initials, timeAgo } from './crm/shared';
 import type { ReminderPreview, ReminderResult, ReminderTarget } from '@/lib/reminders';
 import type { AdminSummary } from '@/types/adminSummary';
 import type { WorkRow } from './projects/WorkLine';
+import type { MonthlyHome } from '@/lib/monthlyPlans';
+import { MonthlyDialog } from './clients/MonthlyDialog';
+import { PlanActions } from './clients/PlanActions';
+import { usd } from '@/lib/autopay';
 import { PaletteView } from '@/components/palette/PaletteEditor';
 import type { PaletteStatus, Swatch } from '@/lib/colorPalettes';
 import type { ContentClientSummary } from '@/lib/clientContentRepo';
@@ -101,6 +105,14 @@ export default function AdminHome() {
       setSettingUp(null);
     }
   }
+
+  // Monthly plans (105): launched websites with none yet, and offers waiting on an OK.
+  const [monthly, setMonthly] = useState<MonthlyHome>({ offer: [], waiting: [] });
+  const [moving, setMoving] = useState<{ contact: string; project: string } | null>(null);
+  useEffect(() => {
+    apiGet<MonthlyHome>('/api/admin/monthly').then(setMonthly).catch(() => setMonthly({ offer: [], waiting: [] }));
+  }, [version]);
+  const monthlyDone = (message: string, tone?: 'ok' | 'error') => { setMoving(null); notify(message, tone); refresh(); };
 
   // Work in progress (migration 052): open projects with a checklist.
   useEffect(() => {
@@ -199,12 +211,15 @@ export default function AdminHome() {
     d.unpaidInvoices.length && plural(d.unpaidInvoices.length, 'unpaid invoice', 'unpaid invoices') + (d.unpaidTotals.overdue_cents > 0 ? ` (${formatMoneyCents(d.unpaidTotals.overdue_cents)} overdue)` : ''),
     waitingQs.length && plural(waitingQs.length, 'questionnaire', 'questionnaires') + ' out',
     waitingAssets.some((a) => a.status === 'submitted') && plural(waitingAssets.filter((a) => a.status === 'submitted').length, 'file request', 'file requests') + ' sent back',
+    monthly.waiting.some((x) => x.state === 'approved') && 'a monthly plan to finish setting up',
+    monthly.offer.length && plural(monthly.offer.length, 'finished website', 'finished websites') + ' with no monthly plan',
     today.quiet.length && plural(today.quiet.length, 'deal', 'deals') + ' gone quiet',
     d.reviewCandidates.length && plural(d.reviewCandidates.length, 'review', 'reviews') + ' to ask for',
   ].filter(Boolean).join(' · ') || 'Nothing waiting on you. A good day to reach out to a few prospects.' : null;
 
   return (
     <div className={w.page}>
+      {moving && <MonthlyDialog contactId={moving.contact} projectId={moving.project} onClose={() => setMoving(null)} onDone={monthlyDone} />}
       <div className={w.head}>
         <div>
           <h1 className={w.title}>{greeting()}, Lauren</h1>
@@ -234,6 +249,8 @@ export default function AdminHome() {
           { id: 'inquiries', title: 'New inquiries', count: d.newInquiries.length, hot: true },
           { id: 'signatures', title: 'Waiting on a signature', count: d.proposalsAwaiting.length, link: { href: '/admin/crm/proposals', label: 'Proposals' } },
           { id: 'contracts', title: 'Contracts to sign', count: unsigned.length, link: { href: '/admin/contracts', label: 'Contracts' }, note: 'Pay stays locked until they sign' },
+          { id: 'monthly-waiting', title: 'Monthly plans waiting on them', count: monthly.waiting.length, hot: monthly.waiting.some((x) => x.state === 'approved') },
+          { id: 'monthly', title: 'Offer a monthly plan', count: monthly.offer.length, note: 'Finished websites with no care plan or retainer' },
           { id: 'invoices', title: 'Unpaid invoices', count: d.unpaidInvoices.length, hot: d.unpaidTotals.overdue_cents > 0, link: { href: '/admin/invoices', label: 'Invoices' } },
           { id: 'questionnaires', title: 'Questionnaires waiting', count: waitingQs.length, link: { href: '/admin/projects?tab=questionnaires', label: 'Questionnaires' } },
           { id: 'content', title: 'Client content', count: contentWaiting.length, hot: contentWaiting.some((x) => x.changes > 0 || x.approved > 0), link: { href: '/admin/content', label: 'Content' }, note: 'New videos and photos, and posts they approved or want changed' },
@@ -311,6 +328,29 @@ export default function AdminHome() {
                     title: 'Remind about proposal',
                     target: pr.kind === 'builder' ? { kind: 'proposal', id: pr.id } : { kind: 'portal_proposal', id: pr.id },
                   })}>Remind</button>
+                </div>
+              ))}
+                      </>),
+          'monthly-waiting': (<>
+              {monthly.waiting.map((x) => (
+                <div key={x.id} className={w.item} style={{ cursor: 'default', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <button type="button" className={w.itemMain} style={{ all: 'unset', flex: 1, minWidth: 0, cursor: 'pointer' }} onClick={() => openContact(x.contact_id)}>
+                    <span className={w.itemTitle}>{x.client_name}</span>
+                    <span className={w.itemSub}>{x.name} · {usd(x.monthly_cents)} a month · {x.state === 'approved' ? 'they said yes, finish setting it up' : `sent ${x.sent_at ? timeAgo(x.sent_at) : ''}${x.viewed_at ? ', opened' : ''}`}</span>
+                  </button>
+                  <PlanActions plan={x} onDone={monthlyDone} />
+                </div>
+              ))}
+                      </>),
+          monthly: (<>
+              {monthly.offer.map((x) => (
+                <div key={x.project_id} className={w.item} style={{ cursor: 'default', alignItems: 'center', flexWrap: 'wrap' }}>
+                  <button type="button" className={w.itemMain} style={{ all: 'unset', flex: 1, minWidth: 0, cursor: 'pointer' }} onClick={() => openContact(x.contact_id)}>
+                    <span className={w.itemTitle}>{x.client_name}</span>
+                    <span className={w.itemSub}>{x.project_name} · finished {timeAgo(x.completed_at)}</span>
+                  </button>
+                  <button type="button" className={`${p.btn} ${p.btnSmall}`} onClick={() => act(() => apiSend('/api/admin/monthly', 'POST', { action: 'dismiss', project_id: x.project_id }), 'Taken off the list.')}>Not interested</button>
+                  <button type="button" className={`${p.btn} ${p.btnSmall} ${p.btnPrimary}`} onClick={() => setMoving({ contact: x.contact_id, project: x.project_id })}>Move to monthly</button>
                 </div>
               ))}
                       </>),
@@ -558,9 +598,9 @@ export default function AdminHome() {
                       const pct = r.progress;
                       return (
                         <Link key={r.id} href={`/admin/projects/${r.id}`} className={h.workRow}>
-                          <span className={h.workTop}><strong>{r.name}</strong><span>{pct}%</span></span>
+                          <span className={h.workTop}><strong>{r.name}</strong><span>{r.kind === 'care' ? 'Monthly' : `${pct}%`}</span></span>
                           <span className={h.workSub}>{r.client}{r.social ? ' · social media' : ''}</span>
-                          <span className={h.bar}><span style={{ width: `${pct}%` }} /></span>
+                          {r.kind !== 'care' && <span className={h.bar}><span style={{ width: `${pct}%` }} /></span>}
                           {r.needs_start_stats && <span className={h.flag}>Add starting stats</span>}
                           {pct >= 100 && <span className={h.flagGreen}>At 100% · send the summary</span>}
                         </Link>

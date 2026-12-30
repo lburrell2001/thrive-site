@@ -28,7 +28,7 @@ export default function RefundsPage() {
       <p>Payments for work you’ve approved or received aren’t refundable. If something isn’t what your estimate promised, tell us and we’ll fix it. Your estimate lists the revision rounds included.</p>
 
       <h2>Monthly plans</h2>
-      <p>Some monthly plans have a minimum term, which your estimate lists. Once it’s over, cancel with 14 days’ written notice. Months already billed and worked aren’t refunded. If you pay automatically, you can turn that off any time on your Billing page; it stops the charges, not the plan itself, so a minimum term still applies.</p>
+      <p>Some monthly plans have a minimum term, which your plan or estimate lists. Once it’s over, cancel with 14 days’ written notice. Months already billed and worked aren’t refunded. If you pay automatically, you can turn that off any time on your Billing page; it stops the charges, not the plan itself, so a minimum term still applies.</p>
 
       <h2>Third-party costs</h2>
       <p>Domains, hosting, fonts, stock photos, printing, app fees, and ad spend follow the other company’s refund rules.</p>

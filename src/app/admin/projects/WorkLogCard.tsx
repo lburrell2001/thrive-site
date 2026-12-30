@@ -38,8 +38,8 @@ const stripUrl = (a: WorkLogAttachment): WorkLogAttachment => (a.type === 'file'
 
 export default function WorkLogCard({ projectId, log, tasks, ready, busy, clientEmail, progress, act, notify }: {
   projectId: string; log: WorkLogEntry[]; tasks: ProjectTask[]; ready: boolean; busy: boolean; clientEmail: string | null;
-  /** The project's progress bar now. */
-  progress: number;
+  /** The project's progress bar now; null for monthly work (105), which has none. */
+  progress: number | null;
   act: Act; notify: (msg: string, kind?: 'error') => void;
 }) {
   const [uploading, setUploading] = useState(0);
@@ -79,7 +79,7 @@ export default function WorkLogCard({ projectId, log, tasks, ready, busy, client
 // ─────────────────────────────────────────────────────────── composer
 
 function Composer({ projectId, tasks, busy, progress, uploading, upload, act }: {
-  projectId: string; tasks: ProjectTask[]; busy: boolean; progress: number; uploading: boolean;
+  projectId: string; tasks: ProjectTask[]; busy: boolean; progress: number | null; uploading: boolean;
   upload: (files: File[], onto: (a: WorkLogAttachment) => void) => Promise<void>; act: Act;
 }) {
   const draftKey = `thrive-worklog-${projectId}`;
@@ -220,7 +220,7 @@ function Composer({ projectId, tasks, busy, progress, uploading, upload, act }: 
         </div>
       )}
 
-      <div className={k.composerRow}>
+      {progress !== null && <div className={k.composerRow}>
         <span className={k.rowLabel}>Progress</span>
         <span className={k.progressInline}>
           <input type="range" min={0} max={100} step={5} value={moveTo ?? (finishesAll ? 100 : progress)} aria-label="Progress after this"
@@ -230,7 +230,7 @@ function Composer({ projectId, tasks, busy, progress, uploading, upload, act }: 
             ? <button type="button" className={k.textBtn} onClick={() => setMoveTo(null)}>Keep {progress}%</button>
             : <span className={w.muted} style={{ fontSize: 12 }}>{finishesAll ? 'Finishing the checklist takes it to 100%' : 'Drag to move the client’s bar'}</span>}
         </span>
-      </div>
+      </div>}
 
       <div className={k.composerFoot}>
         <input ref={fileInput} type="file" accept={Object.keys(LOG_FILE_TYPES).join(',')} multiple hidden

@@ -66,7 +66,8 @@ export async function syncProjectProgress(db: SupabaseClient, projectId: string,
   const { data: tasks } = await db.from('project_tasks').select('done_at').eq('project_id', projectId);
   if (!tasks?.length) return null;
   const checklist = Math.round((tasks.filter((t) => t.done_at).length / tasks.length) * 100);
-  const { data: project } = await db.from('portal_projects').select('status, progress').eq('id', projectId).maybeSingle();
+  const { data: project } = await db.from('portal_projects').select('status, progress, kind').eq('id', projectId).maybeSingle();
+  if (project?.kind === 'care') return 0; // monthly work never finishes (105)
   const current = project?.progress ?? 0;
   // The bar can also be moved by hand (Work in progress, a work log entry, the
   // Client tab), so the checklist only pushes it the way it moved: ticking
@@ -80,7 +81,9 @@ export async function syncProjectProgress(db: SupabaseClient, projectId: string,
 /** Sets the progress bar the client sees; Kickoff turns In Progress once it moves. */
 export async function setProjectProgress(db: SupabaseClient, projectId: string, progress: number, status?: string | null): Promise<void> {
   const pct = Math.max(0, Math.min(100, Math.round(progress)));
-  const now = status === undefined ? (await db.from('portal_projects').select('status').eq('id', projectId).maybeSingle()).data?.status ?? null : status;
+  const { data: cur } = await db.from('portal_projects').select('status, kind').eq('id', projectId).maybeSingle();
+  if (cur?.kind === 'care') return; // a monthly project (105) has no progress bar
+  const now = status === undefined ? cur?.status ?? null : status;
   const next = now === 'kickoff' && pct > 0 ? 'in_progress' : undefined;
   await db.from('portal_projects').update({ progress: pct, ...(next ? { status: next } : {}) }).eq('id', projectId);
   await markCompletion(db, projectId);

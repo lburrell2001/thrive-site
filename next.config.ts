@@ -120,6 +120,15 @@ const nextConfig: NextConfig = {
         ],
       },
       {
+        // Monthly plans (105) are approved through a secret link, the same way.
+        source: "/plan/:path*",
+        headers: [
+          { key: "X-Robots-Tag", value: "noindex, nofollow, noarchive, noimageindex" },
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "Cache-Control", value: "private, no-store" },
+        ],
+      },
+      {
         // Proposals are private documents behind a secret link. The noindex
         // meta tag in app/p/layout.tsx covers crawlers that render; this
         // covers the ones that only read headers.

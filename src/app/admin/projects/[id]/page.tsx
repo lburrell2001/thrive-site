@@ -24,6 +24,10 @@ import { changeText, type ReportData } from '@/lib/reportPDF';
 import { formatLineMoney } from '@/lib/lineItems';
 import { byDay, hoursText, totalMinutes, type WorkLogEntry } from '@/lib/workLog';
 import WorkLogCard from '../WorkLogCard';
+import { MonthlyDialog } from '../../clients/MonthlyDialog';
+import { PlanActions } from '../../clients/PlanActions';
+import { hoursOf, planMonth, type MonthlyPlanView } from '@/lib/monthlyPlan';
+import { longDay, usd } from '@/lib/autopay';
 
 type Data = {
   project: { id: string; name: string; kind: string | null; status: string; progress: number; completed_at: string | null; crm_deal_id: string | null; created_at: string };
@@ -37,6 +41,10 @@ type Data = {
   started_at: string;
   log: WorkLogEntry[];
   log_ready: boolean;
+  /** The client's monthly plan (105): this project's own, or whichever they have. */
+  plan?: MonthlyPlanView | null;
+  website?: boolean;
+  contact_id?: string | null;
 };
 
 type Tab = 'work' | 'money' | 'client' | 'details';
@@ -67,6 +75,7 @@ export default function ProjectWorkPage({ params }: { params: Promise<{ id: stri
   const [dragging, setDragging] = useState<number | null>(null);
   // The finish section: open by itself at 100%, or when opened.
   const [openFinish, setOpenFinish] = useState<boolean | null>(null);
+  const [moving, setMoving] = useState(false);
   const committing = useRef(false);
   const { toast, show } = useToast();
   const router = useRouter();
@@ -107,7 +116,7 @@ export default function ProjectWorkPage({ params }: { params: Promise<{ id: stri
         note: '',
         next: d.project.kind === 'social'
           ? 'Keep the momentum going: staying on monthly social keeps your growth compounding. Reply to this email and we’ll keep your calendar full.'
-          : 'Keep your site fast, secure and up to date with a Thrive care plan (from $100 a month). Reply to this email and we’ll set it up.',
+          : d.plan ? `Next up is ${d.plan.name}, which keeps your site looked after each month.` : 'Keep your site fast, secure and up to date with a monthly care plan. Reply to this email and I’ll set it up.',
         close: true,
       });
     } catch (e) {
@@ -126,7 +135,7 @@ export default function ProjectWorkPage({ params }: { params: Promise<{ id: stri
           note: '',
           next: d.project.kind === 'social'
             ? 'Keep the momentum going: staying on monthly social keeps your growth compounding. Reply to this email and we’ll keep your calendar full.'
-            : 'Keep your site fast, secure and up to date with a Thrive care plan (from $100 a month). Reply to this email and we’ll set it up.',
+            : d.plan ? `Next up is ${d.plan.name}, which keeps your site looked after each month.` : 'Keep your site fast, secure and up to date with a monthly care plan. Reply to this email and I’ll set it up.',
           close: true,
         });
       })
@@ -252,8 +261,15 @@ export default function ProjectWorkPage({ params }: { params: Promise<{ id: stri
   };
   const refreshAll = () => { void load(); void loadClient(); };
 
-  const finishing = project.progress === 100 && !sentForThis.length;
-  const finishOpen = openFinish ?? finishing;
+  // A monthly project (105) never finishes: hours this month instead of a progress bar.
+  const care = project.kind === 'care';
+  const plan = data.plan ?? null;
+  const month = care && plan ? planMonth(plan.starts_on) : null;
+  const usedMinutes = month ? totalMinutes(data.log.filter((e) => e.worked_on >= month.from && e.worked_on <= month.to)) : 0;
+  const planDone = (message: string, tone?: 'ok' | 'error') => { setMoving(false); show(message, tone); refreshAll(); };
+  const canMove = !care && !social && data.website && !plan && !!data.contact_id;
+  const finishing = !care && project.progress === 100 && !sentForThis.length;
+  const finishOpen = openFinish ?? (finishing || (!care && search.get('finish') === '1'));
 
   return (
     <div className={w.page}>
@@ -276,7 +292,30 @@ export default function ProjectWorkPage({ params }: { params: Promise<{ id: stri
           {' · started '}{formatDate(data.started_at)}
           {project.completed_at ? ` · finished ${formatDate(project.completed_at)}` : ''}
         </p>
-        <div className={k.progressCtl}>
+        {care ? (
+          <div className={k.progressCtl}>
+            {plan ? <>
+              <div className={k.progressRow}>
+                <strong>{plan.name}, {usd(plan.monthly_cents)} a month</strong>
+                {plan.state === 'paused' && <span className={k.flag}>Paused</span>}
+                {plan.state === 'ended' && <span className={k.flagDone}>Ended</span>}
+                <PlanActions plan={plan} onDone={planDone} canEnd />
+              </div>
+              {plan.hours_per_month && (
+                <div className={k.progressRow}>
+                  <span className={k.bar} style={{ maxWidth: 360 }}><span style={{ width: `${Math.min(100, (usedMinutes / 60 / plan.hours_per_month) * 100)}%` }} /></span>
+                  <strong>{Number((usedMinutes / 60).toFixed(2))} of {hoursOf(plan.hours_per_month)} used</strong>
+                </div>
+              )}
+              <span className={w.muted} style={{ fontSize: 12.5 }}>
+                {month && plan.state !== 'ended' ? (today() < plan.starts_on ? `Starts ${longDay(plan.starts_on)}.` : `This month runs ${formatDate(month.from)} to ${formatDate(month.to)}.`) : ''}
+                {plan.next_invoice_on ? ` Next invoice ${longDay(plan.next_invoice_on)}.` : ''}
+                {plan.minimum_months ? ` Minimum ${plan.minimum_months} months.` : ''}
+                {data.log.length ? ` ${hoursText(totalMinutes(data.log))} logged in all.` : ''}
+              </span>
+            </> : <span className={w.muted}>Monthly work.</span>}
+          </div>
+        ) : <div className={k.progressCtl}>
           <div className={k.progressRow}>
             <span className={k.progressBig}>{pct}%</span>
             <input type="range" min={0} max={100} step={5} value={pct} disabled={busy} aria-label="Project progress"
@@ -288,8 +327,15 @@ export default function ProjectWorkPage({ params }: { params: Promise<{ id: stri
             {tasks.length ? ` Checklist ${done} of ${tasks.length} done.` : ''}
             {data.log.length ? ` ${hoursText(totalMinutes(data.log))} logged.` : ''}
           </span>
-        </div>
+          {canMove && <div><button type="button" className={`${p.btn} ${p.btnSmall} ${project.completed_at ? p.btnPrimary : ''}`} onClick={() => setMoving(true)}>Move to monthly</button></div>}
+          {!care && plan && data.website && <span className={k.progressRow} style={{ fontSize: 13 }}>
+            <span>{plan.state === 'offered' ? `${plan.name} is waiting on their OK.` : plan.state === 'approved' ? `They said yes to ${plan.name}.` : `On ${plan.name}.`}{' '}
+              {plan.project_id && <Link href={`/admin/projects/${plan.project_id}`}>Open monthly work</Link>}</span>
+            <PlanActions plan={plan} onDone={planDone} />
+          </span>}
+        </div>}
       </div>
+      {moving && data.contact_id && <MonthlyDialog contactId={data.contact_id} projectId={id} onClose={() => setMoving(false)} onDone={planDone} />}
 
       <div className={w.tabs} role="tablist" aria-label="Project" style={{ marginBottom: 16 }}>
         {TABS.map((t) => (
@@ -316,7 +362,7 @@ export default function ProjectWorkPage({ params }: { params: Promise<{ id: stri
 
       <div className={k.layout}>
         <WorkLogCard projectId={id} log={data.log} tasks={tasks} ready={data.log_ready} busy={busy} clientEmail={client.email}
-          progress={project.progress ?? 0} act={act} notify={(m, kind) => show(m, kind)} />
+          progress={care ? null : project.progress ?? 0} act={act} notify={(m, kind) => show(m, kind)} />
 
         <aside className={k.side}>
           <section className={`${k.card} ${k.sideCard}`}>
@@ -364,7 +410,7 @@ export default function ProjectWorkPage({ params }: { params: Promise<{ id: stri
               </select>
             </div>
           )}
-            {!social && (
+            {!social && !care && (
               <button type="button" className={k.socialLink} style={{ marginTop: 12 }} disabled={busy} onClick={() => act({ action: 'set_social', social: true })}>
                 Social media project? Track follower growth
               </button>
@@ -404,7 +450,7 @@ export default function ProjectWorkPage({ params }: { params: Promise<{ id: stri
         </section>
       )}
 
-      <section id="report" className={k.card} style={{ marginTop: 16, scrollMarginTop: 20 }}>
+      {!care && <section id="report" className={k.card} style={{ marginTop: 16, scrollMarginTop: 20 }}>
         <div className={k.finishHead} role="button" tabIndex={0} aria-expanded={finishOpen}
           onClick={() => setOpenFinish(!finishOpen)} onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setOpenFinish(!finishOpen); } }}>
           <div>
@@ -480,7 +526,7 @@ export default function ProjectWorkPage({ params }: { params: Promise<{ id: stri
         )}
           </div>
         )}
-      </section>
+      </section>}
       </>}
       <Toast toast={toast} />
     </div>

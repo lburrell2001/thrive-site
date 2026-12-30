@@ -222,6 +222,7 @@ export function AdminWorkspace({ children, onSignOut }: { children: React.ReactN
         <main className={a.main}>{children}</main>
       </div>
 
+      <div className={a.tokens}>
       {open && (
         <ContactDrawer
           key={`${open.contact}:${open.panel ?? ''}`}
@@ -242,6 +243,8 @@ export function AdminWorkspace({ children, onSignOut }: { children: React.ReactN
           onOpenContact={(id) => { setPalette(false); openContact(id); }}
         />
       )}
+
+      </div>
 
       <Toast toast={toast} />
     </CrmContext.Provider>

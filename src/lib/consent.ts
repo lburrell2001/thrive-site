@@ -16,7 +16,7 @@ const OPEN = 'thrive:consent-open';
  * Pages whose address or content is private (client links carry a key,
  * the application has a contact's ID and budget). No analytics or ad script ever runs on them.
  */
-export const PRIVATE_PATH = /^\/(admin|portal|p|e|intern-agreement|review|newsletter|apply|api)(\/|$)|^\/book\/./;
+export const PRIVATE_PATH = /^\/(admin|portal|p|e|plan|intern-agreement|review|newsletter|apply|api)(\/|$)|^\/book\/./;
 
 export function hasPrivacySignal(): boolean {
   return (navigator as Navigator & { globalPrivacyControl?: boolean }).globalPrivacyControl === true;

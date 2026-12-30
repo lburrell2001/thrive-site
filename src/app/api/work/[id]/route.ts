@@ -14,6 +14,8 @@ import type { LineItem } from '@/lib/lineItems';
 import { remainingCents } from '@/lib/invoiceDeposit';
 import { sendCompletionReport } from '@/lib/completionReport';
 import { sendWorkUpdate } from '@/lib/workUpdate';
+import { planForContact, planForProject } from '@/lib/monthlyPlans';
+import { isWebsite } from '@/lib/monthlyPlan';
 
 const LOG_BASE = 'id, project_id, task_id, worked_on, minutes, description, shared, sent_at, created_at';
 const LOG_COLS = `${LOG_BASE}, attachments, progress`;
@@ -44,6 +46,14 @@ export async function GET(req: Request, { params }: Ctx) {
       .then((r) => (r.error ? db.from('project_work_log').select(LOG_BASE).eq('project_id', id).order('worked_on', { ascending: false }).order('created_at') : r)),
   ]);
   const taskEstimateIds = new Set((tasks.data ?? []).map((t) => t.estimate_id).filter(Boolean));
+  // Monthly (105): the plan a monthly project is for, or whether a website client has one yet.
+  const care = project.kind === 'care';
+  const { data: person } = care ? { data: null } : await db.from('crm_contacts').select('id').eq('portal_client_id', project.client_id).maybeSingle();
+  const plan = care ? await planForProject(db, id) : person ? await planForContact(db, person.id) : null;
+  const website = !care && project.kind !== 'social' && isWebsite([project.name, deal.data?.title], [
+    ...invoices.flatMap((i) => (Array.isArray(i.line_items) ? i.line_items as LineItem[] : [])),
+    ...(estimates.data ?? []).filter((e) => taskEstimateIds.has(e.id)).flatMap((e) => (Array.isArray(e.line_items) ? e.line_items as LineItem[] : [])),
+  ]);
   const started = (estimates.data ?? []).filter((e) => taskEstimateIds.has(e.id)).map((e) => e.accepted_at).filter(Boolean).sort()[0] ?? project.created_at;
 
   return NextResponse.json({
@@ -66,6 +76,7 @@ export async function GET(req: Request, { params }: Ctx) {
       }),
       estimates: (estimates.data ?? []).map(({ line_items, ...e }) => ({ ...e, lines: Array.isArray(line_items) ? line_items.length : 0 })),
       deal: deal.data,
+      plan, website, contact_id: person?.id ?? null,
       started_at: started,
       log: log.error ? [] : await signLogFiles(db, (log.data ?? []) as { attachments?: WorkLogAttachment[] }[]),
       log_ready: !log.error,

@@ -95,7 +95,7 @@ export async function autopayFor(db: SupabaseClient, clientId: string): Promise<
 // ── Lauren: offer and stop ───────────────────────────────────────────────────
 
 /** Offers automatic payments on a schedule (again = a reminder, or a new yes for a new amount). */
-export async function offerAutopay(db: SupabaseClient, subscriptionId: string): Promise<Result> {
+export async function offerAutopay(db: SupabaseClient, subscriptionId: string, opts: { /** They're adding a card right now (a monthly plan, 105): no email. */ quiet?: boolean } = {}): Promise<Result> {
   const { data: sub } = await db.from('portal_invoice_subscriptions').select('*').eq('id', subscriptionId).maybeSingle();
   const s = sub as Sub | null;
   if (!s) return { ok: false, error: 'That schedule is gone.' };
@@ -109,6 +109,7 @@ export async function offerAutopay(db: SupabaseClient, subscriptionId: string): 
     ? await db.from('autopay').update({ status: 'offered', offered_at: now(), stopped_at: null, stopped_by: null, updated_at: now() }).eq('id', row.id)
     : await db.from('autopay').insert({ subscription_id: s.id, client_id: s.client_id });
   if (saved.error) return { ok: false, error: saved.error.message };
+  if (opts.quiet) return { ok: true };
   await notifyPortalClient(db, s.client_id, {
     subject: `Set up automatic payments${s.project_name ? ` for ${s.project_name}` : ''}`,
     eyebrow: 'Automatic payments',
@@ -193,6 +194,8 @@ async function customerFor(db: SupabaseClient, stripe: Stripe, clientId: string)
  */
 export async function startSetup(db: SupabaseClient, stripe: Stripe, opts: {
   id: string; clientId: string; cardOnly?: boolean; useSavedCard?: boolean; agreed?: boolean; amountCents?: number; ip: string | null; userAgent: string | null; origin: string;
+  /** Where Stripe returns to (default: their Billing page). */
+  back?: { done: string; cancel: string };
 }): Promise<Result<{ url?: string; done?: boolean }>> {
   const { data } = await db.from('autopay').select(WITH_SUB).eq('id', opts.id).eq('client_id', opts.clientId).maybeSingle();
   const row = data as unknown as Row | null;
@@ -218,8 +221,8 @@ export async function startSetup(db: SupabaseClient, stripe: Stripe, opts: {
     mode: 'setup', payment_method_types: ['card'], customer,
     // Link (and paying by bank through it) shows even with cards only, and doesn't save a card we can charge.
     wallet_options: { link: { display: 'never' } },
-    success_url: `${opts.origin}/portal/invoices?autopay=done&setup_id={CHECKOUT_SESSION_ID}`,
-    cancel_url: `${opts.origin}/portal/invoices?autopay=1`,
+    success_url: opts.back?.done ?? `${opts.origin}/portal/invoices?autopay=done&setup_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: opts.back?.cancel ?? `${opts.origin}/portal/invoices?autopay=1`,
     metadata: { autopayId: row.id, clientId: row.client_id, amount: String(s.amount_cents) },
     setup_intent_data: { description: `Automatic payments: ${usd(s.amount_cents)} ${everyLabel(s)}`, metadata: { autopayId: row.id, clientId: row.client_id } },
   });

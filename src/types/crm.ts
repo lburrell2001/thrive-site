@@ -1,5 +1,6 @@
 // CRM shapes shared by the /api/crm routes and the admin CRM page.
 
+import type { ClientPath } from '@/lib/clientPath';
 import type { Fit } from '@/lib/fitScore';
 import type { LeadStage, Magnet } from '@/lib/leadStages';
 import type { SiteAudit } from '@/lib/websiteCheck';
@@ -259,6 +260,8 @@ export interface CrmContactDetail {
   portal: { id: string; name: string; paid_cents: number; outstanding_cents: number } | null;
   /** Their agreements (migration 078): sent, signed, replaced or cancelled. */
   contracts?: { id: string; kind: string; title: string; status: string; sent_at: string; signed_at: string | null }[];
+  /** Lead → Estimate → Project → Launched → Monthly, and what's next (105). Null when there's no work with them. */
+  path?: ClientPath | null;
 }
 
 /** A row on the Prospects list. */

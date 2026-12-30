@@ -7,7 +7,7 @@ import Link from 'next/link';
 import { supabasePortal } from '@/lib/supabasePortal';
 import { portalApi } from '@/lib/portalApi';
 
-interface DbProject  { id: string; name: string; status: string; progress: number; color: string; }
+interface DbProject  { id: string; name: string; kind?: string | null; status: string; progress: number; color: string; }
 interface DbActivity { id: string; text: string; dot_color: string; created_at: string; project_name?: string | null; }
 interface DbMilestone { id: string; project_name: string; title: string; due_date: string; color: string; }
 
@@ -296,10 +296,13 @@ export default function DashboardPage() {
                         {STATUS_LABEL[p.status] ?? p.status}
                       </span>
                     </div>
+                    {/* Monthly work (105) has no end to count towards. */}
+                    {p.kind !== 'care' ? <>
                     <div style={{ height: 8, borderRadius: 999, background: '#f2f2f2', overflow: 'hidden' }}>
                       <div style={{ height: '100%', borderRadius: 999, background: color, width: `${p.progress}%`, transition: 'width .4s ease' }} />
                     </div>
                     <span style={{ fontFamily: F.inter, fontSize: 12, color: '#808080', marginTop: 4, display: 'block' }}>{p.progress}% complete</span>
+                    </> : <Link href={`/portal/progress?project=${p.id}`} style={{ fontFamily: F.inter, fontSize: 12, color: '#141414' }}>See this month’s work</Link>}
                   </div>
                 );
               })}

@@ -51,7 +51,7 @@ const PRIVATE_TABLES = [
   'portal_invoices', 'portal_clients', 'portal_credentials', 'portal_files', 'portal_proposals', 'portal_requests',
   'crm_contacts', 'crm_deals', 'crm_activities', 'contact_inquiries', 'bookings', 'client_reminders',
   'proposal_clients', 'proposals', 'proposal_signatures', 'email_replies', 'prospect_emails', 'newsletter_sends',
-  'marketing_recipients', 'ad_spend_daily', 'social_posts', 'site_pageviews', 'admin_config', 'rate_limit_hits',
+  'marketing_recipients', 'ad_spend_daily', 'social_posts', 'monthly_plans', 'site_pageviews', 'admin_config', 'rate_limit_hits',
   'interns', 'intern_payments', 'intern_agreements', 'intern_agreement_signers', 'intern_projects',
 ];
 

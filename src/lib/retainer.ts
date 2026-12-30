@@ -51,7 +51,10 @@ export function retainerProgress(d: RetainerFields, today: string): RetainerProg
 
 /** Monthly income from won retainers that are running today. */
 export function activeRetainers(deals: RetainerFields[], today: string) {
-  const running = deals.filter((d) => !d.closed_at && retainerProgress(d, today)?.status === 'active');
+  // Month to month (no number of months) runs until its deal is closed.
+  const running = deals.filter((d) => !d.closed_at && (d.monthly_cents != null && d.term_months == null
+    ? d.stage === 'won' && (d.starts_on ?? d.stage_changed_at.slice(0, 10)) <= today
+    : retainerProgress(d, today)?.status === 'active'));
   return { count: running.length, monthlyCents: running.reduce((s, d) => s + (d.monthly_cents ?? 0), 0) };
 }
 

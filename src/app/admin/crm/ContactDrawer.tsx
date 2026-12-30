@@ -5,6 +5,7 @@
 // across the site — inquiries, messages, proposals, invoices.
 
 import { BookCallDialog } from './BookCallDialog';
+import { ClientPath } from './ClientPath';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import DealSubcontract from '../subcontracts/DealSubcontract';
@@ -337,6 +338,8 @@ export function ContactDrawer({ id, focusDealId, initialTab, onClose, onChanged,
                   <span>Added <strong>{formatDate(c.created_at)}</strong></span>
                 )}
               </div>
+
+              {detail.path && <ClientPath path={detail.path} contactId={id} onChange={async () => { await reload(); onChanged(); }} notify={notify} />}
 
               <div className={w.tabs} role="tablist" aria-label="Contact" style={{ margin: '14px 0 0' }}>
                 {(detail.portal ? ['overview', 'projects', 'money', 'activity', 'details'] as const : ['overview', 'activity', 'details'] as const).map((t) => (
@@ -893,7 +896,7 @@ function DealBilling({ deal, onSave }: { deal: CrmDeal; onSave: (patch: Partial<
           {error && <p className={s.error}>{error}</p>}
           <p className={s.eventMeta} style={{ marginTop: 6 }}>
             {!isRetainer(deal) ? 'Enter the monthly price first.'
-              : !deal.term_months ? 'Add how many months the contract runs to total it up.'
+              : !deal.term_months ? `Month to month${deal.starts_on ? ` from ${formatDate(deal.starts_on)}` : ''}. Add months only if the contract ends on a set date: the deal closes then.`
               : progress?.status === 'active' ? `Month ${progress.month} of ${progress.term} · runs to ${formatDate(addDays(progress.endsOn, -1))} · ${formatMoneyCents(progress.remainingCents)} still to come`
               : progress?.status === 'upcoming' ? `Starts ${formatDate(progress.startsOn)} · runs to ${formatDate(addDays(progress.endsOn, -1))}`
               : progress?.status === 'ended' ? `Ended ${formatDate(addDays(progress.endsOn, -1))} — time to talk about renewing?`

@@ -45,7 +45,7 @@ const engageSchema = z.object({
 const bodySchema = z.discriminatedUnion('t', [pageviewSchema, engageSchema]);
 
 // Pages that are private or not part of the marketing site.
-const EXCLUDED = /^\/(admin|portal|p|e|intern-agreement|review|newsletter|apply|api|_next)(\/|$)|^\/book\/./;
+const EXCLUDED = /^\/(admin|portal|p|e|plan|intern-agreement|review|newsletter|apply|api|_next)(\/|$)|^\/book\/./;
 
 function visitorHash(ip: string, ua: string) {
   const day = new Date().toISOString().slice(0, 10);

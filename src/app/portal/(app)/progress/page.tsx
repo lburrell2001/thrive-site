@@ -8,9 +8,11 @@ import { loadMyDocuments } from '@/lib/portalDocuments';
 import { FileViewer, downloadUrl, fileBadge, type ViewFile } from '../../ProtectedPreview';
 import { portalTrack } from '@/lib/portalTrack';
 import { byDay, dallasToday, dayLabel, hoursText, linkLabel, totalMinutes, type WorkLogAttachment } from '@/lib/workLog';
+import { planMonth } from '@/lib/monthlyPlan';
 
 interface DbStage    { key: string; label: string; }
-interface DbProject  { id: string; name: string; status: string; progress: number; color: string; stages?: DbStage[]; archived?: boolean; }
+interface PlanHours { project_id: string; name: string; hours: number; starts_on: string }
+interface DbProject  { id: string; name: string; kind?: string | null; status: string; progress: number; color: string; stages?: DbStage[]; archived?: boolean; }
 interface DbInvoice  { id: string; invoice_number: string; amount_cents: number; invoice_date: string; due_date: string; status: string; project_name?: string; declined_at?: string | null; accepted_at?: string | null; contract_hold_id?: string | null; }
 type DbFile = ViewFile;
 interface DbProposal { id: string; name: string; file_url: string; signed_file_url: string | null; status: string; project_id?: string; }
@@ -82,6 +84,7 @@ export default function ProgressPage() {
   const [reports, setReports] = useState<{ project_id: string; sent_at: string; data: ReportData }[]>([]);
   // The work log Thrive shares: what was done each day, with the hours (migration 089).
   const [workLog, setWorkLog] = useState<DbWorkLog[]>([]);
+  const [planHours, setPlanHours] = useState<PlanHours[]>([]);
   // ?project=<id> (the work update email's link) opens that project.
   const [openId, setOpenId] = useState<string | null>(null);
 
@@ -110,8 +113,8 @@ export default function ProgressPage() {
     setLoading(false);
     portalApi<{ reports: { project_id: string; sent_at: string; data: ReportData }[] }>('/api/portal/reports')
       .then((r) => setReports(r.reports)).catch(() => { /* none yet */ });
-    portalApi<{ entries: DbWorkLog[] }>('/api/portal/work-log')
-      .then((r) => setWorkLog(r.entries)).catch(() => { /* none yet */ });
+    portalApi<{ entries: DbWorkLog[]; plans?: PlanHours[] }>('/api/portal/work-log')
+      .then((r) => { setWorkLog(r.entries); setPlanHours(r.plans ?? []); }).catch(() => { /* none yet */ });
   }, []);
 
   // Load after the first paint (setting state straight from an effect re-renders synchronously).
@@ -126,6 +129,7 @@ export default function ProgressPage() {
       requests:   requests.filter(r => r.project_name === proj.name),
       activity:   activity.filter(a => a.project_name === proj.name),
       workLog:    workLog.filter(e => e.project_id === proj.id),
+      plan:       planHours.find(x => x.project_id === proj.id),
       open:       openId === proj.id,
       // One report per invoice (newest first, so a resend replaces the older copy).
       reports:    reports.filter(r => r.project_id === proj.id)
@@ -214,11 +218,11 @@ export default function ProgressPage() {
 }
 
 // ── Project Card ──────────────────────────────────────────────────────────────
-function ProjectCard({ proj, archived = false, userId, onRefresh, invoices, files, proposals, milestones, requests, activity, reports, workLog, open }: {
+function ProjectCard({ proj, archived = false, userId, onRefresh, invoices, files, proposals, milestones, requests, activity, reports, workLog, plan, open }: {
   proj: DbProject; archived?: boolean; userId: string | null; onRefresh: () => void;
   invoices: DbInvoice[]; files: DbFile[]; proposals: DbProposal[];
   milestones: DbMilestone[]; requests: DbRequest[]; activity: DbActivity[];
-  reports: ReportData[]; workLog: DbWorkLog[]; open: boolean;
+  reports: ReportData[]; workLog: DbWorkLog[]; plan?: PlanHours; open: boolean;
 }) {
   const [expanded, setExpanded]     = useState(open);
   const [allDays, setAllDays]       = useState(false);
@@ -238,6 +242,11 @@ function ProjectCard({ proj, archived = false, userId, onRefresh, invoices, file
   const accent      = proj.color || STATUS_COLOR[proj.status] || '#808080';
   const dimAccent   = archived ? '#bfbfbf' : accent;
   const pct         = Math.min(100, Math.max(0, proj.progress ?? 0));
+  // Monthly work (105) has no end: hours this month instead of a percentage.
+  const care        = proj.kind === 'care';
+  const month       = plan ? planMonth(plan.starts_on) : null;
+  const usedHours   = month ? Number((totalMinutes(workLog.filter(e => e.worked_on >= month.from && e.worked_on <= month.to)) / 60).toFixed(2)) : 0;
+  const barPct      = care ? (plan ? Math.min(100, (usedHours / plan.hours) * 100) : 0) : pct;
   const STAGES      = proj.stages?.length ? proj.stages : DEFAULT_STAGES;
   const activeIdx   = STAGES.findIndex(s => s.key === proj.status);
   const totalItems  = invoices.length + files.length + proposals.length + milestones.length + requests.length;
@@ -309,17 +318,17 @@ function ProjectCard({ proj, archived = false, userId, onRefresh, invoices, file
             ))}
           </div>
           {/* Mini progress bar */}
-          <div style={{ height: 4, borderRadius: 999, background: '#f2f2f2', overflow: 'hidden', maxWidth: 240 }}>
-            <div style={{ height: '100%', borderRadius: 999, background: dimAccent, width: `${pct}%`, transition: 'width .4s' }} />
-          </div>
+          {(!care || plan) && <div style={{ height: 4, borderRadius: 999, background: '#f2f2f2', overflow: 'hidden', maxWidth: 240 }}>
+            <div style={{ height: '100%', borderRadius: 999, background: dimAccent, width: `${barPct}%`, transition: 'width .4s' }} />
+          </div>}
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginTop: 6 }}>
-            <span style={{ fontFamily: F.inter, fontSize: 12, color: '#808080' }}>{pct}% complete</span>
+            <span style={{ fontFamily: F.inter, fontSize: 12, color: '#808080' }}>{!care ? `${pct}% complete` : plan ? `${usedHours} of ${plan.hours} hour${plan.hours === 1 ? '' : 's'} used this month` : 'Monthly plan'}</span>
             {totalItems > 0 && <span style={{ fontFamily: F.inter, fontSize: 12, color: '#bfbfbf' }}>· {totalItems} item{totalItems !== 1 ? 's' : ''}</span>}
             {logTotal > 0 && <span style={{ fontFamily: F.inter, fontSize: 12, color: '#808080' }}>· {hoursText(logTotal)} of work logged</span>}
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexShrink: 0 }}>
-          <div style={{ fontFamily: F.bungee, fontSize: 24, color: dimAccent, lineHeight: 1 }}>{pct}%</div>
+          <div style={{ fontFamily: F.bungee, fontSize: 24, color: dimAccent, lineHeight: 1 }}>{care ? '' : `${pct}%`}</div>
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none" style={{ transition: 'transform .2s', transform: expanded ? 'rotate(180deg)' : 'rotate(0)' }}>
             <path d="M4 6l4 4 4-4" stroke="#bfbfbf" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"/>
           </svg>
@@ -331,7 +340,7 @@ function ProjectCard({ proj, archived = false, userId, onRefresh, invoices, file
         <div style={{ borderTop: '1px solid #f2f2f2' }}>
 
           {/* Stage pipeline */}
-          <div className="proj-section" style={{ padding: '20px 24px' }}>
+          {!care && <div className="proj-section" style={{ padding: '20px 24px' }}>
             <SectionLabel label="Stages" />
             <div style={{ display: 'grid', gridTemplateColumns: `repeat(${Math.min(STAGES.length, 4)}, 1fr)`, gap: 6, marginBottom: 16 }}>
               {STAGES.map((stage, idx) => {
@@ -353,7 +362,7 @@ function ProjectCard({ proj, archived = false, userId, onRefresh, invoices, file
               <span style={{ fontFamily: F.inter, fontSize: 11, color: '#bfbfbf' }}>0%</span>
               <span style={{ fontFamily: F.inter, fontSize: 11, color: '#bfbfbf' }}>100%</span>
             </div>
-          </div>
+          </div>}
 
           {/* Work log: what was done each day, with the hours */}
           {logDays.length > 0 && (

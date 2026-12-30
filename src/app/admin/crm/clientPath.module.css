@@ -1,0 +1,9 @@
+.path { margin-top: 14px; padding: 12px 14px; border: 1px solid var(--a-border, #e6e6e6); border-radius: 16px; background: #fff; }
+.steps { display: flex; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.step { flex: 1; min-width: 0; padding: 6px 4px; border-radius: 999px; background: #f2f2f2; color: #555; font-size: 12.5px; font-weight: 600; text-align: center; }
+.past { background: #141414; color: #fff; }
+.on { background: #e30585; color: #fff; }
+.next { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; margin-top: 10px; font-size: 13.5px; font-weight: 600; }
+.next > span:first-child { overflow-wrap: anywhere; }
+.actions { display: flex; flex-wrap: wrap; gap: 6px; }
+@media (max-width: 480px) { .step { font-size: 11px; padding: 6px 2px; } }
