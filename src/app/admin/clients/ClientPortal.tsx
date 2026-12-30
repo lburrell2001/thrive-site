@@ -5,6 +5,7 @@
 // Styling: the shared admin basics (proposals.module.css, workspace.module.css)
 // and the tokens in ../admin.module.css, through the small parts below.
 
+import type { AutopayView } from '@/lib/autopay';
 import { useEffect, useState, useCallback, useRef } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
@@ -80,7 +81,7 @@ interface Proposal { id: string; name: string; file_url: string; signed_file_url
 interface Subscription { id: string; client_id: string; project_name: string; invoice_prefix: string; amount_cents: number; day_of_month: number; next_due_date: string; last_generated_date: string | null; status: string; notes: string | null; created_at: string; interval_count: number; interval_unit: 'week' | 'month' | 'year'; }
 interface Credential { id: string; project_id: string | null; label: string; category: string; site_url: string; username: string; has_secret: boolean; has_notes: boolean; last_viewed_at: string | null; last_viewed_by: string | null; created_at: string; updated_at: string; }
 interface ClientEstimate { id: string; estimate_number: string; title: string; status: string; total_cents: number; issue_date: string; crm_deal_id: string | null; sent_to: string | null; accepted_at: string | null; decline_reason: string | null; }
-interface ClientData { estimates?: ClientEstimate[]; profile: Client | null; projects: Project[]; requests: Request[]; invoices: Invoice[]; files: PortalFile[]; milestones: Milestone[]; onboarding: OnboardingStep[]; activity: Activity[]; proposals: Proposal[]; subscriptions: Subscription[]; credentials: Credential[]; reminders?: ReminderLog[]; }
+interface ClientData { autopay?: AutopayView[]; estimates?: ClientEstimate[]; profile: Client | null; projects: Project[]; requests: Request[]; invoices: Invoice[]; files: PortalFile[]; milestones: Milestone[]; onboarding: OnboardingStep[]; activity: Activity[]; proposals: Proposal[]; subscriptions: Subscription[]; credentials: Credential[]; reminders?: ReminderLog[]; }
 type Tab = 'profile' | 'projects' | 'money';
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
@@ -2096,6 +2097,41 @@ function ProjectSubRequests({ project, requests, projects = [], clientId, api, o
   );
 }
 
+// ── Automatic payments on a recurring invoice (104) ────────────────────────────
+function AutopayRow({ sub, view, api, onRefresh }: { sub: Subscription; view?: AutopayView; api: (b: Record<string, unknown>) => Promise<Record<string, unknown>>; onRefresh: () => void }) {
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  const status = view?.status ?? 'off';
+  if (status === 'off' && sub.status !== 'active') return null;
+
+  async function run(action: 'autopay_offer' | 'autopay_stop', ask: string, done: string) {
+    if (!confirm(ask)) return;
+    setBusy(true); setNote('');
+    const r = await api({ action, id: sub.id }) as { error?: string };
+    setBusy(false);
+    if (r.error) { setNote(r.error); return; }
+    setNote(done);
+    onRefresh();
+  }
+  const offer = () => run('autopay_offer', 'Email the client to set up automatic payments? They agree to the amount and add their card themselves. Nothing is charged until they do.', 'Sent.');
+  const small = { padding: '4px 10px', fontSize: 11 } as const;
+  const text = status === 'active' ? `On · ${view?.card ? `${view.card.brand[0].toUpperCase()}${view.card.brand.slice(1)} ending ${view.card.last4}` : 'card saved'}`
+    : status === 'offered' ? (view?.card ? 'Waiting for them to agree to the new amount' : 'Waiting for them to add a card')
+    : view?.stopped_by === 'client' ? 'Off · they turned it off' : 'Off · invoices are emailed to them to pay';
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', borderTop: '1px solid var(--a-border)', flexWrap: 'wrap', fontFamily: F.inter, fontSize: 12 }}>
+      <span style={{ fontWeight: 700, color: DARK }}>Automatic payment</span>
+      <span style={{ color: DARK, background: status === 'active' ? '#0cf574' : status === 'offered' ? '#fd6100' : '#f5f5f5', padding: '2px 8px', borderRadius: 999, fontSize: 11 }}>{text}</span>
+      {view?.problem && <span style={{ color: '#e30585' }}>{fmtAmount(view.problem.amount_cents)} for {view.problem.invoice_number} was declined{view.problem.retry_on ? ` · trying again ${fmtDate(view.problem.retry_on)}` : ' · not trying again'}</span>}
+      {note && <span role="status" style={{ color: DARK }}>{note}</span>}
+      <div style={{ flex: 1 }} />
+      {status === 'off' && <Btn variant="ghost" disabled={busy} onClick={offer} style={small}>Offer automatic payment</Btn>}
+      {status === 'offered' && <Btn variant="ghost" disabled={busy} onClick={offer} style={small}>Ask again</Btn>}
+      {status !== 'off' && <Btn variant="danger" disabled={busy} onClick={() => run('autopay_stop', 'Turn off automatic payments? Nothing more is charged, and the next invoices are emailed to them to pay.', 'Turned off.')} style={small}>{status === 'active' ? 'Turn off' : 'Cancel offer'}</Btn>}
+    </div>
+  );
+}
+
 // ── Recurring Invoices list (subscriptions) ────────────────────────────────────
 // Pause stops new invoices until resumed; Stop ends the schedule for good
 // (status 'cancelled', kept so past invoices still show ↻ Recurring).
@@ -2120,6 +2156,19 @@ function SubscriptionsList({ data, api, onRefresh }: { data: ClientData; api: (b
     if (r.error) { setError(r.error); return; }
     onRefresh();
   }
+  async function changeAmount(s: Subscription) {
+    const typed = window.prompt('New amount from the next invoice on:', (s.amount_cents / 100).toFixed(2));
+    if (!typed) return;
+    const cents = Math.round(Number(typed.replace(/[$,\s]/g, '')) * 100);
+    if (!Number.isFinite(cents) || cents < 50) { setError('Type an amount like 250 or 250.00.'); return; }
+    if (cents === s.amount_cents) return;
+    setBusy(s.id); setError('');
+    const r = await api({ action: 'set_subscription_amount', id: s.id, amount_cents: cents }) as { error?: string; data?: { asked?: boolean } };
+    setBusy(null);
+    if (r.error) { setError(r.error); return; }
+    if (r.data?.asked) alert('That’s more than they agreed to, so they’ve been emailed to agree to the new amount. Until they do, invoices are emailed to them to pay.');
+    onRefresh();
+  }
   function stop(s: Subscription) {
     if (!confirm(`Stop repeating ${fmtAmount(s.amount_cents)} ${intervalLabel(s.interval_count || 1, s.interval_unit || 'month').toLowerCase()}? No more invoices will be created. Invoices already sent stay as they are.`)) return;
     run(s, 'cancelled');
@@ -2132,14 +2181,18 @@ function SubscriptionsList({ data, api, onRefresh }: { data: ClientData; api: (b
         {subs.map((s) => {
           const isPaused = s.status === 'paused';
           return (
-            <div key={s.id} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', border: '1px solid var(--a-border)', borderRadius: 8, flexWrap: 'wrap' }}>
+            <div key={s.id} style={{ border: '1px solid var(--a-border)', borderRadius: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '8px 12px', flexWrap: 'wrap' }}>
               <span style={{ fontFamily: F.inter, fontSize: 13, fontWeight: 700, color: DARK }}>{fmtAmount(s.amount_cents)} · {intervalLabel(s.interval_count || 1, s.interval_unit || 'month')}</span>
               <span style={{ fontFamily: F.inter, fontSize: 12, color: '#808080' }}>{s.project_name || '—'}</span>
               {!isPaused && <span style={{ fontFamily: F.inter, fontSize: 11, color: '#808080', background: '#f5f5f5', padding: '2px 8px', borderRadius: 999 }}>Next: {fmtDate(s.next_due_date)}</span>}
               <span style={{ fontFamily: F.inter, fontSize: 11, fontWeight: 700, color: isPaused ? '#808080' : '#141414', background: isPaused ? '#f5f5f5' : '#ffffff', padding: '2px 8px', borderRadius: 999 }}>{isPaused ? 'Paused' : 'Active'}</span>
               <div style={{ flex: 1 }} />
+              <Btn variant="ghost" disabled={busy === s.id} onClick={() => changeAmount(s)} style={{ padding: '4px 10px', fontSize: 11 }}>Change amount</Btn>
               <Btn variant="ghost" disabled={busy === s.id} onClick={() => run(s, isPaused ? 'active' : 'paused')} style={{ padding: '4px 10px', fontSize: 11 }}>{isPaused ? 'Resume' : 'Pause'}</Btn>
               <Btn variant="danger" disabled={busy === s.id} onClick={() => stop(s)} style={{ padding: '4px 10px', fontSize: 11 }}>Stop repeating</Btn>
+            </div>
+            <AutopayRow sub={s} view={(data.autopay ?? []).find((a) => a.subscription_id === s.id)} api={api} onRefresh={onRefresh} />
             </div>
           );
         })}

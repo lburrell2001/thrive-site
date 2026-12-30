@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import Stripe from 'stripe';
 import { createClient } from '@supabase/supabase-js';
+import { autopayInProgress } from '@/lib/autopayRepo';
 import { SITE_URL } from '@/lib/seo';
 import { dueNow, PART_LABEL } from '@/lib/invoiceDeposit';
 
@@ -50,6 +51,8 @@ export async function POST(req: NextRequest) {
   // Waiting on the agreement (078): sign it first.
   const { data: hold } = await db.from('portal_invoices').select('contract_hold_id').eq('id', invoiceId).maybeSingle();
   if (hold?.contract_hold_id) return NextResponse.json({ error: 'Please sign the agreement we emailed you first. Pay unlocks as soon as it’s signed.' }, { status: 409 });
+  // Their card is being charged for it right now (104).
+  if (await autopayInProgress(db, invoice.id)) return NextResponse.json({ error: 'Your automatic payment for this invoice is going through right now. Check back in a few minutes.' }, { status: 409 });
   if (due.kind === 'held') return NextResponse.json({ error: 'The rest of this invoice isn’t ready to pay yet.' }, { status: 409 });
   if (due.kind === 'declined') return NextResponse.json({ error: 'You declined this invoice. Thrive will be in touch about it.' }, { status: 409 });
   if (!(due.cents > 0)) return NextResponse.json({ error: 'This invoice has no amount due.' }, { status: 400 });

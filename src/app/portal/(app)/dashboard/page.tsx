@@ -35,7 +35,7 @@ function relativeTime(d: string) {
 }
 
 function fmtDate(s: string) {
-  return new Date(s).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return new Date(/^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s}T12:00:00` : s).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 }
 
 function Skeleton({ w = '100%', h = 18, r = 6 }: { w?: string | number; h?: number; r?: number }) {

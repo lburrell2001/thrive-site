@@ -15,7 +15,7 @@ export const metadata: Metadata = buildPageMetadata({
 export default function PrivacyPage() {
   const mail = <a href={`mailto:${BUSINESS.email}`}>{BUSINESS.email}</a>;
   return (
-    <LegalPage title="Privacy Policy" updated="December 19, 2026">
+    <LegalPage title="Privacy Policy" updated="December 30, 2026">
       <p>
         Thrive Creative Studios (“Thrive”, “we”, “us”) is a creative studio based in Texas. This policy covers
         thrivecreativestudios.org and our client portal: what we collect, why, who helps us, and what you can ask us to do.
@@ -30,7 +30,7 @@ export default function PrivacyPage() {
         <li><strong>Project records.</strong> Estimates, proposals, agreements, invoices, questionnaires, files, requests, and comments. When you sign, accept, or decline a document we record your name, the time, your IP address, and, for some documents, your browser, as proof.</li>
         <li><strong>Messages and calls.</strong> Emails, texts, voicemails, and notes of our calls and meetings, kept with your contact record.</li>
         <li><strong>Logins you share with us.</strong> Passwords saved in the portal vault are encrypted before they’re stored.</li>
-        <li><strong>Payments.</strong> Stripe takes your card details. We don’t see or store your full card number.</li>
+        <li><strong>Payments.</strong> Stripe takes your card details. We don’t see or store your full card number. If you turn on automatic payments, Stripe keeps your card and we keep its brand, last four digits, and expiry date, with a record of what you agreed to: the amount, the time, your IP address, and your browser. Turning them off removes the card.</li>
         <li><strong>Information from others.</strong> If we reach out to you first, we may have found your business contact details on your website, on social media, at an event, or through a referral.</li>
       </ul>
 

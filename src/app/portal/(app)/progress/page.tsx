@@ -43,7 +43,7 @@ const REQ_COLOR: Record<string, string> = { kickoff: '#fff', in_progress: '#fff'
 const REQ_BG:    Record<string, string> = { kickoff: '#3943b7', in_progress: '#e50586', review: '#fd6100', completed: '#0cf574' };
 
 function fmtCurrency(c: number) { return (c / 100).toLocaleString('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: c % 100 ? 2 : 0 }); }
-function fmtDate(s: string) { if (!s) return '—'; return new Date(s).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); }
+function fmtDate(s: string) { if (!s) return '—'; return new Date(/^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s}T12:00:00` : s).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }); }
 function relTime(d: string) {
   const m = Math.floor((Date.now() - new Date(d).getTime()) / 60000);
   if (m < 60) return `${m}m ago`;

@@ -1,3 +1,4 @@
+import { autopayFor, offerAutopay, setScheduleAmount, stopAutopay } from '@/lib/autopayRepo';
 import { NextRequest, NextResponse, after } from 'next/server';
 import { markCompletion } from '@/lib/projectWork';
 import { archiveProject, restoreProject, deleteProject } from '@/lib/projectArchive';
@@ -255,6 +256,7 @@ export async function POST(req: NextRequest) {
             activity: activity.data ?? [],
             proposals: await signDocs(admin, proposals.data, ['file_url', 'signed_file_url']),
             subscriptions: subscriptions.data ?? [],
+            autopay: await autopayFor(admin, clientId),
             reminders: reminders.data ?? [],
             credentials: (credentials.data ?? []).map((c) => ({
               id: c.id,
@@ -581,6 +583,20 @@ export async function POST(req: NextRequest) {
         const { error } = await admin.from('portal_invoice_subscriptions').update(update).eq('id', id);
         if (error) return err(error.message);
         return NextResponse.json({ ok: true });
+      }
+
+      // Automatic payments on a schedule (104).
+      case 'autopay_offer': {
+        const r = await offerAutopay(admin, String(params.id ?? ''));
+        return r.ok ? NextResponse.json({ ok: true }) : err(r.error);
+      }
+      case 'autopay_stop': {
+        const r = await stopAutopay(admin, { subscriptionId: String(params.id ?? '') }, 'admin');
+        return r.ok ? NextResponse.json({ ok: true }) : err(r.error);
+      }
+      case 'set_subscription_amount': {
+        const r = await setScheduleAmount(admin, String(params.id ?? ''), Number(params.amount_cents));
+        return r.ok ? NextResponse.json({ ok: true, data: { asked: r.asked } }) : err(r.error);
       }
 
       case 'delete_subscription': {

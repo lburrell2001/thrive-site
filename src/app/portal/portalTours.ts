@@ -43,7 +43,7 @@ export const PAGE_GUIDES: Record<string, PageGuide> = {
   },
   '/portal/invoices': {
     name: 'Billing',
-    tips: ['Accept an invoice to say it looks right, or Decline it and tell us what’s off.', 'Pay by card with the Pay button; your receipt comes by email.', 'PDF downloads a copy for your records.'],
+    tips: ['Accept an invoice to say it looks right, or Decline it and tell us what’s off.', 'Pay by card with the Pay button; your receipt comes by email.', 'PDF downloads a copy for your records.', 'If you have automatic payments, change your card or turn them off here any time.'],
     tour: [
       { target: { sel: '.inv-stats' }, title: 'Your totals', body: 'What you’ve paid, what’s outstanding or overdue, and when the next payment is due.' },
       { target: { text: 'Invoices & Payments', up: 2 }, title: 'Every invoice', body: 'Filter by due, overdue or paid. Each one has a PDF you can download.' },

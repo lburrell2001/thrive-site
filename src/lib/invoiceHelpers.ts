@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { invoiceMade } from './autopayRepo';
 import { scheduledInvoiceNumbers } from './scheduledSends';
 
 export type IntervalUnit = 'week' | 'month' | 'year';
@@ -58,6 +59,7 @@ interface SubscriptionRow {
   day_of_month: number;
   interval_count: number;
   interval_unit: IntervalUnit;
+  status: string;
 }
 
 // Mark any invoice that is still 'due' and whose due_date has passed as 'overdue'.
@@ -98,6 +100,15 @@ export async function generateDueInvoices(admin: SupabaseClient, today = new Dat
   const errors: { subscription_id: string; error: string }[] = [];
 
   for (const sub of subs) {
+    // Claim this period first, so two runs at once can't both make its invoice (or charge it, 104).
+    const advancedDate = addInterval(sub.next_due_date, sub.interval_count || 1, sub.interval_unit || 'month');
+    const { data: mine, error: advErr } = await admin
+      .from('portal_invoice_subscriptions')
+      .update({ next_due_date: advancedDate, last_generated_date: today })
+      .eq('id', sub.id).eq('status', 'active').eq('next_due_date', sub.next_due_date).select('id');
+    if (advErr) { errors.push({ subscription_id: sub.id, error: advErr.message }); continue; }
+    if (!mine?.length) continue;
+
     const invoiceNumber = await nextInvoiceNumberFor(admin, sub.client_id, sub.invoice_prefix || 'INV');
     const { data: invoice, error: insertErr } = await admin.from('portal_invoices').insert({
       client_id:       sub.client_id,
@@ -110,15 +121,14 @@ export async function generateDueInvoices(admin: SupabaseClient, today = new Dat
       subscription_id: sub.id,
     }).select().single();
 
-    if (insertErr) { errors.push({ subscription_id: sub.id, error: insertErr.message }); continue; }
+    if (insertErr) {
+      await admin.from('portal_invoice_subscriptions').update({ next_due_date: sub.next_due_date }).eq('id', sub.id).eq('next_due_date', advancedDate);
+      errors.push({ subscription_id: sub.id, error: insertErr.message });
+      continue;
+    }
 
-    const advancedDate = addInterval(sub.next_due_date, sub.interval_count || 1, sub.interval_unit || 'month');
-    const { error: advErr } = await admin
-      .from('portal_invoice_subscriptions')
-      .update({ next_due_date: advancedDate, last_generated_date: today })
-      .eq('id', sub.id);
-
-    if (advErr) errors.push({ subscription_id: sub.id, error: `invoice created but advance failed: ${advErr.message}` });
+    // Charged to their card on the due date when automatic payments are on; otherwise emailed to them to pay.
+    await invoiceMade(admin, sub, invoice).catch((e) => console.error('[recurring] client not told', invoice.id, e));
     generated.push({ id: invoice.id, invoice_number: invoiceNumber });
   }
 

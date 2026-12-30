@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { generateDueInvoices } from '@/lib/invoiceHelpers';
+import { sendAutopayNotices } from '@/lib/autopayRepo';
 import { closeEndedRetainers } from '@/lib/dealClose';
 import { cronAuthorized } from '@/lib/safeEquals';
 
@@ -33,7 +34,9 @@ export async function GET(req: NextRequest) {
   const db = getAdminClient();
   // First: retainers whose contract is over close, which stops their recurring invoices.
   const closedRetainers = await closeEndedRetainers(db).catch(() => 0);
-  const result = { ...(await generateDueInvoices(db)), closedRetainers };
+  // Automatic payments (104): the "coming up" emails. Charging itself is /api/cron/autopay.
+  const notices = await sendAutopayNotices(db).catch(() => 0);
+  const result = { ...(await generateDueInvoices(db)), closedRetainers, notices };
   return NextResponse.json(result);
 }
 

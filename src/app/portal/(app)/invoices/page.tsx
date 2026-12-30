@@ -6,6 +6,7 @@ import { supabasePortal } from '@/lib/supabasePortal';
 import { dueNow, partWord, remainingCents } from '@/lib/invoiceDeposit';
 import { portalApi } from '@/lib/portalApi';
 import { portalTrack } from '@/lib/portalTrack';
+import AutopayCard from './AutopayCard';
 
 interface DbInvoice {
   id: string; invoice_number: string; project_name: string;
@@ -31,7 +32,8 @@ function fmtCurrency(c: number) {
   return (c/100).toLocaleString('en-US',{style:'currency',currency:'USD',minimumFractionDigits: c % 100 ? 2 : 0});
 }
 function fmtDate(s: string) {
-  return new Date(s).toLocaleDateString('en-US',{month:'short',day:'numeric'});
+  // A date-only value is that day wherever you are (UTC midnight shows the day before in Dallas).
+  return new Date(/^\d{4}-\d{2}-\d{2}$/.test(s) ? `${s}T12:00:00` : s).toLocaleDateString('en-US',{month:'short',day:'numeric'});
 }
 // With a deposit (migration 048) the part due now has its own amount and date;
 // once the deposit is paid the balance waits ("held") until Thrive opens it.
@@ -298,6 +300,8 @@ export default function InvoicesPage() {
       {receiptError && (
         <div style={{ border:'1px solid #e50586', borderRadius:12, padding:'10px 16px', fontFamily:F.inter, fontSize:13, color:'#e50586' }}>{receiptError}</div>
       )}
+
+      <AutopayCard />
 
       {/* Stat cards */}
       <div className="inv-stats">

@@ -27,7 +27,7 @@ CONTACT_NOTIFY_FROM=             # Verified Resend sender address
 STRIPE_SECRET_KEY=               # Stripe Checkout for invoice payments
 STRIPE_WEBHOOK_SECRET=           # Stripe webhook signature verification
 ADS_SYNC_SECRET=                 # Shared secret the Google Ads script sends to POST /api/ads/spend (openssl rand -hex 32)
-CRON_SECRET=                     # Bearer token Vercel Cron sends to /api/portal/admin/generate-invoices, /api/cron/weekly-digest and /api/cron/scheduled-emails
+CRON_SECRET=                     # Bearer token Vercel Cron sends to /api/cron/autopay, /api/portal/admin/generate-invoices, /api/cron/weekly-digest and /api/cron/scheduled-emails
 PORTAL_CREDENTIALS_KEY=          # 32 random bytes, base64 (`openssl rand -base64 32`) — AES-256-GCM key for the client credentials vault
 TWILIO_ACCOUNT_SID=              # Text messages (optional — texts are simply off without these)
 TWILIO_AUTH_TOKEN=
@@ -235,6 +235,15 @@ Migration `069`. An estimate's Payment terms (Details step) has **Pay over time*
 ### Pay over time on request
 
 Migration `082` (`estimates.offer_pay_over_time`, `estimates.pay_over_time_requested_at`, `proposals.offer_pay_over_time`). An estimate's Payment terms (Details step) and a proposal's Details ("Deposit due at signing") have **Offer pay over time** — no plan up front (a plan already set is pay over time already; not offered with phases, a price range or monthly lines: `offersPayOverTime()` in `paymentPlan.ts`). A proposal's switch is copied to its estimate by `syncProposalEstimate`. Accepting on `/e` or approving on `/p` then asks **Pay now** (the estimate's terms) or **Pay over time** (required; `payment` on the accept/sign POST). Pay over time stamps `pay_over_time_requested_at`, sends the agreement (078) as usual and makes **no invoice** (`afterAccept` returns `planPending`; `invoiceForEstimate` refuses until a plan is saved); Lauren is texted and emailed (`tellPayOverTimeRequested`, or the signing emails' `payOverTime`), and it's listed on Home → "Pay over time — set up the plan" (`planWaiting()`; left out of "Accepted — set up their portal"). The estimate's Finish step shows **They asked to pay over time** (`PlanSetup`): set the payments → "Send the invoice with this plan" → `POST /api/estimates/[id]/plan` → `sendPlanInvoice()` (`src/lib/payOverTime.ts`) saves `payment_plan` and makes the invoice dated from that day (into their portal with the schedule email, or, with no portal yet, `setUpFromEstimate()`). The terms line on the page/PDF adds "Prefer to pay over time? Choose it when you accept…".
+
+### Automatic payments
+
+Migration `104`. A recurring invoice (`portal_invoice_subscriptions`) can charge the client's saved card. `autopay` (one per schedule: offered → active → off; what they agreed to, with the exact words, time, IP; Stripe IDs, brand, last four, expiry) and `autopay_charges` (one per invoice, unique) have RLS on and no policies. Cards only; the site schedules, not Stripe Billing. Pure rules and wording in `src/lib/autopay.ts`, everything else in `src/lib/autopayRepo.ts`.
+
+- **Setup**: Client tab → Money → Recurring invoices, "Offer automatic payment" (`autopay_offer` / `autopay_stop` / `set_subscription_amount` on `/api/admin`) emails the client. On Billing (`AutopayCard.tsx`, `/api/portal/autopay`) they tick the consent text and add a card in Checkout setup mode; `finishSetup()` runs from the webhook and the return page, and counts once.
+- **Charging**: the daily invoice cron makes the invoice (it claims the period first) → `invoiceMade()` queues a charge for 16:00 UTC on the due date, or emails them the invoice when it isn't on. `GET /api/cron/autopay` (every 15 minutes) → `runAutopay()`. Declined: retried after 3 then 4 days (never for lost, stolen, expired cards or bank approval), the client emailed and texted, Lauren too. "Coming up" email 3 days before.
+- **Never twice, never more than agreed**: claim the row, re-read the invoice / yes / schedule, close open checkout pages, then call Stripe with a key per try. No answer = left `processing` and settled by asking Stripe. Keep that order. A higher amount or different schedule needs a new yes (`covered()`); until then invoices are emailed. A paused or stopped schedule, a declined invoice or an unsigned agreement isn't charged.
+- The Stripe key in `.env.local` is live: don't test charges with it.
 
 ### Billing addresses
 
