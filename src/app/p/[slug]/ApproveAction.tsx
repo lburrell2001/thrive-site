@@ -31,6 +31,7 @@ export function ApproveAction({
   choices,
   currency = "USD",
   totalCents,
+  monthlyCents = 0,
   depositPercent,
   phases,
   ranged = false,
@@ -45,6 +46,8 @@ export function ApproveAction({
   currency?: string;
   /** The total when there's nothing to choose. */
   totalCents: number;
+  /** The monthly part of totalCents: shown apart, never in the deposit (103). */
+  monthlyCents?: number;
   depositPercent: number;
   /** Phases (migration 062): approved phase by phase — no total, no deposit. */
   phases?: ProposalPhase[] | null;
@@ -74,8 +77,14 @@ export function ApproveAction({
   const total = base === null ? null : base + (choices?.extras.filter((e) => extras.includes(e.id)).reduce((n, e) => n + e.amount_cents, 0) ?? 0);
   const highBase = ranged ? (needsTier ? choices!.tiers.find((t) => t.name === tier)?.high_cents ?? null : rangeHighCents ?? totalCents) : base;
   const high = highBase === null ? null : highBase + (choices?.extras.filter((e) => extras.includes(e.id)).reduce((n, e) => n + e.amount_cents, 0) ?? 0);
-  const totalText = total === null ? null : ranged && high !== null && high !== total ? `${money(total)} – ${money(high)}` : money(total);
-  const deposit = !ranged && total !== null && depositPercent > 0 && depositPercent < 100 ? Math.round((total * depositPercent) / 100) : null;
+  const rangeOf = total === null ? null : ranged && high !== null && high !== total ? `${money(total)} – ${money(high)}` : null;
+  // Monthly services are shown beside the project total and billed on their own (103).
+  const monthly = (needsTier ? choices!.tiers.find((t) => t.name === tier)?.monthly_cents ?? 0 : monthlyCents)
+    + (choices?.extras.filter((e) => e.monthly && extras.includes(e.id)).reduce((n, e) => n + e.amount_cents, 0) ?? 0);
+  const project = total === null ? null : total - monthly;
+  const totalText = total === null || project === null ? null : rangeOf ?? (project > 0 || !monthly ? money(project) : `${money(monthly)}/month`);
+  const billed = project === null ? null : project > 0 ? project : monthly;
+  const deposit = !ranged && billed !== null && depositPercent > 0 && depositPercent < 100 ? Math.round((billed * depositPercent) / 100) : null;
   const ready = (!needsTier || !!tier) && (!phases || picked.length > 0) && (!payOverTime || !!payChoice) && name.trim() && /\S+@\S+\.\S+/.test(email) && agreed;
 
   async function approve(e: React.FormEvent) {
@@ -206,7 +215,7 @@ export function ApproveAction({
                         </span>
                         <span className="pdExtraPrice">
                           {ph.range ? rangeLabel(ph.range.low, ph.range.high, money) : ph.total_cents > 0 || !ph.monthly_cents ? money(ph.total_cents) : ""}
-                          {!ph.range && ph.monthly_cents > 0 ? `${ph.total_cents > 0 ? " + " : ""}${money(ph.monthly_cents)}/mo` : ""}
+                          {!ph.range && ph.monthly_cents > 0 ? `${ph.total_cents > 0 ? " + " : ""}${money(ph.monthly_cents)}/month` : ""}
                         </span>
                       </label>
                     );
@@ -224,7 +233,7 @@ export function ApproveAction({
                       <input type="radio" name="approve-tier" checked={tier === t.name} onChange={() => setTier(t.name)} />
                       <span className="pdOptionKicker">Option {i + 1}</span>
                       <span className="pdOptionName">{t.name}</span>
-                      <span className="pdOptionPrice">{money(t.total_cents)}</span>
+                      <span className="pdOptionPrice">{t.monthly_cents ? [t.total_cents > t.monthly_cents ? money(t.total_cents - t.monthly_cents) : "", `${money(t.monthly_cents)}/month`].filter(Boolean).join(" + ") : money(t.total_cents)}</span>
                     </label>
                   ))}
                 </div>
@@ -245,7 +254,7 @@ export function ApproveAction({
                           <span className="pdExtraName">{x.label}</span>
                           {x.description && <span className="pdExtraDesc">{x.description.replace(/\s*\/\s*mo(nth)?\.?\s*$/i, "")}</span>}
                         </span>
-                        <span className="pdExtraPrice">+ {money(x.amount_cents)}</span>
+                        <span className="pdExtraPrice">+ {money(x.amount_cents)}{x.monthly ? "/month" : ""}</span>
                       </label>
                     );
                   })}
@@ -258,6 +267,12 @@ export function ApproveAction({
                 <span>{ranged ? "Price range" : "Your total"}</span>
                 <strong>{totalText ?? "Choose an option"}</strong>
               </div>
+              {!rangeOf && !!monthly && !!project && project > 0 && (
+                <div>
+                  <span>Monthly, billed once it starts</span>
+                  <strong>{money(monthly)}/month</strong>
+                </div>
+              )}
               {deposit !== null && payChoice !== "over_time" && (
                 <div>
                   <span>Deposit to start ({depositPercent}%)</span>

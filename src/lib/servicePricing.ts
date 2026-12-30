@@ -8,6 +8,7 @@ import type { ServiceSlug } from './serviceSeo';
 
 export type PriceCard = {
   name: string;
+  /** '' = no price shown: they ask (the button says so). */
   price: string;
   /** One line under the price: size, timing or who it's for. */
   scope?: string;
@@ -195,53 +196,24 @@ export const SERVICE_PRICING: Record<ServiceSlug, ServicePricing> = {
           ],
         },
       },
+      // No prices here (Lauren, Dec 2026): care plans and retainers are quoted when asked about.
+      // They're in the admin price list (migration 103).
       {
         id: 'care',
-        heading: 'Care plans',
-        intro: 'Keep your site secure, backed up, and up to date after launch.',
+        heading: 'Care plans and retainers',
         cards: [
           {
-            name: 'Basic care',
-            price: '$100/month',
-            scope: 'For Starter and Medium sites',
-            items: [
-              'We manage your hosting account for you (you pay the hosting company directly)',
-              'Security certificate kept active',
-              'Security and software updates',
-              'Monthly backups',
-              'Up to one hour of small edits each month (text, photos, hours, a new staff bio)',
-              'Requests handled within two business days',
-            ],
+            name: 'Maintenance',
+            price: '',
+            scope: 'Your site is done and just needs updates from time to time.',
+            cta: { label: 'Ask about maintenance', href: '/contact' },
           },
           {
-            name: 'Plus care',
-            price: '$125/month',
-            scope: 'For Large sites with an admin area',
-            items: [
-              'Everything in Basic',
-              'Database backups',
-              'Admin area kept working and up to date',
-              'Up to two hours of edits or help each month',
-              'A security check each quarter',
-            ],
+            name: 'Retainer',
+            price: '',
+            scope: 'Your site is still growing, and you want time set aside each month to build on it.',
+            cta: { label: 'Ask about a retainer', href: '/contact' },
           },
-          {
-            name: 'Custom care',
-            price: 'From $325/month',
-            scope: 'For Custom builds',
-            items: [
-              'Everything in Plus',
-              'Dashboard, forms, and logins kept running',
-              'Up to five hours of changes each month',
-              'Priority response',
-              'Quoted to match the build',
-            ],
-          },
-        ],
-        notes: [
-          'Unused hours do not carry over to the next month.',
-          'Work beyond the included time is quoted before it starts.',
-          'Billed monthly through your client portal. Six-month minimum.',
         ],
       },
     ],

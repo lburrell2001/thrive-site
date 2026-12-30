@@ -51,7 +51,7 @@ export async function loadClientEstimate(id: string, token: string | undefined):
   return data as ClientEstimate;
 }
 
-import { clientRows, rangeText, rangeTotals, tierTotal, tiersOf } from './lineItems';
+import { clientRows, hasChoices, rangeText, rangeTotals, splitTotals, tierTotal, tiersOf } from './lineItems';
 import type { InvoiceForPDF } from './invoicePDF';
 import { offersPayOverTime } from './paymentPlan';
 
@@ -79,6 +79,7 @@ export function estimateForClientPdf(est: Pick<ClientEstimate, 'estimate_number'
       hours: r.hours,
       rate_cents: null,
       amount_cents: r.oneTime + r.monthly,
+      ...(r.percent_off ? { percent_off: r.percent_off } : {}),
       ...(r.tier ? { tier: r.tier } : {}),
       ...(r.optional ? { optional: true, source: r.source } : {}),
       ...(r.range ? { range: r.range } : {}),
@@ -90,8 +91,10 @@ export function estimateForClientPdf(est: Pick<ClientEstimate, 'estimate_number'
     options: tiers.length ? tiers.map((tier) => {
       // A price range (migration 063) shows as "$4,000 – $7,500".
       const ends = rangeTotals(est.line_items, { tier, optional: [] });
-      return { tier, total_cents: tierTotal(est.line_items, tier), label: rangeText(ends.low, ends.high) };
+      return { tier, total_cents: tierTotal(est.line_items, tier), split: ends.low, label: rangeText(ends.low, ends.high) };
     }) : null,
+    // Project and monthly apart, for the current choice (103).
+    split: hasChoices(est.line_items) ? splitTotals(est.line_items, est.selection) : null,
     selection: est.selection ?? null,
     show_standard: est.partner_show_standard !== false,
     deposit_percent: est.deposit_percent ?? null,

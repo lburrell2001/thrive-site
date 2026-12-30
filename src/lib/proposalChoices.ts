@@ -6,8 +6,8 @@ import type { ProposalLineItem } from '@/types/proposal';
 
 export type ProposalChoices = {
   /** total_cents is the low end; high_cents the high end (the same without a price range, migration 063). */
-  tiers: { name: string; total_cents: number; high_cents: number }[];
-  extras: { id: string; label: string; description: string | null; amount_cents: number }[];
+  tiers: { name: string; total_cents: number; high_cents: number; /** The monthly part of total_cents (103). */ monthly_cents: number }[];
+  extras: { id: string; label: string; description: string | null; amount_cents: number; monthly: boolean }[];
 };
 export type ProposalSelection = { tier: string | null; optional: string[] };
 
@@ -31,7 +31,7 @@ export function endTotals(items: Pick<ProposalLineItem, 'range_end' | 'quantity'
 
 /** "$4,000 – $7,500" (one amount when both ends match); `money` formats cents. */
 export function rangeLabel(low: EndCents, high: EndCents, money: (c: number) => string): string {
-  const one = (e: EndCents) => (e.monthly && !e.oneTime ? `${money(e.monthly)}/mo` : e.monthly ? `${money(e.oneTime)} + ${money(e.monthly)}/mo` : money(e.oneTime));
+  const one = (e: EndCents) => (e.monthly && !e.oneTime ? `${money(e.monthly)}/month` : e.monthly ? `${money(e.oneTime)} + ${money(e.monthly)}/month` : money(e.oneTime));
   if (low.oneTime === high.oneTime && low.monthly === high.monthly) return one(low);
   if (!low.monthly && !high.monthly) return `${money(low.oneTime)} – ${money(high.oneTime)}`;
   return `${one(low)} – ${one(high)}`;
@@ -46,8 +46,9 @@ export function proposalChoices(items: ProposalLineItem[]): ProposalChoices | nu
   const optionTotal = (t: string | null, end: 'low' | 'high' = 'low') =>
     sorted.filter((i) => !i.is_optional && inEnd(i, end) && (!tierOf(i) || tierOf(i) === t)).reduce((n, i) => n + cents(i), 0);
   return {
-    tiers: names.map((name) => ({ name, total_cents: optionTotal(name), high_cents: optionTotal(name, 'high') })),
-    extras: extras.map((i) => ({ id: i.id, label: i.label, description: i.description, amount_cents: cents(i) })),
+    tiers: names.map((name) => ({ name, total_cents: optionTotal(name), high_cents: optionTotal(name, 'high'),
+      monthly_cents: sorted.filter((i) => !i.is_optional && isMo(i) && inEnd(i, 'low') && (!tierOf(i) || tierOf(i) === name)).reduce((n, i) => n + cents(i), 0) })),
+    extras: extras.map((i) => ({ id: i.id, label: i.label, description: i.description, amount_cents: cents(i), monthly: isMo(i) })),
   };
 }
 
@@ -92,3 +93,6 @@ export function choiceTotalFor(items: ProposalLineItem[], selection?: Partial<Pr
   // With a price range, total_cents is the low end and high_cents the high end.
   return { selection: { tier, optional } as ProposalSelection, total_cents: base('low') + extras, high_cents: base('high') + extras };
 }
+
+/** What an approval invoices: the project's part, or the first month when that's all there is (monthly services are billed on their own, 103). */
+export const billedCents = (e: EndCents): number => (e.oneTime > 0 || !e.monthly ? e.oneTime : e.monthly);

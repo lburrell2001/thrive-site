@@ -301,6 +301,17 @@ Migration `080`. **Website types:** the coded website packages, add-ons and care
 
 **Never discounted:** every percent discount (`applyPercents`) skips `isNoDiscount()` lines — `price_items.no_discount` (rush fees are marked; typed `| No discount`), anything in Rush fees or named Rush…, and pass-through costs by name (ad spend, printing, subscriptions, domain registration, app fees, third-party). **Nonprofit discount:** `crm_contacts.is_nonprofit` / `ein` / `nonprofit_verified` (the contact panel's Details); the builder's **Nonprofit discount** switch (on by itself for nonprofit contacts) adds "Nonprofit discount (15%)" as the last line (`withNonprofit()` in `lineItems.ts`) and the editable note; the % comes from `admin_config` `nonprofit_percent` (Price List → Nonprofit discount, default 15) and can be changed per estimate (`estimates.nonprofit_percent`). It doesn't stack with subcontractor pricing: with both on the builder warns and uses the lower total (`withDiscounts()` in the builder) unless one is picked (`estimates.discount_choice`).
 
+### Care plans and retainers
+
+Migration `103`. Hosted care plans (Basic $100, Standard $150, Premium $250 a month; Wix, Squarespace, Shopify and others) and the **Website Retainers** category (Grow $325, Build $550; `website_type` null, so for either website type). Coded care plans are unchanged. Rules in `src/lib/carePlans.ts` (pure).
+
+- **Monthly stays out of the project total**: `estimateTotal()` / `estimates.total_cents` = the one-time project total (the monthly one when nothing is one-time); monthly lines (description ending `/mo`, shown as "/month") are a separate Monthly total in the builder, `/e`, `/p` and the PDF (`split` on `InvoiceForPDF`, `choiceTotal().split`). `totalCents()` still sums every line, for invoices.
+- **Accepting invoices the project only** (`invoiceLines()`; the deposit too, on `/e` and `/p`); Lauren is told to start the monthly billing when it begins (`monthlyToStart()`: a recurring invoice). An estimate with only monthly lines invoices the first month.
+- **A retainer includes Basic care**: `coveredCare()` warns with a Remove button in both builders (options are apart), and the drawer and suggestions stop offering Basic. It doesn't block saving.
+- **Platform**: with Website type = Hosted, the drawer asks Wix / Squarespace / Shopify / Other (typed), put in the description by `onPlatform()` (retainers too); items written for Wix/Squarespace features are hidden for the others (`onThisPlatform()`).
+- **Nonprofit discount**: care plans and retainers get a second, monthly discount line (`nonprofitMonthlyLine`); other monthly services aren't discounted. Never folded into a "Totals only" subtotal.
+- **No care plan or retainer prices on the public site** (Lauren, 2026-12-30): the web page's "Care plans and retainers" section explains both and links to `/contact`. Keep prices out of pages, meta and Journal posts too.
+
 ### Price list
 
 `/admin/price-list` (Sales → Price list, migration `047`): `price_categories` → `price_items` (`price` in dollars, `price_type` flat | hourly | included | monthly, `hours`, `is_optional`, `is_active`, `unit` = per-unit items that get a quantity box, internal `notes`) and `price_item_rules` (`requires` | `suggests`). RLS on, no policies; all reads/writes through `GET/POST /api/price-list`. Seeded from `docs/thrive-price-list.md` (keep it in sync with the page's Export). Pure helpers in `src/lib/priceCatalog.ts`.

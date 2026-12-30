@@ -25,7 +25,7 @@ export function PricingBlockView({ block, ctx, startsPage }: BlockProps<PricingB
   // apart from the one-time total. Only the sums are rendered, never a line.
   const isMonthly = (d: string | null) => /\/\s*mo(nth)?\.?\s*$/i.test((d ?? '').trim());
   const monthlyCents = ctx.lineItems
-    .filter((item) => isMonthly(item.description))
+    .filter((item) => !item.is_optional && isMonthly(item.description))
     .reduce((sum, item) => sum + Math.round(item.quantity * item.unit_price_cents), 0);
   // Tiers and optional extras (migration 061): with tiers the total is the
   // lowest option ("Starting at"); the client picks theirs when they approve.
@@ -68,7 +68,7 @@ export function PricingBlockView({ block, ctx, startsPage }: BlockProps<PricingB
                   </div>
                   {c.showLineItemPrices && (
                     <div className={styles.pricingRowAmount}>
-                      {formatMoney(Math.round(item.quantity * item.unit_price_cents), ctx.currency)}{isMonthly(item.description) ? '/mo' : ''}
+                      {formatMoney(Math.round(item.quantity * item.unit_price_cents), ctx.currency)}{isMonthly(item.description) ? '/month' : ''}
                       {qtyOf(item) && <span className={styles.pricingRowQty}>{formatMoney(item.unit_price_cents, ctx.currency)} each</span>}
                     </div>
                   )}
@@ -80,9 +80,9 @@ export function PricingBlockView({ block, ctx, startsPage }: BlockProps<PricingB
               <div className={styles.pricingTotalRight}>
                 <div className={styles.pricingTotalValue}>
                   {ph.range ? rangeLabel(ph.range.low, ph.range.high, money)
-                    : ph.monthly_cents > 0 && ph.total_cents <= 0 ? `${formatMoney(ph.monthly_cents, ctx.currency)}/mo` : formatMoney(ph.total_cents, ctx.currency)}
+                    : ph.monthly_cents > 0 && ph.total_cents <= 0 ? `${formatMoney(ph.monthly_cents, ctx.currency)}/month` : formatMoney(ph.total_cents, ctx.currency)}
                 </div>
-                {!ph.range && ph.monthly_cents > 0 && ph.total_cents > 0 && <div className={styles.pricingDeposit}>+ {formatMoney(ph.monthly_cents, ctx.currency)}/mo</div>}
+                {!ph.range && ph.monthly_cents > 0 && ph.total_cents > 0 && <div className={styles.pricingDeposit}>+ {formatMoney(ph.monthly_cents, ctx.currency)}/month</div>}
                 {ph.range && <div className={styles.pricingDeposit}>Price range · final price in its estimate</div>}
                 <div className={styles.pricingDeposit}>{ph.terms || 'Payment terms to follow'}</div>
               </div>
@@ -121,7 +121,7 @@ export function PricingBlockView({ block, ctx, startsPage }: BlockProps<PricingB
                 {itemised && (
                   <div className={styles.pricingRowAmount}>
                     {formatMoney(Math.round(item.quantity * item.unit_price_cents), ctx.currency)}
-                    {isMonthly(item.description) ? '/mo' : ''}
+                    {isMonthly(item.description) ? '/month' : ''}
                     {qtyOf(item) && <span className={styles.pricingRowQty}>{formatMoney(item.unit_price_cents, ctx.currency)} each</span>}
                   </div>
                 )}
@@ -161,7 +161,7 @@ export function PricingBlockView({ block, ctx, startsPage }: BlockProps<PricingB
                 {item.description && stripMo(item.description) && <p className={styles.pricingRowDescription}>{stripMo(item.description)}</p>}
               </div>
               <div className={styles.pricingRowAmount}>
-                + {formatMoney(Math.round(item.quantity * item.unit_price_cents), ctx.currency)}{isMonthly(item.description) ? '/mo' : ''}
+                + {formatMoney(Math.round(item.quantity * item.unit_price_cents), ctx.currency)}{isMonthly(item.description) ? '/month' : ''}
               </div>
             </div>
           ))}
@@ -175,12 +175,12 @@ export function PricingBlockView({ block, ctx, startsPage }: BlockProps<PricingB
           <div className={styles.pricingTotalValue}>
             {ranged ? (() => { const e = endTotals(shownLines); return rangeLabel(e.low, e.high, money); })()
               : monthlyCents > 0 && oneTimeCents <= 0
-              ? `${formatMoney(monthlyCents, ctx.currency)}/mo`
+              ? `${formatMoney(monthlyCents, ctx.currency)}/month`
               : formatMoney(oneTimeCents, ctx.currency)}
           </div>
           {ranged && <div className={styles.pricingDeposit}>Price range · the final price comes in your estimate</div>}
           {!ranged && monthlyCents > 0 && oneTimeCents > 0 && (
-            <div className={styles.pricingDeposit}>+ {formatMoney(monthlyCents, ctx.currency)}/mo</div>
+            <div className={styles.pricingDeposit}>+ {formatMoney(monthlyCents, ctx.currency)}/month</div>
           )}
           {choices && <div className={styles.pricingDeposit}>{tiers.length ? 'Choose your option when you approve' : 'Plus any extras you add when you approve'}</div>}
           {deposit && <div className={styles.pricingDeposit}>{deposit}</div>}

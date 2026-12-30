@@ -9,12 +9,15 @@
 import { useRef, useState } from 'react';
 import { EstimatePaper } from '@/components/estimate/EstimatePaper';
 import { optionTotals, type InvoiceForPDF } from '@/lib/invoicePDF';
-import { formatLineMoney, type LineSelection } from '@/lib/lineItems';
+import { amountText, isMonthly, type LineSelection } from '@/lib/lineItems';
 import { EstimateActions } from './EstimateActions';
+
+/** The current choice's total: the project's cents, monthly beside it (103), and both as text. */
+type Total = { cents: number; split: { oneTime: number; monthly: number }; label: string };
 
 export function EstimateChoices({ id, token, pdf, clientName, initial, initialTotal, canAccept, declined, invoiced, ranged = false }: {
   id: string; token: string; pdf: InvoiceForPDF; clientName: string | null; ranged?: boolean;
-  initial: LineSelection; initialTotal: { cents: number; label: string };
+  initial: LineSelection; initialTotal: Total;
   canAccept: boolean; declined: boolean; invoiced: boolean;
 }) {
   const [selection, setSelection] = useState<LineSelection>(initial);
@@ -25,14 +28,17 @@ export function EstimateChoices({ id, token, pdf, clientName, initial, initialTo
   /** A new choice: show it at once, and ask the server for its total (the latest answer wins). */
   const options = optionTotals(pdf);
   const extrasList = (pdf.line_items ?? []).filter((r) => r.optional && r.source !== undefined)
-    .map((r) => ({ source: r.source!, name: r.name, description: r.description, amount_cents: r.amount_cents }));
+    .map((r) => ({ source: r.source!, name: r.name, description: r.description, amount_cents: r.amount_cents, monthly: isMonthly(r) }));
   const chosen = !options.length || !!selection.tier;
 
   /** If the server can't be reached: the option's total plus the ticked extras (the server works out the real one on accept). */
   function fallback(next: LineSelection) {
-    const base = options.find((o) => o.tier === next.tier)?.total_cents ?? initialTotal.cents;
-    const cents = base + extrasList.filter((x) => next.optional.includes(x.source)).reduce((sum, x) => sum + x.amount_cents, 0);
-    setTotal({ cents, label: formatLineMoney(cents) });
+    const option = options.find((o) => o.tier === next.tier);
+    const base = option?.split ?? (option ? { oneTime: option.total_cents, monthly: 0 } : initialTotal.split);
+    const ticked = extrasList.filter((x) => next.optional.includes(x.source));
+    const add = (monthly: boolean) => ticked.filter((x) => x.monthly === monthly).reduce((sum, x) => sum + x.amount_cents, 0);
+    const split = { oneTime: base.oneTime + add(false), monthly: base.monthly + add(true) };
+    setTotal({ cents: split.oneTime || split.monthly, split, label: amountText(split.oneTime, split.monthly) });
   }
 
   function choose(next: LineSelection) {
@@ -47,9 +53,9 @@ export function EstimateChoices({ id, token, pdf, clientName, initial, initialTo
       body: JSON.stringify({ token, selection: next }),
     })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
-      .then((b: { total_cents?: number; label?: string }) => {
+      .then((b: { total_cents?: number; label?: string; split?: Total['split'] }) => {
         if (n !== asked.current) return;
-        if (typeof b.total_cents === 'number') setTotal({ cents: b.total_cents, label: b.label ?? '' });
+        if (typeof b.total_cents === 'number') setTotal({ cents: b.total_cents, split: b.split ?? { oneTime: b.total_cents, monthly: 0 }, label: b.label ?? '' });
         else fallback(next);
       })
       .catch(() => { if (n === asked.current) fallback(next); })
@@ -64,15 +70,16 @@ export function EstimateChoices({ id, token, pdf, clientName, initial, initialTo
   return (
     <>
       <EstimatePaper
-        pdf={{ ...pdf, amount_cents: total.cents }}
+        pdf={{ ...pdf, amount_cents: total.cents, split: total.split }}
         clientName={clientName}
-        totalLabel={shownTotal}
+        // The paper shows the project total and the monthly one on lines of their own.
+        totalLabel={!chosen || pricing || ranged ? shownTotal : undefined}
         choose={canAccept ? { selection, onTier, onExtra } : undefined}
       />
       <EstimateActions
         id={id}
         token={token}
-        pdf={{ ...pdf, amount_cents: total.cents, selection }}
+        pdf={{ ...pdf, amount_cents: total.cents, split: total.split, selection }}
         clientName={clientName}
         totalLabel={shownTotal}
         accepted={false}

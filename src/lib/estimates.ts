@@ -4,7 +4,7 @@
 import { paymentPlanSchema, type PlanPayment } from './paymentPlan';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
-import { lineItemsSchema, totalCents, type LineItem } from './lineItems';
+import { lineItemsSchema, estimateTotal, type LineItem } from './lineItems';
 import { socialConfigsSchema, type SocialConfig } from './partnerSocial';
 
 export const ESTIMATE_STATUSES = ['draft', 'sent', 'accepted', 'declined', 'invoiced'] as const;
@@ -98,7 +98,7 @@ export function estimateRow(input: Partial<z.infer<typeof estimateSchema>>) {
   const row: Record<string, unknown> = { ...input };
   delete row.from_phases;
   if (row.crm_deal_id === undefined || row.crm_deal_id === null) delete row.crm_deal_id;
-  if (input.line_items) row.total_cents = totalCents(input.line_items);
+  if (input.line_items) row.total_cents = estimateTotal(input.line_items);
   if (typeof input.notes === 'string') row.notes = input.notes.trim() || null;
   return row;
 }

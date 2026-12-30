@@ -46,7 +46,7 @@ function packagesFor(slug: keyof typeof SERVICE_PRICING) {
     ...(shopify ? [{ name: '+ Shopify stores', price: `from ${shopify.price}` }] : []),
     ...(protos ? [{ name: '+ App & website prototypes', price: `from ${protos.price}` }] : []),
     ...(graphics ? [{ name: '+ Flyers, posters, menus & signage', price: `from ${graphics.price}` }] : []),
-    ...(care ? [{ name: '+ Care plans after launch', price: `from ${care.price}` }] : []),
+    ...(care ? [{ name: '+ Care plans and retainers', price: 'Ask us' }] : []),
   ];
 }
 

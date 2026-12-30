@@ -134,7 +134,7 @@ export default function ServiceView({ config, about, faqs, pricing, photos, revi
                 <article key={c.name} className={`${v.priceCard} ${s.rise}`} style={{ '--d': `${i * 80}ms` } as React.CSSProperties}>
                   <div className={`${v.priceTop} ${TONES[i % TONES.length]}`}>
                     <h3 className={v.cardHead}>{c.name}</h3>
-                    <p className={v.priceValue}><Price text={c.price} /></p>
+                    {c.price && <p className={v.priceValue}><Price text={c.price} /></p>}
                     {c.scope && <p className={v.scope}>{c.scope}</p>}
                   </div>
                   {c.items && <ul className={v.items}>{c.items.map((it) => <li key={it}>{it}</li>)}</ul>}
@@ -165,7 +165,7 @@ export default function ServiceView({ config, about, faqs, pricing, photos, revi
           </div>
         ))}
         {/* Nonprofits (080): the discount itself is quoted, never listed. */}
-        <p className={v.note}>Have a registered nonprofit? <Link href={rd('/contact')} className={v.inlineLink}>Ask about special pricing</Link>.</p>
+        <p className={v.note}>Nonprofit? <Link href={rd('/contact')} className={v.inlineLink}>Ask about our nonprofit discount</Link>.</p>
       </section>
 
       {/* ── Process: four colour stops on one line ── */}

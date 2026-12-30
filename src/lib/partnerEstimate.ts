@@ -5,7 +5,7 @@
 // say so; the PDF is attached as with every estimate.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { formatLineMoney, tierTotal, tiersOf, type LineItem } from './lineItems';
+import { tierLabel, tiersOf, type LineItem } from './lineItems';
 
 /** On a subcontract deal: partner pricing. Reads fail soft before 076. */
 export async function isPartnerEstimate(db: SupabaseClient, est: { crm_deal_id?: string | null }): Promise<boolean> {
@@ -17,5 +17,5 @@ export async function isPartnerEstimate(db: SupabaseClient, est: { crm_deal_id?:
 /** "Essential $3,840 · Amplification $5,055 · Turnkey $7,000", or null without options. */
 export function optionPrices(lines: LineItem[]): { tier: string; price: string }[] | null {
   const tiers = tiersOf(lines);
-  return tiers.length ? tiers.map((tier) => ({ tier, price: formatLineMoney(tierTotal(lines, tier)) })) : null;
+  return tiers.length ? tiers.map((tier) => ({ tier, price: tierLabel(lines, tier) })) : null;
 }

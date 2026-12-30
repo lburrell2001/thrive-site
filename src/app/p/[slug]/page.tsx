@@ -25,7 +25,7 @@ import { ProposalFooter } from './ProposalFooter';
 import type { InvoiceForPDF } from '@/lib/invoicePDF';
 import { estimateForClientPdf } from '@/lib/estimateAccess';
 import { EstimatePaper } from '@/components/estimate/EstimatePaper';
-import { endTotals, hasProposalRange, proposalChoices, proposalPhases, rangeLabel } from '@/lib/proposalChoices';
+import { billedCents, endTotals, hasProposalRange, proposalChoices, proposalPhases, rangeLabel } from '@/lib/proposalChoices';
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -80,7 +80,9 @@ export default async function PublicProposalPage({ params, searchParams }: PageP
     referer: headerList.get('referer'),
   });
 
-  const deposit = depositCents(renderable.totalCents, renderable.depositPercent);
+  // Monthly services are billed on their own (103): the total and the deposit are the project's.
+  const agreed = endTotals(renderable.lineItems.filter((i) => !i.is_optional)).low;
+  const deposit = depositCents(agreed.monthly ? billedCents(agreed) : renderable.totalCents, renderable.depositPercent);
   // Tiers and optional extras (migration 061): the client picks in the sign dialog; the footer shows the lowest option.
   const choices = proposalChoices(renderable.lineItems);
   // Phases (migration 062): approved phase by phase, no total or deposit.
@@ -195,7 +197,8 @@ export default async function PublicProposalPage({ params, searchParams }: PageP
         token={token ?? ''}
         totalLabel={phases ? `${phases.length} phase${phases.length === 1 ? '' : 's'}`
           : ranged && !choices?.tiers.length ? (() => { const e = endTotals(rangeLines); return rangeLabel(e.low, e.high, (c) => formatMoney(c, renderable.currency)); })()
-          : choices?.tiers.length && renderable.status !== 'signed' ? `${choices.tiers.length} options` : formatMoney(renderable.totalCents, renderable.currency)}
+          : choices?.tiers.length && renderable.status !== 'signed' ? `${choices.tiers.length} options`
+          : agreed.monthly && !choices?.tiers.length ? rangeLabel(agreed, agreed, (c) => formatMoney(c, renderable.currency)) : formatMoney(renderable.totalCents, renderable.currency)}
         depositLabel={phases ? 'Each phase on its own terms' : ranged ? 'Price range · final price in your estimate'
           : choices?.tiers.length && renderable.status !== 'signed' ? (renderable.depositPercent > 0 && renderable.depositPercent < 100 ? `${renderable.depositPercent}% deposit on the option you choose` : 'Choose one when you approve') : planOf(estimate?.payment_plan) ? `Pay over time · ${planOf(estimate?.payment_plan)!.length} payments`
           : `${renderable.depositPercent > 0 && renderable.depositPercent < 100 ? `${renderable.depositPercent}% deposit ${formatMoney(deposit, renderable.currency)}` : 'Invoiced in full'}${estimate?.pay_over_time && renderable.status !== 'signed' ? ' · or pay over time' : ''}`}
@@ -214,6 +217,7 @@ export default async function PublicProposalPage({ params, searchParams }: PageP
         choices={choices}
         currency={renderable.currency}
         totalCents={renderable.totalCents}
+        monthlyCents={agreed.monthly}
         depositPercent={renderable.depositPercent}
       />
     </main>

@@ -9,7 +9,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { proposalToEstimateLines, type ProposalLine } from './proposalBilling';
 import { nextEstimateNumber } from './estimates';
-import { hasRange, isPhased, totalCents, type LineItem } from './lineItems';
+import { hasRange, isPhased, estimateTotal, type LineItem } from './lineItems';
 
 export type LinkedEstimate = { id: string; estimate_number: string; status: string; total_cents: number };
 
@@ -54,7 +54,7 @@ export async function syncProposalEstimate(db: SupabaseClient, proposalId: strin
     portal_client_id: client?.portal_client_id ?? null,
     crm_contact_id: client?.portal_client_id ? null : client?.crm_contact_id ?? null,
     line_items: lines,
-    total_cents: totalCents(lines),
+    total_cents: estimateTotal(lines),
     issue_date: proposal.proposal_date,
     valid_until: proposal.valid_until,
     // The client sees what the proposal shows: every price, or the totals.

@@ -20,7 +20,7 @@ import w from '../crm/workspace.module.css';
 import s from './billing.module.css';
 import { apiGet, apiSend, formatDate } from '../proposals/adminApi';
 import { Toast, useToast } from '../proposals/Toast';
-import { NONPROFIT_LINE, withNonprofit, repriceForPartner, standardNote, depositPercentFromTerms, hasRange, rangeLines, rangeText, rangeTotals, setPhaseTimelineInText, addToGroupInText, amountText, categoryTotals, formatLineMoney, groupedText, hasChoices, isMonthly, isPhased, lineBlocks, lineItemsToText, lineText, parseLineItems, phaseLines, phaseTermsNote, phasesOf, selectLines, setPhaseInText, setPhaseTermsInText, setTierInText, matrixCellText, splitTotals, tierColor, tierMatrix, tierSections, tierTotal, tiersOf, totalCents, type LineBlock, type LineItem, type LineSelection } from '@/lib/lineItems';
+import { estimateTotal, invoiceLines, lineAmount, tierLabel, NONPROFIT_LINE, withNonprofit, repriceForPartner, standardNote, depositPercentFromTerms, hasRange, rangeLines, rangeText, rangeTotals, setPhaseTimelineInText, addToGroupInText, amountText, categoryTotals, formatLineMoney, groupedText, hasChoices, isMonthly, isPhased, lineBlocks, lineItemsToText, lineText, parseLineItems, phaseLines, phaseTermsNote, phasesOf, selectLines, setPhaseInText, setPhaseTermsInText, setTierInText, matrixCellText, splitTotals, tierColor, tierMatrix, tierSections, tierTotal, tiersOf, totalCents, type LineBlock, type LineItem, type LineSelection } from '@/lib/lineItems';
 import { DEFAULT_PARTNER_RATES, isSocialLine, mixTotal, mixWarning, monthsBetween, monthRange, socialLines, totalPosts, type PartnerRates, type SocialConfig } from '@/lib/partnerSocial';
 import type { Estimate, EstimateStatus } from '@/lib/estimates';
 import { isScopeWork, needsWorkDescription, scopeWorkProblem } from '@/lib/scopeWork';
@@ -29,6 +29,8 @@ import { googleVoiceUrl } from '@/lib/googleVoice';
 import { evenPlan, MAX_PAYMENTS, offersPayOverTime, planOf, planProblem, whenText, type PlanPayment } from '@/lib/paymentPlan';
 import { itemForLine, insertUnderHeading, itemLine, missingRequired, priceLabel, suggestionsFor, type Catalog, type PriceItem } from '@/lib/priceCatalog';
 import { PriceListDrawer, type Pick } from './PriceListDrawer';
+import { coveredCare, isBasicCare, isRetainer, onPlatform, platformOf } from '@/lib/carePlans';
+import { choiceTotal } from '@/lib/estimateChoice';
 import { EMAIL_SETUP_NOTE, emailSetupConflict, isEmailSetup } from '@/lib/emailSetup';
 import SendLater, { laterAt, scheduledFor } from '../SendLater';
 import { formatWhen } from '@/lib/scheduleTime';
@@ -378,7 +380,8 @@ export default function InvoiceBuilder() {
       return message ? [{ line: b.start + 1, message }] : [];
     }),
   ];
-  const total = totalCents(items);
+  // An estimate's total is the project's: monthly services are beside it (103). An invoice bills every line.
+  const total = draft.mode === 'invoice' ? totalCents(items) : estimateTotal(items);
   const split = splitTotals(items);
   const depositCents = isDepositOn(draft) ? depositFor(draft, total) : 0;
   const depositProblem = isDepositOn(draft) && (depositCents <= 0 || depositCents >= total)
@@ -533,13 +536,16 @@ export default function InvoiceBuilder() {
     if (hasDraft && !window.confirm('Turn this into an invoice? The unsaved draft you had will be replaced.')) return;
     const client = clientKeyFor(est);
     const t = today();
+    const agreed = selectLines(est.line_items, (est as { selection?: LineSelection | null }).selection ?? null);
+    // Monthly services stay off the project's invoice (103): their billing starts when they do.
+    const lines = invoiceLines(agreed);
     setEditingId(null);
     setFromEstimateId(est.id);
     setFromDealId(est.crm_deal_id ?? null);
     setDraft({
       mode: 'invoice', client, clientName: est.client_name, title: est.title, number: '',
       // Tiers and extras (migration 061): the client's choice (or the first option, no extras).
-      issueDate: t, dueDate: addDays(t, 14), text: lineItemsToText(selectLines(est.line_items, (est as { selection?: LineSelection | null }).selection ?? null)), notes: est.notes ?? '',
+      issueDate: t, dueDate: addDays(t, 14), text: lineItemsToText(lines), notes: est.notes ?? '',
       totalsOnly: est.totals_only ?? false,
       // The estimate's payment terms carry over: just the deposit now (migration 064).
       ...(est.deposit_percent && Number(est.deposit_percent) > 0 && Number(est.deposit_percent) < 100
@@ -547,6 +553,7 @@ export default function InvoiceBuilder() {
     });
     void fillInvoiceNumber(client);
     if (!portalIdOf(client)) show('Pick a client with a portal login to add this invoice to their portal.', 'error');
+    else if (lines.length < agreed.length) show('The monthly services aren’t on this invoice. When they start, add an invoice for them and make it recurring.');
     setView('edit');
     scrollTop();
   }
@@ -860,7 +867,9 @@ export default function InvoiceBuilder() {
   // Price list rules, read from what's in the box now (so deleting a line by hand counts).
   const lineNames = items.map((it) => it.name);
   const missing = catalog ? missingRequired(catalog, lineNames) : [];
-  const suggestions = catalog ? suggestionsFor(catalog, lineNames) : [];
+  // A website retainer includes the Basic care plan (103): warn when both are on (options apart).
+  const covered = coveredCare(items);
+  const suggestions = catalog ? suggestionsFor(catalog, lineNames).filter((sg) => !(isBasicCare(sg.name) && lineNames.some(isRetainer))) : [];
   // Email setup (084): Nonprofit email setup and Domain + email setup never on one estimate.
   const emailClash = emailSetupConflict(lineNames);
   const clientContact = draft.client.startsWith('c:') ? data?.contacts.find((c) => c.id === draft.client.slice(2))
@@ -935,12 +944,24 @@ export default function InvoiceBuilder() {
     show(`Social media: ${lines.length} line${lines.length === 1 ? '' : 's'} ${draft.social?.some((c) => c.tier === config.tier) ? 'updated' : 'added'}.`);
   }
 
+  /**
+   * With the nonprofit discount on, a care plan or retainer has a monthly
+   * discount line of its own (103): it comes and goes with them.
+   */
+  function withDiscountLines(text: string): string {
+    if (isInvoice || !draft.nonprofitOn) return text;
+    const now = parseLineItems(text).items;
+    const names = (xs: LineItem[]) => xs.filter((it) => NONPROFIT_LINE.test(it.name)).map((it) => it.name).join('\n');
+    if (!names(now)) return text;
+    const next = withNonprofit(now, npPercent);
+    return names(next) === names(now) ? text : lineItemsToText(next);
+  }
+
   /** Adds catalog items (and anything they require): under their category headings, into the card they were added from. */
   function insertItems(picksIn: Pick[], into: Group | null = target) {
     if (!catalog) return;
     // Hosted website services (080): the platform goes in the line's description.
     // A description that already names "Wix or Squarespace" just names the one they're on.
-    const onPlatform = (d: string, pf: string) => (/\bWix or Squarespace\b/.test(d) ? d.replace(/\bWix or Squarespace\b/g, pf) : d ? `${pf}: ${d}` : `On ${pf}`);
     const picks = picksIn.map((pk) => (pk.platform ? { ...pk, item: { ...pk.item, description: onPlatform(pk.item.description ?? '', pk.platform) } } : pk));
     const added: string[] = [];
     let text = draft.text;
@@ -965,7 +986,7 @@ export default function InvoiceBuilder() {
       }
       text = addToGroupInText(text, fresh, tagOf(into));
     }
-    set('text', text);
+    set('text', withDiscountLines(text));
     // Email setup (084): the mailbox subscription note, once.
     if (picks.some(({ item }) => isEmailSetup(item.name)) && !draft.notes.includes(EMAIL_SETUP_NOTE)) {
       setDraft((d) => ({ ...d, notes: addNote(d.notes, EMAIL_SETUP_NOTE) }));
@@ -1029,7 +1050,7 @@ export default function InvoiceBuilder() {
     if (count && !window.confirm(`Remove ${g.name} and its ${count} item${count === 1 ? '' : 's'}?`)) return;
     if (g.kind === 'tier') setNewTiers((cur) => cur.filter((t) => t !== g.name));
     else setNewPhases((cur) => cur.filter((x) => x.name !== g.name));
-    if (count) set('text', lineItemsToText(items.filter((it) => !inGroup(g, it))));
+    if (count) set('text', withDiscountLines(lineItemsToText(items.filter((it) => !inGroup(g, it)))));
     if (target?.kind === g.kind && target.name === g.name) setTarget(null);
   }
 
@@ -1064,7 +1085,7 @@ export default function InvoiceBuilder() {
       return false;
     });
     const text = kept.join('\n').replace(/\n{3,}/g, '\n\n').replace(/^\n+/, '');
-    set('text', text);
+    set('text', withDiscountLines(text));
     // The last email setup item gone (084): its note goes too (unless it was edited).
     if (b.item && isEmailSetup(b.item.name) && !parseLineItems(text).items.some((it) => isEmailSetup(it.name))) {
       setDraft((d) => ({ ...d, notes: dropNote(d.notes, EMAIL_SETUP_NOTE).replace(/\n{3,}/g, '\n\n').trim() }));
@@ -1206,9 +1227,7 @@ export default function InvoiceBuilder() {
   function setBlockQty(b: LineBlock, item: PriceItem, qty: number) {
     const lines = draft.text.split('\n');
     // A hosted service keeps its platform (080) in the description.
-    const named = /\bWix or Squarespace\b/.test(item.description ?? '');
-    const platform = named ? b.item?.description.match(/\b(Wix|Squarespace)\b/)?.[1] : b.item?.description.match(/^(Wix|Squarespace): /)?.[1];
-    const description = !platform ? item.description : named ? item.description.replace(/\bWix or Squarespace\b/g, platform) : `${platform}: ${item.description}`;
+    const description = onPlatform(item.description, platformOf(item.description, b.item?.description ?? ''));
     lines[b.start] = itemLine({ ...item, description }, Math.max(1, Math.min(999, qty)), !!draft.partnerPricing);
     set('text', lines.join('\n'));
   }
@@ -1226,7 +1245,7 @@ export default function InvoiceBuilder() {
       : /^#+\s+/m.test(draft.text)
       ? insertUnderHeading(draft.text, 'Custom items', [line])
       : `${draft.text.replace(/\s+$/, '')}${draft.text.trim() ? '\n' : ''}${line}\n`;
-    set('text', text);
+    set('text', withDiscountLines(text));
     setCustom({ name: '', description: '', price: '', monthly: false });
     setCustomError('');
     show(`Added ${custom.name.trim()}${target ? ` to ${groupLabel(target)}` : ''}.`);
@@ -1406,6 +1425,7 @@ export default function InvoiceBuilder() {
                     </button>
                     <span className={s.docAmount}>{isPhased(est.line_items) ? `${phasesOf(est.line_items).length} phases`
                       : hasRange(est.line_items) ? (() => { const e = rangeTotals(est.line_items, (est as { selection?: LineSelection | null }).selection ?? null); return rangeText(e.low, e.high); })()
+                      : est.line_items.some(isMonthly) ? choiceTotal(est.line_items, (est as { selection?: LineSelection | null }).selection ?? null).label
                       : formatLineMoney(est.total_cents)}</span>
                     <div className={s.docActions}>
                       {est.status !== 'invoiced' && (
@@ -1688,7 +1708,7 @@ export default function InvoiceBuilder() {
                 <label className={s.switchRow}>
                   <span className={s.switchText}>
                     <strong>Nonprofit discount</strong>
-                    <small>Its own line above the total, from Thrive’s service fees only (never rush fees, ad spend, printing, subscriptions, domains or third-party costs). On by itself for contacts marked Nonprofit.</small>
+                    <small>Its own line above the total, from Thrive’s service fees only (never rush fees, ad spend, printing, subscriptions, domains or third-party costs). Care plans and retainers get a monthly discount line of their own; other monthly services aren’t discounted. On by itself for contacts marked Nonprofit.</small>
                   </span>
                   <input type="checkbox" role="switch" className={s.switch} checked={!!draft.nonprofitOn} onChange={(e) => setDiscounts({ nonprofitOn: e.target.checked })} />
                 </label>
@@ -1787,7 +1807,7 @@ export default function InvoiceBuilder() {
                       const lines = mine.map((b) => b.item!);
                       const terms = phaseList.find((x) => x.name === g.name)?.terms ?? '';
                       const sharedLines = items.filter((it) => !it.tier && !it.optional);
-                      const sumText = g.kind === 'tier' ? (lines.length || sharedLines.length ? formatLineMoney(tierTotal(items, g.name)) : '—')
+                      const sumText = g.kind === 'tier' ? (lines.length || sharedLines.length ? tierLabel(items, g.name) : '—')
                         : g.kind === 'phase' ? (lines.length ? (() => { const ph = phasesOf(items).find((x) => x.name === g.name); return ph ? amountText(ph.oneTime, ph.monthly) : '—'; })() : '—')
                         : lines.length ? amountText(lines.filter((it) => !it.optional && !isMonthly(it)).reduce((a, it) => a + it.amount_cents, 0), lines.filter((it) => !it.optional && isMonthly(it)).reduce((a, it) => a + it.amount_cents, 0)) : '—';
                       const isTarget = customOpen && target?.kind === g.kind && target.name === g.name;
@@ -1882,7 +1902,7 @@ export default function InvoiceBuilder() {
                   </ul>
                 )}
                 <textarea aria-label="Items as text" className={`${p.textarea} ${s.items}`} value={draft.text} spellCheck={false}
-                  onChange={(e) => set('text', e.target.value)} placeholder={EXAMPLE} />
+                  onChange={(e) => set('text', e.target.value)} onBlur={() => { const next = withDiscountLines(draft.text); if (next !== draft.text) set('text', next); }} placeholder={EXAMPLE} />
               </div>
             )}
 
@@ -1897,6 +1917,16 @@ export default function InvoiceBuilder() {
                       insertItems([{ item: required, qty: 1 }], (owner && groups.find((g) => g.kind !== 'loose' && inGroup(g, owner))) ?? null);
                     }}>Add it back</button>
                   </p>
+                ))}
+              </div>
+            )}
+            {covered.length > 0 && (
+              <div className={s.discountClash} role="alert">
+                {covered.map((i) => (
+                  <span key={i}>
+                    A website retainer already includes the Basic care plan, so {items[i].name}{items[i].tier ? ` (${items[i].tier})` : ''} would be charged twice.{' '}
+                    <button type="button" className={s.linkBtn} onClick={() => { const b = blocks.filter((x) => x.item)[i]; if (b) removeBlock(b); }}>Remove {items[i].name}</button>
+                  </span>
                 ))}
               </div>
             )}
@@ -1989,7 +2019,7 @@ export default function InvoiceBuilder() {
             {!isInvoice && tiersOf(items).length ? `${tiersOf(items).length} option${tiersOf(items).length === 1 ? '' : 's'}`
               : isInvoice || !split.monthly ? formatLineMoney(total) : amountText(split.oneTime, split.monthly)}
           </span>
-          <span className={s.barMeta}>{blocker || `${items.length} item${items.length === 1 ? '' : 's'}${depositCents ? ` · ${formatLineMoney(depositCents)} deposit first` : ''}${isInvoice && split.monthly ? ` · first month of ${formatLineMoney(split.monthly)}/mo included` : ''}`}</span>
+          <span className={s.barMeta}>{blocker || `${items.length} item${items.length === 1 ? '' : 's'}${depositCents ? ` · ${formatLineMoney(depositCents)} deposit first` : ''}${isInvoice && split.monthly ? ` · first month of ${formatLineMoney(split.monthly)}/month included` : ''}`}</span>
         </div>
         <div className={s.barActions}>
           <button type="button" className={`${p.btn} ${s.previewBtn}`} onClick={() => setPreviewOpen(true)}>Preview</button>
@@ -2031,7 +2061,7 @@ export default function InvoiceBuilder() {
           onClose={() => setSending(null)}
         />
       )}
-      {drawer && catalog && <PriceListDrawer catalog={catalog} partner={!isInvoice && !!draft.partnerPricing} lines={lineNames} nonprofit={nonprofitClient} onInsert={insertItems} onClose={() => setDrawer(false)} />}
+      {drawer && catalog && <PriceListDrawer catalog={catalog} partner={!isInvoice && !!draft.partnerPricing} lines={lineNames} retainer={items.some((it) => isRetainer(it.name) && (target?.kind !== 'tier' || !it.tier || it.tier === target.name))} nonprofit={nonprofitClient} onInsert={insertItems} onClose={() => setDrawer(false)} />}
       {socialFor && (
         <SocialDialog tier={socialFor.tier} rates={partnerRates}
           initial={draft.social?.find((c) => c.tier === socialFor.tier) ?? null}
@@ -2149,7 +2179,7 @@ function ItemRows({ blocks, catalog, onRemove, onQty, onToggleDescription, onDes
                   <PriceInput cents={b.item.amount_cents} monthly={isMonthly(b.item)} label={`Price of ${name}`} onCommit={(c) => onPrice(b, c)} />
                 ) : (
                   <span className={s.itemRowAmount}>
-                    {isMonthly(b.item) ? amountText(0, b.item.amount_cents) : amountText(b.item.amount_cents, 0)}
+                    {lineAmount(b.item)}
                   </span>
                 )}
                 <button type="button" className={s.iconBtn} aria-label={`Remove ${name}`} disabled={!!lockedBy}
@@ -2182,7 +2212,7 @@ function PriceInput({ cents, monthly, label, onCommit }: { cents: number; monthl
         onChange={(e) => setV(e.target.value.replace(/[^\d.,]/g, ''))}
         onBlur={commit}
         onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { setV(shown(cents)); setFocused(false); (e.target as HTMLInputElement).blur(); } }} />
-      {monthly && <span aria-hidden>/mo</span>}
+      {monthly && <span aria-hidden>/month</span>}
     </label>
   );
 }
@@ -2236,7 +2266,7 @@ function EstimateDeposit({ value, total, linked, onChange, options = [], plan, p
         <span className={w.muted} style={{ fontSize: 12.5 }}>
           {on && options.length ? `When they accept, the invoice asks for ${n}% of the option they pick now — ${options.map((o) => `${o.name} ${formatLineMoney(Math.round((o.total * n) / 100))}`).join(' · ')} — and the rest stays locked until you open the balance.`
             : on ? `When they accept, the invoice asks for ${n}% now (${formatLineMoney(Math.round((total * n) / 100))}); the rest stays locked until you open the balance.`
-            : 'When they accept, the whole amount is invoiced.'}
+            : 'When they accept, the whole project total is invoiced.'}
         </span>
       )}
       {!plan && canOffer && (
@@ -2763,7 +2793,7 @@ function Preview({ draft, items, total, depositCents }: { draft: Draft; items: L
                     <th className={s.matrixCorner}>What’s included</th>
                     {m.tiers.map((t) => (
                       <th key={t.tier} style={{ background: t.color.bg, color: t.color.fg }}>
-                        <small>Option {t.n + 1}</small><strong>{t.tier}</strong><span>{formatLineMoney(tierTotal(items, t.tier))}</span>
+                        <small>Option {t.n + 1}</small><strong>{t.tier}</strong><span>{tierLabel(items, t.tier)}</span>
                       </th>
                     ))}
                   </tr>
@@ -2777,7 +2807,7 @@ function Preview({ draft, items, total, depositCents }: { draft: Draft; items: L
                   ))}
                   <tr className={s.matrixTotal}>
                     <th>Total</th>
-                    {m.tiers.map((t) => <td key={t.tier} style={{ background: t.color.bg, color: t.color.fg }}>{formatLineMoney(tierTotal(items, t.tier))}</td>)}
+                    {m.tiers.map((t) => <td key={t.tier} style={{ background: t.color.bg, color: t.color.fg }}>{tierLabel(items, t.tier)}</td>)}
                   </tr>
                   {m.addOns.length > 0 && (
                     <tr className={s.matrixSection}><th colSpan={m.tiers.length + 1}>Optional add-ons <small>— not in the totals above</small></th></tr>
@@ -2819,7 +2849,7 @@ function Preview({ draft, items, total, depositCents }: { draft: Draft; items: L
                       {it.description && <div className={`${s.lineDesc} ${it.hide_description ? s.dimmed : ''}`}>{it.description.replace(/\s*\/\s*mo(nth)?\.?\s*$/i, '')}</div>}
                     </td>
                     {showHours && <td className={s.num}>{it.hours ?? ''}</td>}
-                    <td className={s.num} style={{ fontWeight: 700 }}>{isMonthly(it) ? amountText(0, it.amount_cents) : amountText(it.amount_cents, 0)}</td>
+                    <td className={s.num} style={{ fontWeight: 700 }}>{lineAmount(it)}</td>
                   </tr>
                 ))}
                 <tr>
@@ -2844,7 +2874,7 @@ function Preview({ draft, items, total, depositCents }: { draft: Draft; items: L
                 </td>
                 {showHours && <td className={s.num}>{it.hours ?? ''}</td>}
                 <td className={s.num} style={{ fontWeight: 700 }}>
-                  {isMonthly(it) ? amountText(0, it.amount_cents) : amountText(it.amount_cents, 0)}
+                  {lineAmount(it)}
                 </td>
               </tr>
             );
@@ -2861,7 +2891,7 @@ function Preview({ draft, items, total, depositCents }: { draft: Draft; items: L
                 {sec.shared.map((it, i) => line(it, i, BLACK.bg))}
                 {sec.options.map((o) => (
                   <Fragment key={o.tier}>
-                    {band(`t-${o.tier}`, `Option ${o.n + 1}: ${o.tier}`, formatLineMoney(tierTotal(items, o.tier)), o.color)}
+                    {band(`t-${o.tier}`, `Option ${o.n + 1}: ${o.tier}`, tierLabel(items, o.tier), o.color)}
                     {o.rows.map((it, i) => line(it, i, o.color.bg))}
                     {o.extras.length > 0 && band(`x-${o.tier}`, `Add-ons for ${o.tier}`, '', o.color, true)}
                     {o.extras.map((it, i) => line(it, i, o.color.bg))}
@@ -2871,13 +2901,19 @@ function Preview({ draft, items, total, depositCents }: { draft: Draft; items: L
                 {sec.sharedExtras.map((it, i) => line(it, i, '#d9d9d9'))}
               </>
             );
-          })() : groups.map((g) => {
+          })() : groups.flatMap((g) => {
+            // The nonprofit discount is never folded into a subtotal (clientRows): it's a group of its own here.
+            const np = g.items.filter((it) => NONPROFIT_LINE.test(it.name));
+            if (!np.length || np.length === g.items.length) return [{ ...g, np: np.length > 0 }];
+            const rest = g.items.filter((it) => !NONPROFIT_LINE.test(it.name));
+            return [{ ...g, items: rest, ...splitTotals(rest), np: false }, { ...g, category: `${g.category}-np`, items: np, np: true }];
+          }).map((g) => {
             // What the client sees with Totals only: a category with two or more
             // lines collapses to its subtotal; a lone or uncategorised line keeps its name.
-            const collapsed = draft.totalsOnly && g.items.length > 1 && g.items.some((it) => it.category?.trim());
+            const collapsed = draft.totalsOnly && !g.np && g.items.length > 1 && g.items.some((it) => it.category?.trim());
             return (
             <Fragment key={g.category}>
-              {(collapsed || (grouped && !draft.totalsOnly && g.items.some((it) => it.category?.trim()))) && (
+              {(collapsed || (grouped && !g.np && !draft.totalsOnly && g.items.some((it) => it.category?.trim()))) && (
                 <tr className={s.catRow}>
                   <td colSpan={showHours ? 2 : 1}>{g.category}</td>
                   <td className={s.num}>{amountText(g.oneTime, g.monthly)}</td>
@@ -2894,7 +2930,7 @@ function Preview({ draft, items, total, depositCents }: { draft: Draft; items: L
                   </td>
                   {showHours && <td className={s.num}>{it.hours ?? ''}</td>}
                   <td className={s.num} style={{ fontWeight: 700 }}>
-                    {isMonthly(it) ? amountText(0, it.amount_cents) : amountText(it.amount_cents, 0)}
+                    {lineAmount(it)}
                   </td>
                 </tr>
               ))}
@@ -2919,7 +2955,7 @@ function Preview({ draft, items, total, depositCents }: { draft: Draft; items: L
           )}
           <div className={s.total}>
             <span className={s.totalLabel}>Monthly</span>
-            <span className={s.totalValue}>{formatLineMoney(split.monthly)}/mo</span>
+            <span className={s.totalValue}>{formatLineMoney(split.monthly)}/month</span>
           </div>
         </>
       ) : (
@@ -2935,7 +2971,7 @@ function Preview({ draft, items, total, depositCents }: { draft: Draft; items: L
         </div>
       )}
       {isInvoice && split.monthly !== 0 && (
-        <p className={s.paperNotes}>Includes the first month of monthly services ({formatLineMoney(split.monthly)}/mo).</p>
+        <p className={s.paperNotes}>Includes the first month of monthly services ({formatLineMoney(split.monthly)}/month).</p>
       )}
 
       {!isInvoice && (() => {

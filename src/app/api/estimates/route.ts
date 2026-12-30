@@ -1,7 +1,7 @@
 export const runtime = 'nodejs';
 
 import { planProblem } from '@/lib/paymentPlan';
-import { totalCents } from '@/lib/lineItems';
+import { estimateTotal } from '@/lib/lineItems';
 import { NextResponse } from 'next/server';
 import { badRequest, requireAdmin } from '@/lib/adminAuth';
 import type { LineSelection } from '@/lib/lineItems';
@@ -82,7 +82,7 @@ export async function POST(req: Request) {
   // The unique number is the guard if two saves race; try once more.
   // Pay over time (069): the payments add up to the total.
   if (parsed.data.payment_plan) {
-    const problem = planProblem(parsed.data.payment_plan, totalCents(parsed.data.line_items));
+    const problem = planProblem(parsed.data.payment_plan, estimateTotal(parsed.data.line_items));
     if (problem) return badRequest(problem);
   }
   let row = estimateRow(parsed.data);

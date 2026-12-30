@@ -82,6 +82,17 @@ Care Plan – Basic | Updates, backups, security monitoring | $100
 Care Plan – Standard | Basic plus 1 hour of edits and a monthly report | $150
 Care Plan – Premium | Standard plus 3 hours of edits and SEO check-in | $250
 
+=== WEBSITE CARE PLANS – HOSTED PLATFORMS (WIX, SQUARESPACE, SHOPIFY AND OTHERS) (MONTHLY) ===
+Note: For a finished site that just needs updates from time to time. Month to month, cancel with 30 days' notice. Unused edit hours don't roll over. New pages, features and redesigns are added through a retainer or a separate project.
+Care Plan – Basic – Hosted | Monthly check of links, forms, checkout or donation forms; platform and app updates applied; small text edits | $100
+Care Plan – Standard – Hosted | Basic plus 1 hour of edits and a monthly site report | $150
+Care Plan – Premium – Hosted | Standard plus 3 hours of edits and an SEO check-in | $250
+
+=== WEBSITE RETAINERS (MONTHLY) ===
+Note: For a site that's still growing. We plan each month's work with you at the start of the month. Unused hours don't roll over. Switch between retainer and care plan with 30 days' notice.
+Website Retainer – Grow | 5 hours of new work each month (new pages, campaigns, forms, features), Basic care plan included, priority scheduling | $325
+Website Retainer – Build | 10 hours of new work each month, Basic care plan included, priority scheduling | $550
+
 === APP DEVELOPMENT ===
 Note: Mobile app estimates always include App store submission. Leave it off web app estimates. Not included in app prices: Apple developer fee ($99/year), Google Play fee ($25 one-time), hosting and service costs after launch (paid by client), updates after the 30-day bug fix period.
 App discovery + scoping | Feature planning, user flows, written build plan | $500

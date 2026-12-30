@@ -12,7 +12,7 @@
 // subtotal, and no grand total. With `approve`, each phase has a checkbox (the
 // estimate page, before approving).
 
-import { amountText, clientRows, formatLineMoney, hasChoices, hasRange, isMonthly, isPhased, rangeText, rangeTotals, matrixCellText, splitTotals, standardNote, tierMatrix, tierSections, type LineItem, type LineSelection } from '@/lib/lineItems';
+import { amountText, clientRows, formatLineMoney, hasChoices, hasRange, isPhased, lineAmount, rangeText, rangeTotals, matrixCellText, splitTotals, standardNote, tierMatrix, tierSections, type LineItem, type LineSelection } from '@/lib/lineItems';
 import { estimateTermsLine, optionTotals, phaseGroups, PHASES_NOTE, TIERS_NOTE, type InvoiceForPDF } from '@/lib/invoicePDF';
 
 export type EstimateApprove = { phases: string[]; onToggle: (phase: string, on: boolean) => void };
@@ -26,7 +26,7 @@ export type EstimateChoose = {
 const day = (s: string) => new Date(`${s.slice(0, 10)}T12:00:00`).toLocaleDateString('en-US', { month: 'long', day: 'numeric', year: 'numeric' });
 const stripMo = (d: string) => d.replace(/\s*\/\s*mo(nth)?\.?\s*$/i, '');
 
-/** "$1,250", "$100/mo": the headline figure for a footer. */
+/** "$1,250", "$100/month", "$1,250 + $100/month": the headline figure for a footer. */
 export function estimateTotalLabel(pdf: InvoiceForPDF): string {
   // Phases have no grand total.
   if (isPhased(pdf.line_items ?? [])) return phasesLabel(pdf);
@@ -37,9 +37,9 @@ export function estimateTotalLabel(pdf: InvoiceForPDF): string {
   }
 
   // With choices the rows can't be re-added (discounts follow the choice): the saved total is the default or chosen one.
-  if (hasChoices(pdf.line_items ?? [])) return formatLineMoney(pdf.amount_cents);
-  const split = splitTotals(pdf.line_items ?? []);
-  return split.monthly && !split.oneTime ? `${formatLineMoney(split.monthly)}/mo` : formatLineMoney(split.oneTime);
+  if (hasChoices(pdf.line_items ?? []) && !pdf.split) return formatLineMoney(pdf.amount_cents);
+  const split = pdf.split ?? splitTotals(pdf.line_items ?? []);
+  return split.monthly ? amountText(split.oneTime, split.monthly) : formatLineMoney(split.oneTime);
 }
 
 /** "3 phases", for where a total would go. */
@@ -88,7 +88,7 @@ function Row({ r, control, showStandard = true }: { r: LineItem; control?: React
         {reference && <p className="estimateReference">{reference}</p>}
         {stripMo(r.description) && <p>{stripMo(r.description)}</p>}
       </div>
-      <span>{isMonthly(r) ? amountText(0, r.amount_cents) : amountText(r.amount_cents, 0)}</span>
+      <span>{lineAmount(r)}</span>
     </li>
   );
 }
@@ -105,7 +105,7 @@ export function EstimatePaper({ pdf, clientName, choose, totalLabel, approve }: 
   const rows = pdf.line_items ?? [];
   const phased = isPhased(rows);
   const choices = hasChoices(rows);
-  const split = choices ? { oneTime: pdf.amount_cents, monthly: 0 } : splitTotals(rows);
+  const split = choices ? pdf.split ?? { oneTime: pdf.amount_cents, monthly: 0 } : splitTotals(rows);
   const options = choices ? optionTotals(pdf) : [];
   const picked = choose?.selection ?? pdf.selection ?? null;
   return (
@@ -252,11 +252,11 @@ export function EstimatePaper({ pdf, clientName, choose, totalLabel, approve }: 
       {phased && <p className="estimateNotes">{PHASES_NOTE}</p>}
       {!phased && !(options.length > 0 && !picked?.tier) && <>
       <div className="estimateTotal">
-        <span>{!choices && hasRange(rows) ? 'Price range' : choices ? (picked?.tier ? `${hasRange(rows) ? 'Price range' : 'Total'} — ${picked.tier}` : hasRange(rows) ? 'Price range' : 'Estimate total') : split.monthly && split.oneTime ? 'One-time total' : split.monthly ? 'Monthly' : 'Estimate total'}</span>
-        <strong>{totalLabel ?? estimateTotalLabel(pdf)}</strong>
+        <span>{!choices && hasRange(rows) ? 'Price range' : choices ? (picked?.tier ? `${hasRange(rows) ? 'Price range' : split.monthly && split.oneTime ? 'One-time total' : split.monthly ? 'Monthly' : 'Total'} — ${picked.tier}` : hasRange(rows) ? 'Price range' : split.monthly && split.oneTime ? 'One-time total' : split.monthly ? 'Monthly' : 'Estimate total') : split.monthly && split.oneTime ? 'One-time total' : split.monthly ? 'Monthly' : 'Estimate total'}</span>
+        <strong>{totalLabel ?? (hasRange(rows) ? estimateTotalLabel(pdf) : split.monthly && !split.oneTime ? amountText(0, split.monthly) : formatLineMoney(split.oneTime))}</strong>
       </div>
       {!hasRange(rows) && split.monthly > 0 && split.oneTime > 0 && (
-        <div className="estimateTotal estimateTotalSub"><span>Monthly</span><strong>{formatLineMoney(split.monthly)}/mo</strong></div>
+        <div className="estimateTotal estimateTotalSub"><span>Monthly</span><strong>{formatLineMoney(split.monthly)}/month</strong></div>
       )}
       </>}
       {estimateTermsLine(pdf) && <p className="estimateTerms">{estimateTermsLine(pdf)}</p>}

@@ -26,6 +26,7 @@ export function ProposalFooter({
   choices,
   currency,
   totalCents,
+  monthlyCents = 0,
   depositPercent,
   phases,
   ranged,
@@ -50,6 +51,8 @@ export function ProposalFooter({
   choices?: ProposalChoices | null;
   currency?: string;
   totalCents?: number;
+  /** The monthly part of totalCents (103). */
+  monthlyCents?: number;
   depositPercent?: number;
   /** Phases (migration 062): approved phase by phase. */
   phases?: ProposalPhase[] | null;
@@ -100,7 +103,8 @@ export function ProposalFooter({
           <>
             <DeclineAction slug={slug} token={token} />
             <ApproveAction slug={slug} token={token} pdfHref={pdfHref} termsUrl={termsUrl} choices={choices} currency={currency}
-              totalCents={ranged && rangeLowCents !== undefined ? rangeLowCents : totalCents ?? 0} depositPercent={depositPercent ?? 0} phases={phases} ranged={ranged} rangeHighCents={rangeHighCents}
+              totalCents={ranged && rangeLowCents !== undefined ? rangeLowCents : totalCents ?? 0}
+              monthlyCents={monthlyCents} depositPercent={depositPercent ?? 0} phases={phases} ranged={ranged} rangeHighCents={rangeHighCents}
               payOverTime={!!estimate?.pay_over_time && !phases && !ranged} />
           </>
         )}

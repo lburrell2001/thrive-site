@@ -13,12 +13,11 @@ import { proposalServiceClient } from '@/lib/proposalAccess';
 import { afterAccept } from '@/lib/acceptedPortal';
 import { parseIpAddress } from '@/lib/proposalSignature';
 import { textAgency } from '@/lib/sms';
-import { formatLineMoney } from '@/lib/lineItems';
 import { SITE_URL } from '@/lib/seo';
 import { hasChoices, isPhased, lineSelectionSchema, tiersOf, type LineSelection } from '@/lib/lineItems';
 import { tellLauren } from '@/lib/agencyNotify';
 import { cleanPhases, recordPhaseApproval, tellPhasesApproved } from '@/lib/phaseApproval';
-import { choiceTotal } from '@/lib/estimateChoice';
+import { choiceTotal, monthlyToStart } from '@/lib/estimateChoice';
 import { contractForEstimatePage } from '@/lib/contractRepo';
 import { offersPayOverTime, payOverTimeState, paymentChoiceSchema, recordPayOverTimeRequest, tellPayOverTimeRequested } from '@/lib/payOverTime';
 
@@ -133,7 +132,9 @@ export async function POST(req: Request, { params }: Ctx) {
 
   if (!est.accepted_at) {
     after(async () => {
-      const total = formatLineMoney(est.total_cents);
+      const total = chosen.label;
+      // Monthly services aren't on the invoice (103): Lauren starts them.
+      const later = monthlyToStart(est.line_items, chosen.selection);
       await textAgency(next.needsSetup
         ? `Accepted: estimate ${est.estimate_number}${est.title ? ` (${est.title})` : ''} by ${parsed.data.name} — ${total}. Set up their portal: ${setupUrl}`
         : `Accepted: estimate ${est.estimate_number}${est.title ? ` (${est.title})` : ''} by ${parsed.data.name} — ${total}. ${SITE_URL}/admin/invoices?estimate=${id}`);
@@ -146,7 +147,7 @@ export async function POST(req: Request, { params }: Ctx) {
           subject: `Accepted: estimate ${est.estimate_number} — ${total}`,
           text: `${parsed.data.name} accepted estimate ${est.estimate_number}${est.title ? ` (${est.title})` : ''} for ${total}.\n\n${next.needsSetup
             ? `They don’t have a client portal yet. Set it up from Home (one click makes their login, the project and the invoice, and emails them):\n${setupUrl}`
-            : next.invoiceReady ? 'The invoice is in their portal and they’ve been told.' : `The invoice wasn’t made automatically: ${next.error}`}\n\n${SITE_URL}/admin/invoices?estimate=${id}`,
+            : next.invoiceReady ? 'The invoice is in their portal and they’ve been told.' : `The invoice wasn’t made automatically: ${next.error}`}${later ? `\n\n${later}` : ''}\n\n${SITE_URL}/admin/invoices?estimate=${id}`,
         }).catch((e) => console.error('[estimate accept] notify failed', e));
       }
     });

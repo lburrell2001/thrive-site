@@ -91,11 +91,11 @@ export function unitCents(item: Pick<PriceItem, 'price' | 'price_type' | 'hours'
   return Math.round(item.price * 100);
 }
 
-/** How the price reads in the catalog: "$1,250", "1h @ $45", "$100/mo", "Included". */
+/** How the price reads in the catalog: "$1,250", "1h @ $45", "$100/month", "Included". */
 export function priceLabel(item: Pick<PriceItem, 'price' | 'price_type' | 'hours'>): string {
   if (item.price_type === 'included' || item.price === null) return 'Included';
   if (item.price_type === 'hourly') return `${item.hours ?? 1}h @ ${dollars(item.price)}`;
-  if (item.price_type === 'monthly') return `${dollars(item.price)}/mo`;
+  if (item.price_type === 'monthly') return `${dollars(item.price)}/month`;
   if (item.price_type === 'percent') return `${item.price}% off`;
   return dollars(item.price);
 }

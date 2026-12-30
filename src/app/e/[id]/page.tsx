@@ -116,7 +116,7 @@ export default async function ClientEstimatePage({ params, searchParams }: PageP
           clientName={est.client_name || null}
           // Nothing is preselected: the client picks an option before accepting.
           initial={{ tier: est.selection?.tier ?? null, optional: est.selection?.optional ?? [] }}
-          initialTotal={(() => { const c = choiceTotal(est.line_items, est.selection); return { cents: c.total_cents, label: c.label }; })()}
+          initialTotal={(() => { const c = choiceTotal(est.line_items, est.selection); return { cents: c.total_cents, split: c.split, label: c.label }; })()}
           canAccept={!expired && est.status !== 'declined' && est.status !== 'invoiced'}
           declined={est.status === 'declined'}
           invoiced={!!est.invoice_id}

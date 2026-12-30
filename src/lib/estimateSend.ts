@@ -9,7 +9,8 @@ import 'server-only';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { z } from 'zod';
 import { crmContact, deliver, portalContact, type Contact } from './clientNotify';
-import { formatLineMoney, type LineItem } from './lineItems';
+import { choiceTotal } from './estimateChoice';
+import { formatLineMoney, isMonthly, type LineItem, type LineSelection } from './lineItems';
 import { isPartnerEstimate, optionPrices } from './partnerEstimate';
 import { SITE_URL } from './seo';
 
@@ -51,7 +52,8 @@ export async function sendEstimateEmail(
     email: parsed.data.email,
   };
 
-  const total = formatLineMoney(est.total_cents);
+  // "$950 + $150/month": monthly services beside the project total (103).
+  const total = estimateLabel(est);
   // Its proposal was amended (migration 068): say it's updated, with what it was.
   const was = await amendedFrom(db, id, est.total_cents);
   const until = est.valid_until
@@ -125,6 +127,12 @@ async function markSent(db: SupabaseClient, est: EstimateRow, id: string, email:
       ...(est.crm_deal_id ? { deal_id: est.crm_deal_id } : {}),
     });
   }
+}
+
+/** An estimate's total as the client reads it, monthly services beside the project's. */
+export function estimateLabel(est: Pick<EstimateRow, 'line_items' | 'total_cents'> & { selection?: unknown }): string {
+  const lines = (est.line_items ?? []) as LineItem[];
+  return lines.some(isMonthly) ? choiceTotal(lines, est.selection as Partial<LineSelection> | null).label : formatLineMoney(est.total_cents);
 }
 
 export const estimateSendSchema = z.object({

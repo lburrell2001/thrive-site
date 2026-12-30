@@ -89,6 +89,8 @@
 .items li { padding-left: 22px; position: relative; }
 .items li::before { content: ''; position: absolute; left: 0; top: 0.45em; width: 10px; height: 10px; border-radius: 3px; background: var(--ink); }
 .priceActions { align-self: start; padding: 0 clamp(18px, 2vw, 26px) clamp(18px, 2vw, 26px); display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+/* No list between them (care plans and retainers): the button needs its own room. */
+.priceTop + .priceActions { padding-top: clamp(18px, 2vw, 26px); }
 .priceBtn { font-size: 0.95rem; }
 .includes, .addOns { margin-top: clamp(18px, 2vw, 28px); border-radius: 18px; padding: clamp(20px, 2vw, 28px); border: 2px solid var(--ink); }
 .includes ul { margin: 0; padding-left: 1.1em; columns: 2; gap: 32px; line-height: 1.6; }

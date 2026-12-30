@@ -29,7 +29,7 @@ function itemsTable(lines: LineItem[]): string {
   const body = lines.map((it) => {
     const desc = it.hide_description ? '' : stripMo(it.description).trim();
     const hours = it.hours !== null && it.rate_cents !== null ? `${it.hours} h × ${formatLineMoney(it.rate_cents)}` : it.hours !== null ? `${it.hours} h` : '';
-    const amount = it.amount_cents === 0 ? 'Included' : `${formatLineMoney(it.amount_cents)}${isMonthly(it) ? '/mo' : ''}`;
+    const amount = it.amount_cents === 0 ? 'Included' : `${formatLineMoney(it.amount_cents)}${isMonthly(it) ? '/month' : ''}`;
     return `<tr>
 <td style="border-bottom:1px solid ${BRAND.rule};padding:12px 0;vertical-align:top;font-family:${BODY};">
 <div style="font-size:14px;font-weight:700;color:${BRAND.ink};">${esc(it.name)}</div>

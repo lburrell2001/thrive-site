@@ -1,5 +1,5 @@
 import { installmentsOf, planOf, planText } from './paymentPlan';
-import { amountText, clientRows, defaultSelection, formatLineMoney, hasChoices, hasRange, isPhased, rangeText, rangeTotals, matrixCellText, splitTotals, tierMatrix, tierSections, tierTotal, tiersOf, type EndTotals, type LineItem, type LineSelection } from './lineItems';
+import { amountText, clientRows, defaultSelection, formatLineMoney, hasChoices, hasRange, isMonthly, isPhased, rangeText, rangeTotals, matrixCellText, splitTotals, tierMatrix, tierSections, tierTotal, tiersOf, type EndTotals, type LineItem, type LineSelection } from './lineItems';
 import { dueNow } from './invoiceDeposit';
 
 export interface InvoiceForPDF {
@@ -24,7 +24,9 @@ export interface InvoiceForPDF {
   deposit_paid_at?: string | null;
   balance_open?: boolean | null;
   /** Tiers (migration 061): each option's total — shared lines included, no extras. Worked out from the lines when absent. */
-  options?: { tier: string; total_cents: number; label?: string }[] | null;
+  options?: OptionTotal[] | null;
+  /** An estimate with options or extras: the current choice, project and monthly apart (the rows can't be re-added). */
+  split?: { oneTime: number; monthly: number } | null;
   /** The client's choice, once they've accepted. */
   selection?: LineSelection | null;
   /** An estimate's payment terms (migration 064): a deposit to start, as a percent. */
@@ -36,21 +38,38 @@ export interface InvoiceForPDF {
   installments?: unknown;
 }
 
+/** One option's total: the project's cents, project and monthly apart, and how it reads. */
+export type OptionTotal = { tier: string; total_cents: number; split?: { oneTime: number; monthly: number }; label?: string };
+
 /**
  * An estimate's payment terms as one line (migration 064), or null: "50%
  * deposit to start — $1,200, invoiced when you accept. The remaining $1,200
  * is invoiced upon final approval." Not for phases or a price range (their own estimates
  * come later).
  */
-export function estimateTermsLine(e: Pick<InvoiceForPDF, 'deposit_percent' | 'amount_cents' | 'line_items'> & { selection?: LineSelection | null; payment_plan?: unknown; pay_over_time?: boolean }): string | null {
+export function estimateTermsLine(e: Pick<InvoiceForPDF, 'deposit_percent' | 'amount_cents' | 'line_items' | 'split'> & { selection?: LineSelection | null; payment_plan?: unknown; pay_over_time?: boolean }): string | null {
   // Pay over time (migration 069) comes first.
   const plan = planOf(e.payment_plan);
-  if (plan) return planText(plan);
+  if (plan) return [planText(plan), monthlyTerms(e)].filter(Boolean).join(' ');
   // Pay over time on request (082): said after the usual terms.
-  const base = depositTerms(e);
+  const monthly = monthlyTerms(e);
+  const base = [depositTerms(e), monthly].filter(Boolean).join(' ') || null;
   if (!e.pay_over_time) return base;
   const ask = 'Prefer to pay over time? Choose it when you accept, and we’ll set up a payment plan with you before anything is invoiced.';
   return base ? `${base} ${ask}` : `Payment terms: invoiced in full when you accept. ${ask}`;
+}
+
+/** Beside a project total: monthly services are billed on their own (103). */
+function monthlyTerms(e: Pick<InvoiceForPDF, 'line_items' | 'split'> & { selection?: LineSelection | null }): string | null {
+  const lines = (e.line_items ?? []) as LineItem[];
+  if (isPhased(lines) || hasRange(lines)) return null;
+  if (tiersOf(lines).length && !e.selection?.tier) {
+    return lines.some((it) => !it.optional && isMonthly(it) && it.amount_cents > 0) && lines.some((it) => !isMonthly(it) && it.amount_cents > 0)
+      ? 'Monthly services aren’t part of the project total. They’re billed each month once they start.' : null;
+  }
+  const split = e.split ?? splitTotals(lines, e.selection);
+  return split.monthly > 0 && split.oneTime > 0
+    ? `Monthly services (${formatLineMoney(split.monthly)}/month) aren’t part of the project total. They’re billed each month once they start.` : null;
 }
 
 function depositTerms(e: Pick<InvoiceForPDF, 'deposit_percent' | 'amount_cents' | 'line_items'> & { selection?: LineSelection | null }): string | null {
@@ -74,12 +93,12 @@ type Row = {
 };
 
 /** Each option's total, from the PDF data or worked out from full lines. */
-export function optionTotals(invoice: Pick<InvoiceForPDF, 'line_items' | 'options'>): { tier: string; total_cents: number; label?: string }[] {
+export function optionTotals(invoice: Pick<InvoiceForPDF, 'line_items' | 'options'>): OptionTotal[] {
   if (invoice.options?.length) return invoice.options;
   const lines = (invoice.line_items ?? []) as LineItem[];
   return tiersOf(lines).map((tier) => {
     const ends = rangeTotals(lines, { tier, optional: [] });
-    return { tier, total_cents: tierTotal(lines, tier), label: rangeText(ends.low, ends.high) };
+    return { tier, total_cents: tierTotal(lines, tier), split: ends.low, label: rangeText(ends.low, ends.high) };
   });
 }
 
@@ -94,7 +113,8 @@ export function tableRows(invoice: InvoiceForPDF): Row[] {
   // A line in only one end of a price range (migration 063) says so.
   // Partner pricing (079): "Standard $650 · Partner $450" above the description, unless hidden on the estimate.
   const ref = (r: (typeof rows)[number]) => (invoice.show_standard !== false && r.reference ? `${r.reference}\n` : '');
-  const plain = (r: (typeof rows)[number]): Row => ({ name: `${r.name}${r.range ? ` (${r.range} end)` : ''}`, description: `${ref(r)}${r.description.trim()}`.trim(), hours: r.hours, amount: amountText(r.oneTime, r.monthly) });
+  const plain = (r: (typeof rows)[number]): Row => ({ name: `${r.name}${r.range ? ` (${r.range} end)` : ''}`, description: `${ref(r)}${r.description.trim()}`.trim(), hours: r.hours,
+    amount: r.percent_off && !r.oneTime && !r.monthly ? `${r.percent_off}% off` : amountText(r.oneTime, r.monthly) });
   if (isPhased(rows)) {
     // Phases (migration 062): each phase with its terms, its lines and its subtotal — no grand total.
     const approved = invoice.selection?.phases;
@@ -373,8 +393,12 @@ export async function generateInvoicePDF(invoice: InvoiceForPDF, clientName?: st
         while (fs > 6.5 && doc.getTextWidth(t.tier) > colW - 5) { fs -= 0.25; doc.setFontSize(fs); }
         doc.text(doc.splitTextToSize(t.tier, colW - 5)[0] as string, x + (colW - 2) / 2, top + 8.6, { align: 'center' });
         const tot = totalsBy.find((o) => o.tier === t.tier);
-        doc.setFontSize(11.5);
-        doc.text(tot ? tot.label ?? fmtMoney(tot.total_cents) : '', x + (colW - 2) / 2, top + 13.8, { align: 'center' });
+        const totText = tot ? tot.label ?? fmtMoney(tot.total_cents) : '';
+        // "$950 + $150/month" shrinks to its column too.
+        fs = 11.5;
+        doc.setFontSize(fs);
+        while (fs > 6 && doc.getTextWidth(totText) > colW - 5) { fs -= 0.25; doc.setFontSize(fs); }
+        doc.text(totText, x + (colW - 2) / 2, top + 13.8, { align: 'center' });
       });
       doc.setFont(F, 'bold'); doc.setFontSize(7); doc.setTextColor('#808080');
       doc.text('What’s included', M, top + 14);
@@ -421,8 +445,12 @@ export async function generateInvoicePDF(invoice: InvoiceForPDF, clientName?: st
       const tot = totalsBy.find((o) => o.tier === t.tier);
       doc.setFillColor(t.color.bg);
       doc.roundedRect(colX(t.n) + 1, my + 1, colW - 2, 7.5, 2, 2, 'F');
-      doc.setTextColor(t.color.fg); doc.setFontSize(10.5);
-      doc.text(tot ? tot.label ?? fmtMoney(tot.total_cents) : '', colX(t.n) + colW / 2, my + 6.1, { align: 'center' });
+      doc.setTextColor(t.color.fg);
+      const totText = tot ? tot.label ?? fmtMoney(tot.total_cents) : '';
+      let fs = 10.5;
+      doc.setFontSize(fs);
+      while (fs > 6 && doc.getTextWidth(totText) > colW - 5) { fs -= 0.25; doc.setFontSize(fs); }
+      doc.text(totText, colX(t.n) + colW / 2, my + 6.1, { align: 'center' });
     });
     my += 11;
     if (m.addOns.length) {
@@ -512,7 +540,7 @@ export async function generateInvoicePDF(invoice: InvoiceForPDF, clientName?: st
   // monthly apart; an invoice is due in full, first month included.
   const sel = invoice.line_items?.length && hasChoices(invoice.line_items as LineItem[])
     ? defaultSelection(invoice.line_items as LineItem[], invoice.selection) : null;
-  const split = invoice.line_items?.length ? splitTotals(invoice.line_items as LineItem[], sel) : { oneTime: invoice.amount_cents, monthly: 0 };
+  const split = invoice.split ? invoice.split : invoice.line_items?.length ? splitTotals(invoice.line_items as LineItem[], sel) : { oneTime: invoice.amount_cents, monthly: 0 };
   const choiceLabel = sel?.tier ? ` — ${sel.tier}${invoice.selection ? '' : ', no extras'}` : sel && !invoice.selection ? ' — no extras' : '';
   // A phased estimate has no grand total: each phase's subtotal is in the table.
   const ranged = !!invoice.line_items?.length && hasRange(invoice.line_items as LineItem[]);
@@ -527,8 +555,8 @@ export async function generateInvoicePDF(invoice: InvoiceForPDF, clientName?: st
     ? [{ label: `${isEstimate ? 'Estimate total' : 'Total due'}${choiceLabel}`, value: fmtMoney(split.oneTime) }]
     : isEstimate && split.monthly
     ? [
-        ...(split.oneTime ? [{ label: 'One-time total', value: fmtMoney(split.oneTime) }] : []),
-        { label: 'Monthly', value: `${fmtMoney(split.monthly)}/mo` },
+        ...(split.oneTime ? [{ label: `One-time total${choiceLabel}`, value: fmtMoney(split.oneTime) }] : []),
+        { label: 'Monthly', value: `${fmtMoney(split.monthly)}/month` },
       ]
     : [{ label: isEstimate ? 'Estimate total' : 'Total due', value: fmtMoney(invoice.amount_cents) }];
   if (y + 15 * totals.length > pageBottom) { doc.addPage(); y = 20; }
@@ -574,7 +602,7 @@ export async function generateInvoicePDF(invoice: InvoiceForPDF, clientName?: st
     doc.setFont(F, 'normal');
     doc.setFontSize(9);
     doc.setTextColor('#666666');
-    doc.text(`Includes the first month of monthly services (${fmtMoney(split.monthly)}/mo).`, M, after);
+    doc.text(`Includes the first month of monthly services (${fmtMoney(split.monthly)}/month).`, M, after);
     after += 8;
   }
 

@@ -19,10 +19,10 @@ import { proposalPdfUrl, proposalPrintUrl, resolveSiteOrigin } from '@/lib/propo
 import { formatMoney } from '@/components/proposal/context';
 import { syncProposalEstimate } from '@/lib/proposalEstimate';
 import { afterAccept } from '@/lib/acceptedPortal';
-import { choiceTotalFor, endTotals, hasProposalRange, proposalChoices, proposalPhases, rangeLabel } from '@/lib/proposalChoices';
+import { billedCents, choiceTotalFor, endTotals, hasProposalRange, proposalChoices, proposalPhases, rangeLabel } from '@/lib/proposalChoices';
 import { planOf, planProblem } from '@/lib/paymentPlan';
 import { recordPhaseApproval } from '@/lib/phaseApproval';
-import { totalCents, type LineItem } from '@/lib/lineItems';
+import { estimateTotal, type LineItem } from '@/lib/lineItems';
 import { offersPayOverTime, paymentChoiceSchema, recordPayOverTimeRequest } from '@/lib/payOverTime';
 
 /**
@@ -132,6 +132,11 @@ export async function POST(
   const choice = offeredPhases ? null : choiceTotalFor(renderable.lineItems, input.selection);
   const agreedCents = approvedPhases ? approvedPhases.reduce((n, p) => n + p.total_cents + p.monthly_cents, 0)
     : choice ? choice.total_cents : renderable.totalCents;
+  // Monthly services aren't on the invoice (103), so the deposit is a share of the project's part.
+  const agreedSplit = approvedPhases ? null : endTotals(renderable.lineItems.filter((i) => (i.is_optional ? !!choice?.selection.optional.includes(i.id) : true)
+    && (!choice?.selection.tier || !i.tier?.trim() || i.tier.trim() === choice.selection.tier))).low;
+  const invoicedCents = agreedSplit ? billedCents(agreedSplit) : agreedCents;
+  const agreedLabel = agreedSplit?.monthly ? rangeLabel(agreedSplit, agreedSplit, (c) => formatMoney(c, renderable.currency)) : formatMoney(agreedCents, renderable.currency);
   // Price ranges (migration 063): approving a range makes no invoice — Lauren makes the final estimate.
   const chosenLines = renderable.lineItems.filter((i) => !i.is_optional && (!choice?.selection.tier || !i.tier?.trim() || i.tier.trim() === choice.selection.tier));
   const rangeEnds = !approvedPhases && hasProposalRange(chosenLines) ? endTotals(chosenLines) : null;
@@ -210,7 +215,7 @@ export async function POST(
       const order = [...renderable.lineItems].sort((a, b) => a.position - b.position).filter((i) => i.label.trim());
       const selection = { tier: choice.selection.tier, optional: choice.selection.optional.map((id) => order.findIndex((i) => i.id === id)).filter((i) => i >= 0) };
       const { data: estRow } = await db.from('estimates').select('line_items').eq('id', estimateId).maybeSingle();
-      const total = totalCents((estRow?.line_items ?? []) as LineItem[], selection);
+      const total = estimateTotal((estRow?.line_items ?? []) as LineItem[], selection);
       const { error: selErr } = await db.from('estimates').update({ selection, total_cents: total }).eq('id', estimateId);
       if (selErr) console.error('[sign] selection not saved (run migration 061?)', row.id, selErr.message);
     }
@@ -245,8 +250,8 @@ export async function POST(
   // Pay over time (migration 069): the first payment is what's due, when the plan still fits what they approved.
   const planRow = estimateId ? (await db.from('estimates').select('payment_plan').eq('id', estimateId).maybeSingle()).data : null;
   const plan = planOf(planRow?.payment_plan);
-  const planDue = plan && !planProblem(plan, agreedCents) ? plan : null;
-  const depositCents = planDue ? planDue[0].cents : depositCentsFor(agreedCents, renderable.depositPercent);
+  const planDue = plan && !planProblem(plan, invoicedCents) ? plan : null;
+  const depositCents = planDue ? planDue[0].cents : depositCentsFor(invoicedCents, renderable.depositPercent);
   const site = resolveSiteOrigin(req);
 
   // Rendering a PDF and sending two emails takes seconds. The client is
@@ -258,12 +263,12 @@ export async function POST(
     await textAgency(rangeText
       ? `Approved with a price range: ${renderable.title} by ${input.signerName} — ${rangeText}${choice?.selection.tier ? ` (${choice.selection.tier})` : ''}. Make the final estimate: ${estimateId ? makeUrl : `${site}/admin/crm/proposals/${row.id}/edit`}`
       : planPending
-      ? `Approved, paying over time: ${renderable.title} by ${input.signerName} — ${formatMoney(agreedCents, renderable.currency)}. Set up their payment plan: ${makeUrl}`
+      ? `Approved, paying over time: ${renderable.title} by ${input.signerName} — ${agreedLabel}. Set up their payment plan: ${makeUrl}`
       : approvedPhases
       ? `Phases approved: ${renderable.title} by ${input.signerName} — ${approvedPhases.map((p) => p.name).join(', ')}. Make the estimate: ${estimateId ? makeUrl : `${site}/admin/crm/proposals/${row.id}/edit`}`
       : needsSetup
-      ? `Approved: ${renderable.title} by ${input.signerName} — ${formatMoney(agreedCents, renderable.currency)}. Set up their portal: ${site}/admin#portal-accepted`
-      : `Approved: ${renderable.title} by ${input.signerName} — ${formatMoney(agreedCents, renderable.currency)}. ${site}/admin/crm/proposals/${row.id}/edit`,
+      ? `Approved: ${renderable.title} by ${input.signerName} — ${agreedLabel}. Set up their portal: ${site}/admin#portal-accepted`
+      : `Approved: ${renderable.title} by ${input.signerName} — ${agreedLabel}. ${site}/admin/crm/proposals/${row.id}/edit`,
     );
     const pdf = await fetchProposalPdf(site, row.id, row.access_token, renderable.title);
     await sendSigningEmails({
@@ -277,7 +282,7 @@ export async function POST(
         timeStyle: 'short',
         timeZone: 'America/Chicago',
       }),
-      totalLabel: formatMoney(agreedCents, renderable.currency),
+      totalLabel: agreedLabel,
       depositLabel: formatMoney(depositCents, renderable.currency),
       depositPercent: renderable.depositPercent,
       planPayments: planDue?.length ?? null,
@@ -300,7 +305,7 @@ export async function POST(
     ok: true,
     data: {
       signedAt: signedAt.toISOString(),
-      totalLabel: formatMoney(agreedCents, renderable.currency),
+      totalLabel: agreedLabel,
       depositLabel: formatMoney(depositCents, renderable.currency),
       depositPercent: renderable.depositPercent,
       portalPath: '/portal/invoices',

@@ -10,6 +10,7 @@ import {
   itemForLine, missingRequired, priceLabel, suggestionsFor, unitCents,
   type Catalog, type PriceItem,
 } from '@/lib/priceCatalog';
+import { coveredCare, isBasicCare, isRetainer, onPlatform } from '@/lib/carePlans';
 import type { PricingBlock } from '@/types/proposal';
 import { isScopeWork, needsWorkDescription, scopeWorkProblem } from '@/lib/scopeWork';
 import { endTotals, hasProposalRange, rangeLabel } from '@/lib/proposalChoices';
@@ -135,13 +136,15 @@ export function PricingForm({
     if (hasProposalRange(items)) { const e = endTotals(items); return rangeLabel(e.low, e.high, (cents) => formatMoneyCents(cents, currency)); }
     const all = items.reduce((n, i) => n + lineCents(i), 0);
     const mo = items.filter((i) => isMonthly(i.description)).reduce((n, i) => n + lineCents(i), 0);
-    return mo && all === mo ? `${formatMoneyCents(mo, currency)}/mo`
-      : mo ? `${formatMoneyCents(all - mo, currency)} + ${formatMoneyCents(mo, currency)}/mo` : formatMoneyCents(all, currency);
+    return mo && all === mo ? `${formatMoneyCents(mo, currency)}/month`
+      : mo ? `${formatMoneyCents(all - mo, currency)} + ${formatMoneyCents(mo, currency)}/month` : formatMoneyCents(all, currency);
   };
 
   const names = lineItems.map((i) => i.label);
   const missing = catalog ? missingRequired(catalog, names) : [];
-  const suggestions = catalog ? suggestionsFor(catalog, names) : [];
+  // A website retainer includes the Basic care plan (103): warn when both are on (options apart).
+  const covered = coveredCare(lineItems.map((i) => ({ name: i.label, tier: tierOf(i) || null })));
+  const suggestions = catalog ? suggestionsFor(catalog, names).filter((sg) => !(isBasicCare(sg.name) && names.some(isRetainer))) : [];
 
   /** The groups shown as cards: the whole list, or what every option has + each tier, or each phase. */
   const groups: Group[] = mode === 'list' ? [{ kind: 'list', name: '' }]
@@ -187,7 +190,8 @@ export function PricingForm({
         deliverables.push({ title: item.name, description: item.description });
       }
     };
-    for (const { item, qty } of picks) add(item, qty);
+    // A hosted website's platform goes in the description.
+    for (const { item, qty, platform } of picks) add(platform ? { ...item, description: onPlatform(item.description, platform) } : item, qty);
     const added: string[] = [];
     for (const { item, required } of missingRequired(catalog, items.map((i) => i.label))) {
       add(required, 1);
@@ -349,7 +353,7 @@ export function PricingForm({
               <button type="button" aria-label="One more" onClick={() => update(index, { quantity: item.quantity + 1 })}>+</button>
             </span>
           ) : <span />}
-          <span className={pf.amount}>{formatMoneyCents(lineCents(item), currency)}{isMonthly(item.description) ? '/mo' : ''}</span>
+          <span className={pf.amount}>{formatMoneyCents(lineCents(item), currency)}{isMonthly(item.description) ? '/month' : ''}</span>
           <button type="button" className={pf.remove} aria-label={`Remove ${item.label || 'line'}`} disabled={!!locked}
             title={locked ? `Required with ${locked}` : 'Remove'} onClick={() => remove(index)}>×</button>
         </div>
@@ -416,8 +420,8 @@ export function PricingForm({
           <span className={pf.total}>
             {mode === 'phases' ? `${phases.length} phase${phases.length === 1 ? '' : 's'}`
               : mode === 'list' && hasProposalRange(lineItems) ? sumOf(lineItems.filter((i) => !i.is_optional))
-              : monthly && !oneTime ? `${formatMoneyCents(monthly, currency)}/mo` : formatMoneyCents(oneTime, currency)}
-            {mode !== 'phases' && !(mode === 'list' && hasProposalRange(lineItems)) && monthly > 0 && oneTime > 0 && <small> + {formatMoneyCents(monthly, currency)}/mo</small>}
+              : monthly && !oneTime ? `${formatMoneyCents(monthly, currency)}/month` : formatMoneyCents(oneTime, currency)}
+            {mode !== 'phases' && !(mode === 'list' && hasProposalRange(lineItems)) && monthly > 0 && oneTime > 0 && <small> + {formatMoneyCents(monthly, currency)}/month</small>}
           </span>
         </div>
 
@@ -520,6 +524,16 @@ export function PricingForm({
             <p>Describe the out-of-scope work before sending — the client always sees what it is.</p>
           </div>
         )}
+        {covered.length > 0 && (
+          <div className={pf.required} role="alert">
+            {covered.map((i) => (
+              <p key={i}>
+                A website retainer already includes the Basic care plan, so {lineItems[i].label} would be charged twice.
+                <button type="button" onClick={() => remove(i)}>Remove it</button>
+              </p>
+            ))}
+          </div>
+        )}
         {missing.length > 0 && (
           <div className={pf.required} role="alert">
             {missing.map(({ item, required }) => (
@@ -592,7 +606,8 @@ export function PricingForm({
       </div>
 
       {/* Percentage discounts go on the estimate or invoice; proposal lines can't be negative. */}
-      {drawerFor && catalog && <PriceListDrawer catalog={{ ...catalog, items: catalog.items.filter((i) => i.price_type !== 'percent') }} lines={lineItems.map((i) => i.label)} nonprofit={nonprofit} onInsert={(picks) => insert(picks)} onClose={() => setDrawerFor(null)} />}
+      {drawerFor && catalog && <PriceListDrawer catalog={{ ...catalog, items: catalog.items.filter((i) => i.price_type !== 'percent') }} lines={lineItems.map((i) => i.label)}
+        retainer={lineItems.some((i) => isRetainer(i.label) && (drawerFor.kind !== 'tier' || !tierOf(i) || tierOf(i) === drawerFor.name))} nonprofit={nonprofit} onInsert={(picks) => insert(picks)} onClose={() => setDrawerFor(null)} />}
     </>
   );
 }

@@ -18,7 +18,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { makePortalClient } from './portalClient';
 import { nextInvoiceNumberFor } from './invoiceHelpers';
 import { notifyPortalClient } from './clientNotify';
-import { formatLineMoney, hasChoices, hasRange, isPhased, selectLines, totalCents, type LineItem, type LineSelection } from './lineItems';
+import { estimateTotal, formatLineMoney, hasChoices, hasRange, invoiceLines, isMonthly, isPhased, selectLines, type LineItem, type LineSelection } from './lineItems';
 import { SITE_URL } from './seo';
 import { projectChecklistFromEstimate } from './projectWork';
 import { holdIdForEstimate } from './contractRepo';
@@ -52,8 +52,10 @@ export async function invoiceForEstimate(
   // Asked to pay over time (082): the plan comes first (sendPlanInvoice in payOverTime.ts).
   if (est.pay_over_time_requested_at && !planOf(est.payment_plan)) return { ok: false, error: 'They asked to pay over time — set up their payment plan first (the estimate’s Finish step)' };
   const selection = (est.selection ?? null) as LineSelection | null;
-  const lines = hasChoices(all) ? selectLines(all, selection) : all;
-  const total = hasChoices(all) ? totalCents(all, selection) : est.total_cents;
+  // Monthly services aren't on it (103): the invoice is the project's, and Lauren starts the monthly
+  // billing when they begin. With nothing one-time, it's the first month.
+  const lines = invoiceLines(hasChoices(all) ? selectLines(all, selection) : all);
+  const total = hasChoices(all) || all.some(isMonthly) ? estimateTotal(all, selection) : est.total_cents;
   if (!lines.length || !(total > 0)) return { ok: false, error: 'The estimate has nothing to invoice' };
 
   // 1. Their portal login.

@@ -42,6 +42,7 @@
 // want and Lauren makes an estimate from them (phaseEstimateLines). Phases
 // don't mix with tiers or optional extras.
 
+import { isCareOrRetainer } from './carePlans';
 import { z } from 'zod';
 import { isScopeWork, scopeWorkProblem } from './scopeWork';
 
@@ -293,8 +294,9 @@ export function applyPercents<T extends LineItem>(items: T[], selection?: LineSe
   const inTotal = includedSet(items, selection);
   // Phases (migration 062): a discount comes off its own phase only.
   // Never discounted (080): rush fees and pass-through costs (isNoDiscount).
-  const baseOf = (phase: string | undefined) => items.reduce((sum, it, i) => (!inTotal.has(i) || it.percent || isMonthly(it) || it.amount_cents <= 0 || isNoDiscount(it) || (it.phase ?? '') !== (phase ?? '') ? sum : sum + it.amount_cents), 0);
-  return items.map((it) => (it.percent ? { ...it, hours: null, rate_cents: null, amount_cents: -Math.round((baseOf(it.phase) * it.percent) / 100) } : it));
+  // A monthly discount (103, the nonprofit one) comes off care plans and retainers only.
+  const baseOf = (phase: string | undefined, monthly: boolean) => items.reduce((sum, it, i) => (!inTotal.has(i) || it.percent || isMonthly(it) !== monthly || (monthly && !isCareOrRetainer(it.name)) || it.amount_cents <= 0 || isNoDiscount(it) || (it.phase ?? '') !== (phase ?? '') ? sum : sum + it.amount_cents), 0);
+  return items.map((it) => (it.percent ? { ...it, hours: null, rate_cents: null, amount_cents: -Math.round((baseOf(it.phase, isMonthly(it)) * it.percent) / 100) } : it));
 }
 
 // ── Tiers and optional items ─────────────────────────────────────────────────
@@ -357,9 +359,15 @@ export function setTierInText(text: string, index: number, tier: string | null):
   return lineItemsToText(sorted);
 }
 
-/** One tier's total with no extras (shared lines included), for "Template store — $1,550". */
+/** One tier's project total with no extras (shared lines included), for "Template store — $1,550". Monthly lines are apart (estimateTotal). */
 export function tierTotal(items: LineItem[], tier: string | null): number {
-  return endOf(selectLines(items, { tier, optional: [] }), 'low').reduce((sum, it) => sum + it.amount_cents, 0);
+  return estimateTotal(items, { tier, optional: [] });
+}
+
+/** The same, as text with the monthly part: "$950 + $150/month". */
+export function tierLabel(items: LineItem[], tier: string | null): string {
+  const { oneTime, monthly } = splitTotals(items, { tier, optional: [] });
+  return amountText(oneTime, monthly);
 }
 
 // ── Price ranges (migration 063) ─────────────────────────────────────────────
@@ -644,6 +652,22 @@ export function splitTotals(items: LineItem[], selection?: Partial<LineSelection
   return { oneTime, monthly };
 }
 
+/**
+ * What an estimate comes to: the one-time project total. Monthly services stay
+ * out of it (103) and are billed on their own once they start. With nothing
+ * one-time on it (a social media package), it's the first month.
+ */
+export function estimateTotal(items: LineItem[], selection?: Partial<LineSelection> | null): number {
+  const { oneTime, monthly } = splitTotals(items, selection);
+  return oneTime > 0 || !monthly ? oneTime : monthly;
+}
+
+/** The lines an accepted estimate's invoice bills: the project's, or the first month when that's all there is. */
+export function invoiceLines<T extends LineItem>(lines: T[]): T[] {
+  const { oneTime, monthly } = splitTotals(lines);
+  return monthly && oneTime > 0 ? lines.filter((it) => !isMonthly(it)) : lines;
+}
+
 export const OTHER_CATEGORY = 'Other';
 
 export type CategoryTotal = { category: string; items: LineItem[]; oneTime: number; monthly: number };
@@ -662,12 +686,19 @@ export function categoryTotals(items: LineItem[]): CategoryTotal[] {
   return [...groups.values()];
 }
 
-/** "$1,250", "$100/mo", "$1,250 + $100/mo", "Included": an amount as the PDF prints it. */
+/** "$1,250", "$100/month", "$1,250 + $100/month", "Included": an amount as the PDF prints it. */
 export function amountText(oneTime: number, monthly: number): string {
   if (!oneTime && !monthly) return 'Included';
   if (!monthly) return money(oneTime);
-  if (!oneTime) return `${money(monthly)}/mo`;
-  return `${money(oneTime)} + ${money(monthly)}/mo`;
+  if (!oneTime) return `${money(monthly)}/month`;
+  return `${money(oneTime)} + ${money(monthly)}/month`;
+}
+
+/** One line's amount. A percent discount with nothing chosen to take off yet reads "15% off", not "Included". */
+export function lineAmount(it: LineItem & { percent_off?: number }): string {
+  const pct = it.percent ?? it.percent_off;
+  if (pct && !it.amount_cents) return `${pct}% off`;
+  return isMonthly(it) ? amountText(0, it.amount_cents) : amountText(it.amount_cents, 0);
 }
 
 export type ClientRow = {
@@ -680,6 +711,8 @@ export type ClientRow = {
   range?: 'low' | 'high';
   /** Partner pricing: "Standard $650 · Partner $450" when the line is at its partner price. */
   reference?: string;
+  /** A percent discount's rate (its amount follows the client's choice). */
+  percent_off?: number;
 };
 
 /**
@@ -703,16 +736,22 @@ export function clientRows(items: LineItem[], totalsOnly: boolean): ClientRow[] 
     ...(it.phase ? phaseFields({ name: it.phase, terms: it.phase_terms, timeline: it.phase_timeline }) : {}),
     ...(it.range ? { range: it.range } : {}),
     ...(standardNote(it) ? { reference: standardNote(it)! } : {}),
+    ...(it.percent ?? (it as { percent_off?: number }).percent_off ? { percent_off: it.percent ?? (it as { percent_off?: number }).percent_off } : {}),
   });
   if (!totalsOnly) return items.map((it, i) => one(it, i));
   // A category's subtotal row — except out-of-scope work, which always shows on its own with its description.
   const collapse = (g: CategoryTotal, tag: Partial<ClientRow>): ClientRow[] => {
-    // …and a line in only one end of a range, which can't share a subtotal with the other end.
-    const own = g.items.filter((it) => isScopeWork(it) || it.range);
-    const rest = g.items.filter((it) => !isScopeWork(it) && !it.range);
+    // …and a line in only one end of a range, which can't share a subtotal with the other end, and the nonprofit discount.
+    const alone = (it: LineItem) => isScopeWork(it) || !!it.range || NONPROFIT_LINE.test(it.name);
+    const own = g.items.filter(alone);
+    const rest = g.items.filter((it) => !alone(it));
     const sum = (part: LineItem[], monthly: boolean) => part.filter((it) => isMonthly(it) === monthly).reduce((n, it) => n + it.amount_cents, 0);
     const rows: ClientRow[] = rest.length > 1
-      ? [{ name: g.category, description: '', hours: null, oneTime: sum(rest, false), monthly: sum(rest, true), group: true, ...tag }]
+      // Monthly services get a subtotal row of their own, never mixed into the one-time one.
+      ? [false, true].filter((mo) => rest.some((it) => isMonthly(it) === mo)).map((mo, _i, both) => ({
+          name: mo && both.length > 1 ? `${g.category} – Monthly` : g.category, description: '', hours: null,
+          oneTime: mo ? 0 : sum(rest, false), monthly: mo ? sum(rest, true) : 0, group: true, ...tag,
+        }))
       : rest.map((it) => ({ ...one(it), hours: null }));
     return [...rows, ...own.map((it) => ({ ...one(it), hours: null }))];
   };
@@ -770,8 +809,8 @@ export function choiceSections<R extends { tier?: string; optional?: boolean }>(
 export function totalsLabel(items: LineItem[]): string {
   const { oneTime, monthly } = splitTotals(items);
   if (!monthly) return `One-time: ${money(oneTime)}`;
-  if (!oneTime) return `Monthly: ${money(monthly)}/mo`;
-  return `One-time: ${money(oneTime)} · Monthly: ${money(monthly)}/mo`;
+  if (!oneTime) return `Monthly: ${money(monthly)}/month`;
+  return `One-time: ${money(oneTime)} · Monthly: ${money(monthly)}/month`;
 }
 
 /** "$1,250", "$62.50", "-$100"; zero prints as "Included" on a line. */
@@ -851,7 +890,7 @@ export function tierSections<R extends Pick<LineItem, 'tier' | 'optional'>>(rows
  * a trailing "(…)", which moves into the cell ("7 × $65"). A line every option
  * includes fills every column. Add-ons (optional lines) come apart, below.
  */
-export type MatrixCell = { cents: number; note: string; monthly: boolean } | null;
+export type MatrixCell = { cents: number; note: string; monthly: boolean; percent?: number } | null;
 export type MatrixRow = { label: string; cells: MatrixCell[]; everyOption: boolean };
 
 export function tierMatrix<R extends Pick<LineItem, 'name' | 'tier' | 'optional' | 'description'> & { amount_cents: number }>(rows: R[]) {
@@ -864,7 +903,7 @@ export function tierMatrix<R extends Pick<LineItem, 'name' | 'tier' | 'optional'
       const label = key(r.name);
       let row = out.find((x) => x.label.toLowerCase() === label.toLowerCase() && (!r.tier ? x.everyOption : !x.everyOption && !x.cells[tiers.indexOf(r.tier)]));
       if (!row) { row = { label, cells: tiers.map(() => null), everyOption: !r.tier }; out.push(row); }
-      const cell = { cents: r.amount_cents, note: noteOf(r.name), monthly: isMonthly(r as unknown as LineItem) };
+      const cell = { cents: r.amount_cents, note: noteOf(r.name), monthly: isMonthly(r as unknown as LineItem), percent: (r as { percent?: number; percent_off?: number }).percent ?? (r as { percent_off?: number }).percent_off };
       if (r.tier) row.cells[tiers.indexOf(r.tier)] = cell;
       else row.cells = tiers.map(() => cell);
     }
@@ -881,9 +920,9 @@ export function tierMatrix<R extends Pick<LineItem, 'name' | 'tier' | 'optional'
 /** A matrix cell as text: "$455", "$100/mo", "Included", "—". */
 export function matrixCellText(c: MatrixCell, plus = false): string {
   if (!c) return '—';
-  if (c.cents === 0) return 'Included';
+  if (c.cents === 0) return c.percent ? `${c.percent}% off` : 'Included';
   const money = formatLineMoney(c.cents);
-  return `${plus ? '+' : ''}${money}${c.monthly ? '/mo' : ''}`;
+  return `${plus ? '+' : ''}${money}${c.monthly ? '/month' : ''}`;
 }
 
 // ── Partner pricing (Dec 2026) ───────────────────────────────────────────────
@@ -931,8 +970,15 @@ export const NONPROFIT_LINE = /^nonprofit discount\b/i;
 export const nonprofitLine = (percent: number): LineItem => ({
   name: `Nonprofit discount (${Number(percent.toFixed(2))}%)`, description: '', hours: null, rate_cents: null, amount_cents: 0, percent,
 });
-/** The lines with the nonprofit discount on (at that %) or off. */
+/** …and the one for care plans and retainers (103), monthly like they are. */
+export const nonprofitMonthlyLine = (percent: number): LineItem => ({
+  ...nonprofitLine(percent), name: `Nonprofit discount (${Number(percent.toFixed(2))}%), care plans and retainers`, description: '/mo',
+});
+/** The lines with the nonprofit discount on (at that %) or off: one line for the project, one for care plans and retainers. */
 export function withNonprofit(items: LineItem[], percent: number | null): LineItem[] {
   const rest = items.filter((it) => !NONPROFIT_LINE.test(it.name));
-  return applyPercents(percent ? [...rest, nonprofitLine(percent)] : rest);
+  if (!percent) return applyPercents(rest);
+  const care = rest.some((it) => isMonthly(it) && isCareOrRetainer(it.name) && it.amount_cents > 0);
+  const project = rest.some((it) => !isMonthly(it) && it.amount_cents > 0 && !isNoDiscount(it));
+  return applyPercents([...rest, ...(project || !care ? [nonprofitLine(percent)] : []), ...(care ? [nonprofitMonthlyLine(percent)] : [])]);
 }

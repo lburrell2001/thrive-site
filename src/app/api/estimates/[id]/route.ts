@@ -3,7 +3,7 @@ export const runtime = 'nodejs';
 import { NextResponse } from 'next/server';
 import { badRequest, requireAdmin } from '@/lib/adminAuth';
 import { planProblem } from '@/lib/paymentPlan';
-import { totalCents } from '@/lib/lineItems';
+import { estimateTotal } from '@/lib/lineItems';
 import { estimatePatchSchema, estimateRow, missingTotalsOnly, withoutTotalsOnly } from '@/lib/estimates';
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -19,7 +19,7 @@ export async function PATCH(req: Request, { params }: Ctx) {
 
   // Pay over time (069): the payments add up to the total (the new lines', else the saved one).
   if (parsed.data.payment_plan) {
-    let total = parsed.data.line_items ? totalCents(parsed.data.line_items) : null;
+    let total = parsed.data.line_items ? estimateTotal(parsed.data.line_items) : null;
     if (total === null) {
       const { data: cur } = await auth.db.from('estimates').select('total_cents').eq('id', id).maybeSingle();
       if (!cur) return badRequest('Estimate not found', 404);
